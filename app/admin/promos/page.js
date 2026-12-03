@@ -25,8 +25,12 @@ import {
   Filter,
   RefreshCw,
   AlertCircle,
-  HelpCircle
+  HelpCircle,
+  Mail,
+  UserCheck
 } from "lucide-react";
+import { adminFetch } from "@/lib/admin-fetch";
+import PromoCustomerPicker from "@/components/admin/PromoCustomerPicker";
 
 export default function AdminPromosPage() {
   const [promos, setPromos] = useState([]);
@@ -64,6 +68,12 @@ export default function AdminPromosPage() {
   const [minOrderSubtotal, setMinOrderSubtotal] = useState("");
   const [expiryDate, setExpiryDate] = useState("");
   const [isActive, setIsActive] = useState(true);
+  // Customer-specific codes
+  const [audience, setAudience] = useState("everyone"); // "everyone" | "customer"
+  const [promoCustomer, setPromoCustomer] = useState(null); // { uid, email, name }
+  const [sendEmail, setSendEmail] = useState(true);
+  const [emailMessage, setEmailMessage] = useState("");
+  const [emailingId, setEmailingId] = useState(null);
 
   // Copied state
   const [copiedCode, setCopiedCode] = useState("");
@@ -73,7 +83,7 @@ export default function AdminPromosPage() {
     setError("");
     try {
       // 1. Fetch Promos
-      const res = await fetch("/api/admin/promos");
+      const res = await adminFetch("/api/admin/promos");
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to load promo codes");
       setPromos(data.promos || []);
@@ -151,6 +161,10 @@ export default function AdminPromosPage() {
     setMinOrderSubtotal("");
     setExpiryDate("");
     setIsActive(true);
+    setAudience("everyone");
+    setPromoCustomer(null);
+    setSendEmail(true);
+    setEmailMessage("");
     setIsModalOpen(true);
   };
 
@@ -170,11 +184,19 @@ export default function AdminPromosPage() {
     setMinOrderSubtotal(promo.minOrderSubtotal ? String(promo.minOrderSubtotal) : "");
     setExpiryDate(promo.expiryDate || "");
     setIsActive(promo.isActive !== false);
+    setAudience(promo.customerUid ? "customer" : "everyone");
+    setPromoCustomer(promo.customerUid ? { uid: promo.customerUid, email: promo.customerEmail || "", name: promo.customerName || "" } : null);
+    setSendEmail(false);
+    setEmailMessage("");
     setIsModalOpen(true);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (audience === "customer" && !promoCustomer) {
+      alert("Choose the customer this code is for.");
+      return;
+    }
     setSubmitting(true);
     setError("");
 
@@ -194,18 +216,23 @@ export default function AdminPromosPage() {
         maxSiteUses: maxSiteUses ? parseInt(maxSiteUses) : null,
         minOrderSubtotal: minOrderSubtotal ? parseFloat(minOrderSubtotal) : null,
         expiryDate: expiryDate || null,
-        isActive: Boolean(isActive)
+        isActive: Boolean(isActive),
+        customerUid: audience === "customer" && promoCustomer ? promoCustomer.uid : null,
+        ...(editingId ? {} : {
+          sendEmail: audience === "customer" && Boolean(promoCustomer) && sendEmail,
+          emailMessage: emailMessage.trim(),
+        }),
       };
 
       let res;
       if (editingId) {
-        res = await fetch("/api/admin/promos", {
+        res = await adminFetch("/api/admin/promos", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ id: editingId, ...payload })
         });
       } else {
-        res = await fetch("/api/admin/promos", {
+        res = await adminFetch("/api/admin/promos", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload)
@@ -215,8 +242,13 @@ export default function AdminPromosPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to save promo code");
 
-      setSuccessMsg(editingId ? "Promo code updated successfully!" : "Promo code created successfully!");
-      setTimeout(() => setSuccessMsg(""), 3500);
+      let msg = editingId ? "Promo code updated successfully!" : "Promo code created successfully!";
+      if (!editingId && data.email) {
+        if (data.email.sent) msg = `Promo code ${data.promo.code} created and emailed to ${data.email.to}.`;
+        else alert(`The code ${data.promo.code} was created, but the email could not be sent: ${data.email.error}\nYou can try again with the Email button in the list.`);
+      }
+      setSuccessMsg(msg);
+      setTimeout(() => setSuccessMsg(""), 5000);
       setIsModalOpen(false);
       fetchData();
     } catch (err) {
@@ -227,10 +259,33 @@ export default function AdminPromosPage() {
     }
   };
 
+  const handleEmailPromo = async (promo) => {
+    if (!promo.customerUid) return;
+    const to = promo.customerEmail || "the customer";
+    if (!confirm(`Email code ${promo.code} to ${to}?`)) return;
+    setEmailingId(promo.id);
+    try {
+      const res = await adminFetch("/api/admin/promos/email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: promo.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Email could not be sent");
+      setPromos(prev => prev.map(p => p.id === promo.id ? { ...p, ...data.email.fields } : p));
+      setSuccessMsg(`Code ${promo.code} emailed to ${data.email.to}.`);
+      setTimeout(() => setSuccessMsg(""), 5000);
+    } catch (err) {
+      alert(err.message || "Email could not be sent");
+    } finally {
+      setEmailingId(null);
+    }
+  };
+
   const handleToggleStatus = async (promo) => {
     const newStatus = !promo.isActive;
     try {
-      const res = await fetch("/api/admin/promos", {
+      const res = await adminFetch("/api/admin/promos", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: promo.id, isActive: newStatus })
@@ -246,7 +301,7 @@ export default function AdminPromosPage() {
   const handleDelete = async (promoId, promoCode) => {
     if (!confirm(`Are you sure you want to permanently delete promo code "${promoCode}"?`)) return;
     try {
-      const res = await fetch(`/api/admin/promos?id=${promoId}`, { method: "DELETE" });
+      const res = await adminFetch(`/api/admin/promos?id=${promoId}`, { method: "DELETE" });
       if (res.ok) {
         setPromos(prev => prev.filter(p => p.id !== promoId));
       } else {
@@ -262,7 +317,9 @@ export default function AdminPromosPage() {
   // Filtered List
   const filteredPromos = promos.filter(p => {
     const matchesSearch = (p.code || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (p.description || "").toLowerCase().includes(searchQuery.toLowerCase());
+      (p.description || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (p.customerEmail || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (p.customerName || "").toLowerCase().includes(searchQuery.toLowerCase());
 
     const matchesScope = filterScope === "all" || p.scope === filterScope;
 
@@ -482,6 +539,12 @@ export default function AdminPromosPage() {
                             {copiedCode === promo.code ? <Check size={14} /> : <Copy size={14} />}
                           </button>
                         </div>
+                        {promo.customerUid && (
+                          <div className="promo-for-badge" title={promo.customerEmail || ""}>
+                            <UserCheck size={12} aria-hidden /> For {promo.customerName || promo.customerEmail}
+                            {promo.lastEmailedAt && <span> · emailed {new Date(promo.lastEmailedAt).toLocaleDateString("en-CA", { month: "short", day: "numeric" })}</span>}
+                          </div>
+                        )}
                         {promo.description && (
                           <div style={{ fontSize: "0.75rem", color: "#64748B", marginTop: "0.25rem" }}>
                             {promo.description}
@@ -626,6 +689,18 @@ export default function AdminPromosPage() {
                           >
                             {promo.isActive ? "Disable" : "Enable"}
                           </button>
+
+                          {promo.customerUid && (
+                            <button
+                              onClick={() => handleEmailPromo(promo)}
+                              disabled={emailingId === promo.id}
+                              title={`Email this code to ${promo.customerEmail || "the customer"}`}
+                              aria-label="Email code to customer"
+                              style={{ padding: "0.4rem", borderRadius: "6px", border: "1px solid #BFDBFE", backgroundColor: "#EFF6FF", color: "#2563EB", cursor: "pointer" }}
+                            >
+                              {emailingId === promo.id ? <RefreshCw size={14} className="animate-spin" /> : <Mail size={14} />}
+                            </button>
+                          )}
 
                           <button
                             onClick={() => handleOpenEditModal(promo)}
@@ -773,6 +848,19 @@ export default function AdminPromosPage() {
                   />
                 </div>
               </div>
+
+              {/* Who can use it */}
+              <PromoCustomerPicker
+                audience={audience}
+                onAudienceChange={setAudience}
+                customer={promoCustomer}
+                onCustomerChange={setPromoCustomer}
+                sendEmail={sendEmail}
+                onSendEmailChange={setSendEmail}
+                emailMessage={emailMessage}
+                onEmailMessageChange={setEmailMessage}
+                isEditing={Boolean(editingId)}
+              />
 
               {/* Discount Settings */}
               <div>
@@ -1143,7 +1231,7 @@ export default function AdminPromosPage() {
                   style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}
                 >
                   {submitting && <RefreshCw size={14} className="animate-spin" />}
-                  {editingId ? "Update Promo Code" : "Save & Publish Promo Code"}
+                  {editingId ? "Update Promo Code" : (audience === "customer" && promoCustomer && sendEmail ? "Create & Email Code" : "Save & Publish Promo Code")}
                 </button>
               </div>
             </form>

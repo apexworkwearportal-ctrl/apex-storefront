@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
 
 const DEFAULT_APPAREL_TAXONOMIES = [
@@ -11,6 +12,9 @@ const DEFAULT_APPAREL_TAXONOMIES = [
 ];
 
 export async function GET(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     if (!adminDb) {
       return Response.json({ error: "Admin database unavailable" }, { status: 500 });
@@ -57,6 +61,9 @@ export async function GET(req) {
 }
 
 export async function POST(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     if (!adminDb) {
       return Response.json({ error: "Admin database unavailable" }, { status: 500 });
@@ -108,6 +115,9 @@ export async function POST(req) {
 }
 
 export async function DELETE(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     if (!adminDb) {
       return Response.json({ error: "Admin database unavailable" }, { status: 500 });

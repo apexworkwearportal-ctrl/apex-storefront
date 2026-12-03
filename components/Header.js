@@ -7,6 +7,8 @@ import { db } from "@/lib/firebase";
 import { collection, getDocs, query, orderBy } from "firebase/firestore";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { searchProducts } from "@/lib/catalog-search";
+import { getProductImage } from "@/lib/product-image";
 import { 
   ShoppingCart, 
   User, 
@@ -49,7 +51,7 @@ const ANNOUNCEMENTS = [
 
 export default function Header() {
   const router = useRouter();
-  const { user, userData, logout } = useAuth();
+  const { user, userData, isAdmin, logout } = useAuth();
   const { cart, cartCount } = useCart();
   
   // State
@@ -125,7 +127,7 @@ export default function Header() {
               isApparel: true, 
               isCustom: true, 
               ...data,
-              image: (data.images && data.images[0]) || data.garmentViews?.front?.image || data.imageUrl
+              image: getProductImage(data)
             });
           }
         });
@@ -149,33 +151,21 @@ export default function Header() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const isAdmin = user && (
-    userData?.role === "admin" || 
-    user.email === "admin@apexworkwear.ca" ||
-    user.email?.endsWith("@apexworkwear.ca")
-  );
 
-  // Search filter logic
-  const matchingProducts = products.filter(p => {
-    if (!searchQuery.trim()) return false;
-    const q = searchQuery.toLowerCase().trim();
-    const matchesText = (p.name || "").toLowerCase().includes(q) ||
-                        (p.description || "").toLowerCase().includes(q) ||
-                        (p.category || "").toLowerCase().includes(q) ||
-                        (p.sku || "").toLowerCase().includes(q);
-
-    let matchesCategory = true;
-    if (selectedSearchCat !== "all") {
-      const isApparelRoot = ["apparel", "custom-apparel", "apparel-promotional-wear"].includes(selectedSearchCat.toLowerCase());
-      if (isApparelRoot && p.isApparel) {
-        matchesCategory = true;
-      } else {
-        matchesCategory = p.categoryId === selectedSearchCat || 
-                          (p.category && p.category.toLowerCase().includes(selectedSearchCat.toLowerCase()));
-      }
-    }
-    return matchesText && matchesCategory;
-  }).slice(0, 6);
+  // Search: shared ranked matcher (every word must match name / category / tags / SKU)
+  const categoryFiltered = selectedSearchCat === "all" ? products : products.filter(p => {
+    const isApparelRoot = ["apparel", "custom-apparel", "apparel-promotional-wear"].includes(selectedSearchCat.toLowerCase());
+    if (isApparelRoot && p.isApparel) return true;
+    return p.categoryId === selectedSearchCat ||
+      (p.category && p.category.toLowerCase().includes(selectedSearchCat.toLowerCase()));
+  });
+  const allMatches = searchQuery.trim() ? searchProducts(categoryFiltered, searchQuery, { categories }) : [];
+  const matchingProducts = allMatches.slice(0, 6);
+  const categoryNameFor = (p) => {
+    if (p.isApparel) return p.category || "Custom Apparel";
+    const cat = categories.find(c => c.id === p.categoryId || c.id === p.categoryOverride || c.id === p.category);
+    return cat?.name || p.categoryName || "Print Product";
+  };
 
   const handleSearchSubmit = (e) => {
     e?.preventDefault();
@@ -464,7 +454,7 @@ export default function Header() {
                     {matchingProducts.length > 0 ? (
                       <div>
                         <div style={{ padding: "0.6rem 1rem", backgroundColor: "hsl(var(--secondary-hsl) / 0.5)", fontSize: "0.75rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>
-                          PRODUCT MATCHES ({matchingProducts.length})
+                          PRODUCT MATCHES ({allMatches.length})
                         </div>
                         {matchingProducts.map((p) => (
                           <Link
@@ -484,7 +474,7 @@ export default function Header() {
                             className="search-item-hover"
                           >
                             <img
-                              src={p.image || p.imageUrl || "/Apex-Workwear-Logo-Horizontal.webp"}
+                              src={getProductImage(p, "/Apex-Workwear-Logo-Horizontal.webp")}
                               alt={p.name}
                               style={{ width: "40px", height: "40px", objectFit: "contain", borderRadius: "6px", backgroundColor: "#f8fafc", padding: "2px" }}
                             />
@@ -493,7 +483,7 @@ export default function Header() {
                                 {p.name}
                               </p>
                               <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>
-                                {p.categoryName || "Print Product"}
+                                {categoryNameFor(p)}
                               </p>
                             </div>
 

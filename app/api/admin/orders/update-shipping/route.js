@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
 
 /**
@@ -7,6 +8,9 @@ import { adminDb } from "@/lib/firebase-admin";
  * No email notification is sent to the customer.
  */
 export async function POST(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     const { orderId, newShippingMethod, newShippingPrice, updatedAddress } = await req.json();
 

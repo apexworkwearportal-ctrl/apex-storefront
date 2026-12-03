@@ -1,7 +1,11 @@
+import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
 import { DEFAULT_MEGA_MENU, buildMegaMenuFromCategories } from "@/lib/mega-menu";
 
-export async function GET() {
+export async function GET(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     if (!adminDb) {
       return Response.json({ error: "Database not initialized" }, { status: 500 });
@@ -36,6 +40,9 @@ export async function GET() {
 }
 
 export async function POST(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     if (!adminDb) {
       return Response.json({ error: "Database not initialized" }, { status: 500 });

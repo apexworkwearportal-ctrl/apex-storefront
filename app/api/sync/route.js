@@ -27,23 +27,19 @@ async function handleSync(req) {
   const syncId = crypto.randomUUID();
   const startedAt = new Date();
   
-  // 1. Verify Secret
-  const { searchParams } = new URL(req.url);
-  const secretParam = searchParams.get("secret");
-  const secretHeader = req.headers.get("x-cron-secret");
-  const authHeader = req.headers.get("authorization");
-  
-  let bearerToken = "";
-  if (authHeader && authHeader.toLowerCase().startsWith("bearer ")) {
-    bearerToken = authHeader.substring(7).trim();
-  }
-  
-  const expectedSecret = process.env.CRON_SECRET;
-  
-  if (expectedSecret && 
-      secretParam !== expectedSecret && 
-      secretHeader !== expectedSecret && 
-      bearerToken !== expectedSecret) {
+  // 1. Verify Secret (header only: Vercel Cron sends "Authorization: Bearer <CRON_SECRET>").
+  // Fails closed: with no CRON_SECRET (or a short one) nobody can trigger a sync.
+  const authHeader = req.headers.get("authorization") || "";
+  const bearerToken = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.substring(7).trim() : "";
+  const provided = bearerToken || req.headers.get("x-cron-secret") || "";
+  const expectedSecret = process.env.CRON_SECRET || "";
+  const secretOk = (() => {
+    if (expectedSecret.length < 24 || !provided) return false;
+    const a = Buffer.from(provided), b = Buffer.from(expectedSecret);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  })();
+
+  if (!secretOk) {
     return new Response(
       JSON.stringify({ error: "Unauthorized sync attempt" }),
       { status: 401, headers: { "Content-Type": "application/json" } }

@@ -25,6 +25,7 @@ import {
   Package,
   DollarSign
 } from "lucide-react";
+import { adminFetch } from "@/lib/admin-fetch";
 
 function AdminOrdersContent() {
   const searchParams = useSearchParams();
@@ -99,7 +100,7 @@ function AdminOrdersContent() {
     setSavingTracking(true);
     setTrackingSuccessMsg("");
     try {
-      const res = await fetch("/api/admin/orders/update-tracking", {
+      const res = await adminFetch("/api/admin/orders/update-tracking", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -158,7 +159,7 @@ function AdminOrdersContent() {
     setLoadingShippingMethods(true);
     setShippingMethodsError("");
     try {
-      const res = await fetch("/api/admin/orders/shipping-methods", {
+      const res = await adminFetch("/api/admin/orders/shipping-methods", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderId })
@@ -186,7 +187,7 @@ function AdminOrdersContent() {
     if (!orderId || !selectedNewShippingMethod) return;
     setSavingShippingUpdate(true);
     try {
-      const res = await fetch("/api/admin/orders/update-shipping", {
+      const res = await adminFetch("/api/admin/orders/update-shipping", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -274,7 +275,7 @@ function AdminOrdersContent() {
         ];
       }
 
-      const saveRes = await fetch("/api/admin/orders/update-artwork", {
+      const saveRes = await adminFetch("/api/admin/orders/update-artwork", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -337,7 +338,7 @@ function AdminOrdersContent() {
       const existingFiles = Array.isArray(currentItem?.artworkFiles) ? [...currentItem.artworkFiles] : [];
       const updatedFiles = existingFiles.filter((_, idx) => idx !== fileIndex);
 
-      const saveRes = await fetch("/api/admin/orders/update-artwork", {
+      const saveRes = await adminFetch("/api/admin/orders/update-artwork", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -394,7 +395,7 @@ function AdminOrdersContent() {
     if (!orderId) return;
     setSubmittingSinalite(true);
     try {
-      const res = await fetch("/api/admin/orders/submit-sinalite", {
+      const res = await adminFetch("/api/admin/orders/submit-sinalite", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderId })
@@ -446,7 +447,7 @@ function AdminOrdersContent() {
     if (!orderId) return;
     setApprovingProof(true);
     try {
-      const res = await fetch("/api/admin/orders/approve-proof", {
+      const res = await adminFetch("/api/admin/orders/approve-proof", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderId })
@@ -473,7 +474,7 @@ function AdminOrdersContent() {
 
     setDeletingOrderId(order.id);
     try {
-      const res = await fetch("/api/admin/orders/delete-abandoned", {
+      const res = await adminFetch("/api/admin/orders/delete-abandoned", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -505,7 +506,7 @@ function AdminOrdersContent() {
     setSendingRecovery(true);
     setRecoveryStatusMsg("");
     try {
-      const res = await fetch("/api/admin/orders/send-recovery-email", {
+      const res = await adminFetch("/api/admin/orders/send-recovery-email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -605,7 +606,7 @@ function AdminOrdersContent() {
       if (sendEmail) {
         setArtworkStatusMsg("Sending status update email to customer...");
         try {
-          const res = await fetch("/api/admin/orders/send-email", {
+          const res = await adminFetch("/api/admin/orders/send-email", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -642,7 +643,7 @@ function AdminOrdersContent() {
     setSendingCustomEmail(true);
     setCustomEmailStatus("");
     try {
-      const res = await fetch("/api/admin/orders/send-email", {
+      const res = await adminFetch("/api/admin/orders/send-email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -896,10 +897,10 @@ function AdminOrdersContent() {
           <p>No orders found in this view.</p>
         </div>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: selectedOrder ? "1.2fr 1fr" : "1fr", gap: "2rem" }}>
+        <div className={`orders-layout${selectedOrder ? " has-detail" : ""}`}>
           {/* Left: Orders list table */}
-          <div className="card" style={{ padding: 0, overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "0.95rem" }}>
+          <div className="card orders-table-card" style={{ padding: 0, overflowX: "auto" }}>
+            <table className="orders-table" style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "0.95rem" }}>
               <thead>
                 <tr style={{ borderBottom: "1px solid hsl(var(--border-hsl))", backgroundColor: "hsl(var(--secondary-hsl) / 0.2)" }}>
                   <th style={{ padding: "1rem 1.5rem", fontWeight: 600 }}>Order ID</th>
@@ -925,7 +926,7 @@ function AdminOrdersContent() {
 
                   return (
                     <tr key={order.id} style={{ borderBottom: "1px solid hsl(var(--border-hsl))", backgroundColor: selectedOrder?.id === order.id ? "hsl(var(--secondary-hsl) / 0.3)" : "transparent" }}>
-                      <td style={{ padding: "1.25rem 1.5rem", fontWeight: 600 }}>
+                      <td data-label="Order ID" style={{ padding: "1.25rem 1.5rem", fontWeight: 600 }}>
                         <div>
                           <p style={{ margin: 0 }}>{order.id.slice(0, 10)}</p>
                           {order.sinaliteOrderId && (
@@ -1036,12 +1037,12 @@ function AdminOrdersContent() {
                         </div>
                       </td>
 
-                      <td style={{ padding: "1.25rem 1.5rem" }}>
+                      <td data-label="Customer" style={{ padding: "1.25rem 1.5rem" }}>
                         <p style={{ fontWeight: 500 }}>{order.shippingAddress?.ShipFName} {order.shippingAddress?.ShipLName}</p>
                         <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))" }}>{order.shippingAddress?.ShipEmail}</p>
                       </td>
 
-                      <td style={{ padding: "1.25rem 1.5rem" }}>
+                      <td data-label="Proof / Artwork" style={{ padding: "1.25rem 1.5rem" }}>
                         {hasSinaliteProof ? (
                           <a
                             href={orderProofUrl}
@@ -1109,15 +1110,15 @@ function AdminOrdersContent() {
                         )}
                       </td>
 
-                      <td style={{ padding: "1.25rem 1.5rem", fontSize: "0.85rem" }}>
+                      <td data-label="Placed Date" style={{ padding: "1.25rem 1.5rem", fontSize: "0.85rem" }}>
                         {new Date(order.createdAt?.seconds * 1000 || order.createdAt).toLocaleDateString()}
                       </td>
 
-                      <td style={{ padding: "1.25rem 1.5rem", fontWeight: 700 }}>
+                      <td data-label="Total" style={{ padding: "1.25rem 1.5rem", fontWeight: 700 }}>
                         ${parseFloat(order.totals?.grandTotal || 0).toFixed(2)} CAD
                       </td>
 
-                      <td style={{ padding: "1.25rem 1.5rem" }}>
+                      <td data-label="Status" style={{ padding: "1.25rem 1.5rem" }}>
                         {!isPaidOrder(order) ? (
                           <span style={{
                             display: "inline-block",
@@ -1148,7 +1149,7 @@ function AdminOrdersContent() {
                         )}
                       </td>
 
-                      <td style={{ padding: "1.25rem 1.5rem" }}>
+                      <td data-label="Action" style={{ padding: "1.25rem 1.5rem" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}>
                           <button
                             onClick={() => setSelectedOrder(order)}
@@ -1196,8 +1197,11 @@ function AdminOrdersContent() {
 
           {/* Right: Detailed View */}
           {selectedOrder && (
-            <div className="card" style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid hsl(var(--border-hsl))", paddingBottom: "0.75rem" }}>
+            <div className="orders-detail-backdrop" onClick={() => setSelectedOrder(null)} aria-hidden="true" />
+          )}
+          {selectedOrder && (
+            <div className="card orders-detail" role="region" aria-label="Order details" style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+              <div className="orders-detail-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", borderBottom: "1px solid hsl(var(--border-hsl))", paddingBottom: "0.75rem" }}>
                 <h2 style={{ fontSize: "1.3rem" }}>
                   {!isPaidOrder(selectedOrder) ? "Abandoned Checkout Details" : "Order Details"}
                 </h2>
@@ -2169,6 +2173,8 @@ function AdminOrdersContent() {
                 borderRadius: "var(--radius-lg, 12px)",
                 maxWidth: "560px",
                 width: "100%",
+                maxHeight: "calc(100dvh - 2rem)",
+                overflowY: "auto",
                 padding: "1.5rem",
                 boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.3)",
                 display: "flex",
@@ -2271,6 +2277,8 @@ function AdminOrdersContent() {
                 borderRadius: "var(--radius-lg, 12px)",
                 maxWidth: "600px",
                 width: "100%",
+                maxHeight: "calc(100dvh - 2rem)",
+                overflowY: "auto",
                 padding: "1.5rem",
                 boxShadow: "0 20px 25px -5px rgba(0, 0, 0, 0.3)",
                 display: "flex",

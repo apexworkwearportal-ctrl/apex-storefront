@@ -9,6 +9,7 @@ import Link from "next/link";
 import { ArrowLeft, Upload, Trash2, Plus, Save, Loader2, Printer, Calculator, CheckCircle2, Layers } from "lucide-react";
 import { calculateCustomPrintPrice } from "@/lib/custom-print-pricing";
 import HowPriceWasCalculatedModal from "@/components/HowPriceWasCalculatedModal";
+import { adminFetch } from "@/lib/admin-fetch";
 
 export default function AdminNewProductPage() {
   const { user } = useAuth();
@@ -91,7 +92,7 @@ export default function AdminNewProductPage() {
       try {
         const [catSnapshot, settingsRes] = await Promise.all([
           getDocs(collection(db, "categories")),
-          fetch("/api/admin/custom-print-settings").then(r => r.json()).catch(() => null)
+          adminFetch("/api/admin/custom-print-settings").then(r => r.json()).catch(() => null)
         ]);
 
         const list = [];
@@ -132,7 +133,7 @@ export default function AdminNewProductPage() {
       const formData = new FormData();
       formData.append("file", file);
 
-      const res = await fetch("/api/admin/upload", {
+      const res = await adminFetch("/api/admin/upload", {
         method: "POST",
         headers: {
           "Authorization": `Bearer ${idToken}`,

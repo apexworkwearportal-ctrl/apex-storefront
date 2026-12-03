@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
 import { getShippingEstimate } from "@/lib/sinalite";
 import { normalizeCountryCode, normalizeStateCode, formatPostalCode } from "@/lib/location-data";
@@ -7,6 +8,9 @@ import { normalizeCountryCode, normalizeStateCode, formatPostalCode } from "@/li
  * Fetches available live shipping methods directly from SinaLite for a specific order's items and address.
  */
 export async function POST(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     const { orderId } = await req.json();
 

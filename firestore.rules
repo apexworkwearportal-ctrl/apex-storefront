@@ -2,111 +2,132 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper Functions
+    // ---------------------------------------------------------------------
+    // Who is an admin
+    // ---------------------------------------------------------------------
+    // Only two things make someone an admin, and neither can be set by a customer:
+    //   1. the custom claim `admin: true` on their ID token (set with the Admin SDK,
+    //      e.g. by /api/admin/users), or
+    //   2. users/{uid}.role == 'admin' (customers can never write `role`, see /users below).
+    // Email addresses and domains are deliberately NOT trusted: anyone can create an
+    // account with any address, and nothing here checks that the address is verified.
     function isSignedIn() {
       return request.auth != null;
     }
-    
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
-    
+
     function isAdmin() {
       return isSignedIn() && (
-        request.auth.token.admin == true ||
-        request.auth.token.email == 'apexworkwearportal@gmail.com' ||
-        request.auth.token.email.matches('.*@apexworkwear\\.ca$') ||
+        request.auth.token.get('admin', false) == true ||
         (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin')
       );
     }
 
-    // Categories: Public read for storefront; Admin write
+    // Fields that grant privileges. Customers may never set or change them.
+    function privilegedFields() {
+      return ['role', 'admin', 'isAdmin', 'superadmin', 'permissions', 'claims'];
+    }
+
+    // ---------------------------------------------------------------------
+    // Public catalogue
+    // ---------------------------------------------------------------------
     match /categories/{categoryId} {
       allow read: if true;
       allow write: if isAdmin();
     }
 
-    // Apparel Categories (Taxonomy): Public read for storefront; Admin write
     match /apparel_categories/{categoryId} {
       allow read: if true;
       allow write: if isAdmin();
     }
 
-    // Products: Public read for storefront; Admin write
     match /products/{productId} {
       allow read: if true;
       allow write: if isAdmin();
     }
 
-    // Apparel Products: Public read for storefront; Admin write
     match /apparel_products/{productId} {
       allow read: if true;
       allow write: if isAdmin();
     }
 
-    // Settings (fulfillment, pricing, apparelShipping, stripe): Public read; Admin write
+    // Settings: only the documents the storefront reads in the browser are public.
+    // stripe and fulfillment hold API secrets and are admin-only (servers use the Admin SDK).
     match /settings/{settingId} {
-      allow read: if true;
+      allow read: if settingId in ['pricing', 'megaMenu'] || isAdmin();
       allow write: if isAdmin();
     }
 
-    // User Profiles: Owner can read/write their own document; Admin full access
+    // ---------------------------------------------------------------------
+    // Customer data
+    // ---------------------------------------------------------------------
+    // A customer can read and edit their own profile, but never the privileged fields.
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
-      allow create, update: if isOwner(userId) || isAdmin();
+      allow create: if isAdmin() ||
+        (isOwner(userId) && !request.resource.data.keys().hasAny(privilegedFields()));
+      allow update: if isAdmin() ||
+        (isOwner(userId) &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(privilegedFields()));
       allow delete: if isAdmin();
     }
 
-    // Orders: 
-    // - Customers can read their own orders
-    // - Authenticated users can create orders linked to their UID
-    // - Admins can read and manage all orders
+    // Orders are created by the server (checkout / Stripe webhook) with the Admin SDK.
     match /orders/{orderId} {
       allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
-      allow create: if isSignedIn() && (request.resource.data.userId == request.auth.uid || request.resource.data.userId == null);
-      allow update, delete: if isAdmin();
+      allow create, update, delete: if isAdmin();
     }
 
-    // Pending Orders (Proof approvals, abandoned checkouts & pending payment)
     match /pendingOrders/{orderId} {
       allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow write: if isAdmin();
     }
 
-    // Carts: Customer manages their own cart
     match /carts/{userId} {
       allow read, write: if isOwner(userId) || isAdmin();
     }
 
-    // Quotes: Public submission for custom quotes; Customer/Admin view
+    // Quotes are created by the server; customers may read their own.
     match /quotes/{quoteId} {
-      allow create: if true;
-      allow read, update, delete: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow write: if isAdmin();
     }
 
-    // Reviews: Public read; Authenticated user create/edit own review; Admin manage
     match /reviews/{reviewId} {
       allow read: if true;
       allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow update: if isAdmin() ||
+        (isSignedIn() && resource.data.userId == request.auth.uid &&
+         request.resource.data.userId == request.auth.uid);
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
     }
 
-    // Sync Logs: Admin only
+    // ---------------------------------------------------------------------
+    // Admin only
+    // ---------------------------------------------------------------------
     match /syncLogs/{logId} {
       allow read, write: if isAdmin();
     }
 
-    // Promo Codes: Public read for code validation; Admin write
+    // Promo codes are validated on the server (/api/promo), so the list stays private.
     match /promoCodes/{promoId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow read, write: if isAdmin();
     }
 
-    // Promo Usages: Admin full access; User can read their own usages
     match /promoUsages/{usageId} {
       allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow write: if isAdmin();
     }
+
+    // SinaLite option cache (written only by the server with the Admin SDK).
+    match /sinaliteCatalog/{productId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Anything not listed above is denied by default.
   }
 }

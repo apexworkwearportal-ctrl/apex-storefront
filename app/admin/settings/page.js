@@ -20,6 +20,7 @@ import {
   Sliders,
   DollarSign
 } from "lucide-react";
+import { adminFetch } from "@/lib/admin-fetch";
 
 export default function AdminSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -64,7 +65,7 @@ export default function AdminSettingsPage() {
   const fetchFulfillmentSettings = async () => {
     setLoadingFulfillment(true);
     try {
-      const res = await fetch("/api/admin/fulfillment-settings");
+      const res = await adminFetch("/api/admin/fulfillment-settings");
       const data = await res.json();
       if (res.ok) {
         setAutoSubmitSinalite(!!data.autoSubmitSinalite);
@@ -84,7 +85,7 @@ export default function AdminSettingsPage() {
     setAutoSubmitSinalite(nextVal);
     setSavingFulfillment(true);
     try {
-      const res = await fetch("/api/admin/fulfillment-settings", {
+      const res = await adminFetch("/api/admin/fulfillment-settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -113,7 +114,7 @@ export default function AdminSettingsPage() {
     if (e) e.preventDefault();
     setSavingFulfillment(true);
     try {
-      const res = await fetch("/api/admin/fulfillment-settings", {
+      const res = await adminFetch("/api/admin/fulfillment-settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -140,7 +141,7 @@ export default function AdminSettingsPage() {
   const fetchStripeSettings = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/stripe-settings");
+      const res = await adminFetch("/api/admin/stripe-settings");
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to load settings");
 
@@ -165,7 +166,7 @@ export default function AdminSettingsPage() {
     setMessage(null);
 
     try {
-      const res = await fetch("/api/admin/stripe-settings", {
+      const res = await adminFetch("/api/admin/stripe-settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(settings)
@@ -191,7 +192,7 @@ export default function AdminSettingsPage() {
     const activeSecretKey = settings.mode === "live" ? settings.liveSecretKey : settings.testSecretKey;
 
     try {
-      const res = await fetch("/api/admin/stripe-settings", {
+      const res = await adminFetch("/api/admin/stripe-settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -727,7 +728,7 @@ function CustomPrintPricingManager() {
   const [testBasePrice, setTestBasePrice] = useState(10);
 
   useEffect(() => {
-    fetch("/api/admin/custom-print-settings")
+    adminFetch("/api/admin/custom-print-settings")
       .then(r => r.json())
       .then(data => {
         if (data.colorClickCharge !== undefined) setColorClickCharge(String(data.colorClickCharge));
@@ -744,7 +745,7 @@ function CustomPrintPricingManager() {
     setMessage(null);
 
     try {
-      const res = await fetch("/api/admin/custom-print-settings", {
+      const res = await adminFetch("/api/admin/custom-print-settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1003,7 +1004,7 @@ function ApparelShippingManager() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    fetch("/api/admin/apparel-shipping")
+    adminFetch("/api/admin/apparel-shipping")
       .then(r => r.json())
       .then(data => {
         if (Array.isArray(data.classes)) setClasses(data.classes);
@@ -1015,7 +1016,7 @@ function ApparelShippingManager() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const res = await fetch("/api/admin/apparel-shipping", {
+      const res = await adminFetch("/api/admin/apparel-shipping", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ classes })
@@ -1173,7 +1174,7 @@ function CustomPrintShippingManager() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    fetch("/api/admin/custom-shipping")
+    adminFetch("/api/admin/custom-shipping")
       .then(r => r.json())
       .then(data => {
         if (Array.isArray(data.classes)) setClasses(data.classes);
@@ -1185,7 +1186,7 @@ function CustomPrintShippingManager() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const res = await fetch("/api/admin/custom-shipping", {
+      const res = await adminFetch("/api/admin/custom-shipping", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ classes })

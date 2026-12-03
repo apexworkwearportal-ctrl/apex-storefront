@@ -1,4 +1,6 @@
+import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
+import { resolvePromoCustomer, emailPromoToCustomer } from "@/lib/promo-customers";
 
 function generateRandomPromoCode(prefix = "APEX") {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -11,6 +13,9 @@ function generateRandomPromoCode(prefix = "APEX") {
 }
 
 export async function GET(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     if (!adminDb) {
       return Response.json({ error: "Database not initialized" }, { status: 500 });
@@ -33,6 +38,9 @@ export async function GET(req) {
 }
 
 export async function POST(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     if (!adminDb) {
       return Response.json({ error: "Database not initialized" }, { status: 500 });
@@ -55,8 +63,20 @@ export async function POST(req) {
       minOrderSubtotal = null,
       startDate = null,
       expiryDate = null,
-      isActive = true
+      isActive = true,
+      customerUid = null, // set → only this customer's account can use the code
+      sendEmail = false,
+      emailMessage = ""
     } = body;
+
+    // Customer-specific code: look the customer up on the server (never trust a typed email).
+    let customer = null;
+    if (customerUid) {
+      customer = await resolvePromoCustomer(customerUid);
+      if (!customer) {
+        return Response.json({ error: "That customer account could not be found." }, { status: 400 });
+      }
+    }
 
     // Resolve Code
     let finalCode = "";
@@ -117,14 +137,25 @@ export async function POST(req) {
       startDate: startDate || null,
       expiryDate: expiryDate || null,
       isActive: Boolean(isActive),
+      customerUid: customer ? customer.uid : null,
+      customerEmail: customer ? customer.email : null,
+      customerName: customer ? customer.name : null,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
 
     const docRef = adminDb.collection("promoCodes").doc();
     await docRef.set(newPromo);
+    const saved = { id: docRef.id, ...newPromo };
 
-    return Response.json({ success: true, promo: { id: docRef.id, ...newPromo } });
+    // Optionally email the code to the customer straight away.
+    let email = null;
+    if (customer && sendEmail) {
+      email = await emailPromoToCustomer(docRef, saved, customer, emailMessage);
+      if (email.sent) Object.assign(saved, email.fields);
+    }
+
+    return Response.json({ success: true, promo: saved, email });
   } catch (error) {
     console.error("POST Admin Promos error:", error);
     return Response.json({ error: error.message }, { status: 500 });
@@ -132,6 +163,9 @@ export async function POST(req) {
 }
 
 export async function PUT(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     if (!adminDb) {
       return Response.json({ error: "Database not initialized" }, { status: 500 });
@@ -150,10 +184,36 @@ export async function PUT(req) {
       return Response.json({ error: "Promo code not found" }, { status: 404 });
     }
 
-    const updates = {
-      ...data,
-      updatedAt: new Date().toISOString()
-    };
+    const EDITABLE = ["code", "description", "discountType", "discountValue", "scope", "applicableCategoryIds",
+      "applicableProductIds", "usageType", "perCustomerLimit", "maxSiteUses", "minOrderSubtotal",
+      "startDate", "expiryDate", "isActive"];
+    const updates = { updatedAt: new Date().toISOString() };
+    for (const key of EDITABLE) {
+      if (data[key] !== undefined) updates[key] = data[key];
+    }
+
+    if (updates.code !== undefined && updates.code.trim().toUpperCase().replace(/s+/g, "") !== docSnap.data().code) {
+      const clash = await adminDb.collection("promoCodes")
+        .where("code", "==", updates.code.trim().toUpperCase().replace(/s+/g, ""))
+        .limit(1)
+        .get();
+      if (!clash.empty) {
+        return Response.json({ error: "Another promo code already uses that code." }, { status: 400 });
+      }
+    }
+
+    // Changing who the code is for: look the customer up on the server again.
+    if (data.customerUid !== undefined) {
+      if (data.customerUid) {
+        const customer = await resolvePromoCustomer(data.customerUid);
+        if (!customer) {
+          return Response.json({ error: "That customer account could not be found." }, { status: 400 });
+        }
+        Object.assign(updates, { customerUid: customer.uid, customerEmail: customer.email, customerName: customer.name });
+      } else {
+        Object.assign(updates, { customerUid: null, customerEmail: null, customerName: null });
+      }
+    }
 
     if (updates.code) {
       updates.code = updates.code.trim().toUpperCase().replace(/\s+/g, "");
@@ -185,6 +245,9 @@ export async function PUT(req) {
 }
 
 export async function PATCH(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     if (!adminDb) {
       return Response.json({ error: "Database not initialized" }, { status: 500 });
@@ -209,6 +272,9 @@ export async function PATCH(req) {
 }
 
 export async function DELETE(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     if (!adminDb) {
       return Response.json({ error: "Database not initialized" }, { status: 500 });

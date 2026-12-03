@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/admin-auth";
 import { placeOrder } from "@/lib/sinalite";
 import { adminDb } from "@/lib/firebase-admin";
 import { normalizeCountryCode, normalizeStateCode, formatPostalCode, getSinaliteBillingInfo } from "@/lib/location-data";
@@ -84,6 +85,9 @@ function formatSinaliteOrderPayload(ord) {
 }
 
 export async function POST(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     const { orderId } = await req.json();
     if (!orderId) {

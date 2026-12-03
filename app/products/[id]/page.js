@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, use, useMemo } from "react";
+import { useEffect, useState, use, useMemo, useCallback } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { db } from "@/lib/firebase";
@@ -14,6 +14,15 @@ import { motion } from "framer-motion";
 import PrintProofModal from "@/components/PrintProofModal";
 import HowPriceWasCalculatedModal from "@/components/HowPriceWasCalculatedModal";
 import { calculateCustomPrintPrice } from "@/lib/custom-print-pricing";
+import { buildOptionModel, findGroupKey, selectedQuantity } from "@/lib/product-options";
+import { OptionGroup, QuantityPicker, PriceBlock, StickyPriceBar } from "@/components/product-options/ProductOptions";
+import RollLabelOptions from "@/components/product-options/RollLabelOptions";
+import { rollLabelIssues, rollLabelQuantity, rollLabelSupplierOptions, rollLabelSummary, rollLabelDimensions } from "@/lib/roll-labels";
+
+/** Stable key for a selection object, used to discard stale responses. */
+function selectionKeyOf(sel, omit = []) {
+  return JSON.stringify(Object.keys(sel || {}).filter((k) => !omit.includes(k)).sort().map((k) => [k, String(sel[k])]));
+}
 
 function FormattedDescription({ content, style }) {
   if (!content) return null;
@@ -45,8 +54,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
   const productId = params.id;
   const router = useRouter();
   const { addToCart } = useCart();
-  const { user, userData } = useAuth();
-  const isAdmin = user && (userData?.role === "admin" || user.email === "admin@apexworkwear.ca" || user.email?.endsWith("@apexworkwear.ca"));
+  const { user, isAdmin } = useAuth();
 
   const [product, setProduct] = useState(null);
   const [loadingProduct, setLoadingProduct] = useState(true);
@@ -57,7 +65,17 @@ export default function ProductDetailPage({ params: paramsPromise }) {
   const [loadingOptions, setLoadingOptions] = useState(true);
   const [selectedOptions, setSelectedOptions] = useState({}); // { [groupName]: optionId }
   const [priceData, setPriceData] = useState(null);
-  const [calculatingPrice, setCalculatingPrice] = useState(false);
+  // Display model: [{ key, label, kind, display, visible, options: [{ id, name, label, recommended }] }]
+  const [optionModel, setOptionModel] = useState([]);
+  // Roll labels (typed-in size, see lib/roll-labels.js): their model, else null.
+  const [rollLabel, setRollLabel] = useState(null);
+  // Result of the last /api/price call, tagged with the selection it was made for.
+  const [priceResult, setPriceResult] = useState({ key: null, status: "loading", error: "" }); // status: ok | unavailable | error
+  // Last availability response: { requestKey, available, selection, quantities, turnarounds }
+  const [availability, setAvailability] = useState(null);
+  const [correctionNote, setCorrectionNote] = useState("");
+  const [specsOpen, setSpecsOpen] = useState(false);
+  const [artworkInView, setArtworkInView] = useState(false);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
 
   // Global custom print settings
@@ -80,7 +98,10 @@ export default function ProductDetailPage({ params: paramsPromise }) {
   // Compute selection validation states
   const totalGroupsCount = Object.keys(optionGroups).length;
   const selectedCount = Object.keys(selectedOptions).filter(k => selectedOptions[k] !== "").length;
-  const allSelected = totalGroupsCount > 0 && selectedCount === totalGroupsCount;
+  const rollIssues = useMemo(() => (rollLabel ? rollLabelIssues(rollLabel, selectedOptions) : {}), [rollLabel, selectedOptions]);
+  const allSelected = rollLabel
+    ? Object.keys(rollIssues).length === 0
+    : totalGroupsCount > 0 && selectedCount === totalGroupsCount;
 
   // Derive the currently selected size dimensions for the print proof frame.
   // Handles both Custom Print products (where ID is often the size string) and
@@ -88,6 +109,10 @@ export default function ProductDetailPage({ params: paramsPromise }) {
   // Automatically detects any group containing "size" or "dimension", falls back to scanning
   // all selected options, and finally product name.
   const selectedSizeDimensions = useMemo(() => {
+    if (rollLabel) {
+      const d = rollLabelDimensions(rollLabel, selectedOptions);
+      if (d) return { w: d.w, h: d.h, sizeName: d.shape === "circle" ? `${d.w}" diameter` : `${d.w}" × ${d.h}"` };
+    }
     let matchedName = "";
     const dimRegex = /(\d+(?:\.\d+)?)\s*["\u2019\u201d']?\s*[xX\u00d7]\s*(\d+(?:\.\d+)?)/;
 
@@ -145,10 +170,11 @@ export default function ProductDetailPage({ params: paramsPromise }) {
     }
 
     return { w: 3.5, h: 2.0, sizeName: `3.5" × 2"` }; // default: business card
-  }, [optionGroups, selectedOptions, product]);
+  }, [optionGroups, selectedOptions, product, rollLabel]);
 
   // Compute custom product price with useMemo using the Custom Print Pricing Engine
-  const customCalculatedPrice = useMemo(() => {
+  // Custom Print Pricing Engine for any selection (math unchanged; also used for per-unit quantity labels).
+  const computeCustomPrice = useCallback((selectedOptions) => {
     if (!product?.isCustom) return null;
 
     // 1. Extract Quantity
@@ -220,14 +246,19 @@ export default function ProductDetailPage({ params: paramsPromise }) {
     return {
       price: result.finalPrice,
       unitPrice: result.unitPrice,
+      quantity,
       breakdown: result
     };
-  }, [product, selectedOptions, optionGroups, customPrintSettings]);
+  }, [product, optionGroups, customPrintSettings]);
+
+  const customCalculatedPrice = useMemo(() => computeCustomPrice(selectedOptions), [computeCustomPrice, selectedOptions]);
 
   const effectivePriceData = product?.isCustom ? customCalculatedPrice : priceData;
 
   const handleAddToCart = () => {
     if (!product || !effectivePriceData || !allSelected) return;
+    // SinaLite: only add a price that was confirmed for exactly this selection
+    if (!product.isCustom && (priceStatus !== "ok" || priceData?.selectionKey !== selectionKeyOf(selectedOptions))) return;
 
     // Guard: never add a $0.00 item — this combination is unavailable
     const resolvedPrice = parseFloat(effectivePriceData.price || effectivePriceData.price?.price || 0);
@@ -241,12 +272,13 @@ export default function ProductDetailPage({ params: paramsPromise }) {
     }
 
     // Build configuration summary string
-    const optionSummaries = [];
-    Object.entries(optionGroups).forEach(([groupName, options]) => {
+    const optionSummaries = rollLabel ? [rollLabelSummary(rollLabel, selectedOptions)] : [];
+    if (!rollLabel) Object.entries(optionGroups).forEach(([groupName, options]) => {
       const selectedId = selectedOptions[groupName];
       const selectedOption = options.find(opt => opt.id.toString() === selectedId);
       if (selectedOption) {
-        optionSummaries.push(`${groupName}: ${selectedOption.name}`);
+        const groupLabel = optionModel.find(g => g.key === groupName)?.label || groupName;
+        optionSummaries.push(`${groupLabel}: ${selectedOption.label || selectedOption.name}`);
       }
     });
 
@@ -267,8 +299,9 @@ export default function ProductDetailPage({ params: paramsPromise }) {
       name: product.name || product.sinalite?.name,
       images: product.images || [],
       categoryId: product.categoryId || product.category || null,
-      selectedOptionMap: selectedOptions,
-      selectedOptionIds: product.isCustom ? Object.values(selectedOptions) : Object.values(selectedOptions).map(id => parseInt(id)),
+      // Roll labels: the option map SinaLite takes for pricing and orders ({ shape, width, length, stock, ... }).
+      selectedOptionMap: rollLabel ? rollLabelSupplierOptions(rollLabel, selectedOptions) : selectedOptions,
+      selectedOptionIds: rollLabel ? [] : product.isCustom ? Object.values(selectedOptions) : Object.values(selectedOptions).map(id => parseInt(id)),
       optionSummary: optionSummaries.join(" | "),
       price: finalCartPrice,
       originalPrice: hasSale ? resolvedPrice : null,
@@ -471,22 +504,19 @@ export default function ProductDetailPage({ params: paramsPromise }) {
             }
           });
 
-          setOptionGroups(customGroups);
-
-          // Default Pre-selections
-          const defaultSelections = {};
-          Object.entries(customGroups).forEach(([gName, opts]) => {
-            if (opts.length > 0) {
-              // For quantity, default to 500 if present, skip "custom" as default
-              if (gName === "Quantity") {
-                const preferred = opts.find(o => o.id === "500") || opts.find(o => o.id !== "custom") || opts[0];
-                defaultSelections[gName] = preferred.id.toString();
-              } else {
-                defaultSelections[gName] = opts[0].id.toString();
-              }
-            }
-          });
-          setSelectedOptions(defaultSelections);
+          // Same option components as SinaLite products: single-choice groups are hidden
+          // (but stay selected), long lists become dropdowns, admin overrides apply.
+          // Quantity keeps its previous default (500 when offered) unless an admin override sets one.
+          const customOverrides = { groups: { ...(data.optionOverrides?.groups || {}) } };
+          const qtyOpts = customGroups["Quantity"] || [];
+          const preferredQty = qtyOpts.find(o => o.id === "500") || qtyOpts.find(o => o.id !== "custom") || qtyOpts[0];
+          if (preferredQty && !customOverrides.groups.Quantity?.defaultOptionId) {
+            customOverrides.groups.Quantity = { ...(customOverrides.groups.Quantity || {}), defaultOptionId: preferredQty.id };
+          }
+          const customModel = buildOptionModel(customGroups, customOverrides);
+          setOptionGroups(customModel.optionGroups);
+          setOptionModel(customModel.groups);
+          setSelectedOptions(customModel.defaultSelections);
           setLoadingOptions(false);
         } else {
           // Fetch options live from SinaLite API proxy
@@ -497,8 +527,17 @@ export default function ProductDetailPage({ params: paramsPromise }) {
             throw new Error(optData.error || "Failed to load product options.");
           }
 
+          if (optData.kind === "roll-label" && optData.rollLabel) {
+            setRollLabel(optData.rollLabel);
+            setOptionGroups({});
+            setOptionModel([]);
+            setSelectedOptions(optData.rollLabel.defaults || {});
+            setLoadingOptions(false);
+            return;
+          }
           const groups = optData.optionGroups || {};
           setOptionGroups(groups);
+          setOptionModel(optData.groups || []);
           const preSelected = optData.defaultSelections || {};
           setSelectedOptions(preSelected);
           setLoadingOptions(false);
@@ -514,48 +553,120 @@ export default function ProductDetailPage({ params: paramsPromise }) {
     fetchProductAndOptions();
   }, [productId, router]);
 
-  // Calculate live price when options change (ONLY for API products)
+  const selectionKey = useMemo(() => selectionKeyOf(selectedOptions), [selectedOptions]);
+  // Anything computed for a different selection counts as still loading, so a stale price never shows.
+  const priceStatus = priceResult.key === selectionKey ? priceResult.status : "loading";
+  const priceError = priceResult.key === selectionKey ? priceResult.error : "";
+  const availabilityLoading = !product?.isCustom && !rollLabel && availability?.requestKey !== selectionKey;
+  const modelForQty = useMemo(() => ({ groups: optionModel, optionGroups }), [optionModel, optionGroups]);
+  const qtyGroupKey = findGroupKey(modelForQty, "quantity");
+  const turnGroupKey = findGroupKey(modelForQty, "turnaround");
+
+  // Live price for SinaLite products. The old price is cleared on every change so a
+  // stale or failed lookup can never leave a wrong price on screen.
   useEffect(() => {
     if (!product || product.isCustom || loadingOptions || !allSelected) {
       return;
     }
+    const controller = new AbortController();
+    const keyAtRequest = selectionKey;
 
-    const calculateLivePrice = async () => {
-      setCalculatingPrice(true);
+    const timer = setTimeout(async () => {
       try {
-        const optionIds = Object.values(selectedOptions).map(id => parseInt(id));
-        
+        const optionIds = Object.values(selectedOptions).map(id => parseInt(id, 10));
         const res = await fetch("/api/price", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            productId: parseInt(productId),
-            optionIds,
-          }),
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify(rollLabel
+            ? { productId: parseInt(productId, 10), selection: selectedOptions }
+            : {
+              productId: parseInt(productId, 10),
+              optionIds,
+              quantity: selectedQuantity(modelForQty, selectedOptions),
+            }),
         });
-
         const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to calculate live price.");
+        if (res.status === 422) {
+          setPriceResult({ key: keyAtRequest, status: "unavailable", error: "" });
+          return;
         }
-        setPriceData(data);
+        if (!res.ok) {
+          setPriceResult({ key: keyAtRequest, status: "error", error: data.error || "Live pricing is unavailable right now. Please try again." });
+          return;
+        }
+        setPriceData({ ...data, selectionKey: keyAtRequest });
+        setPriceResult({ key: keyAtRequest, status: "ok", error: "" });
       } catch (err) {
+        if (err.name === "AbortError") return;
         console.error("Live price error:", err);
-      } finally {
-        setCalculatingPrice(false);
+        setPriceResult({ key: keyAtRequest, status: "error", error: "Live pricing is unavailable right now. Please try again." });
       }
-    };
+    }, rollLabel ? 400 : 150);
 
-    const timer = setTimeout(() => {
-      calculateLivePrice();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectionKey, product, loadingOptions, allSelected, productId]);
+
+  // Availability for SinaLite products: corrects the selection to a priced combination
+  // (e.g. after a size change) and returns per-quantity / per-turnaround prices.
+  useEffect(() => {
+    if (!product || product.isCustom || rollLabel || loadingOptions || !allSelected) {
+      return;
+    }
+    const controller = new AbortController();
+    const requested = selectedOptions;
+    const keyAtRequest = selectionKey;
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/product/${productId}/availability`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({ selection: requested }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Availability lookup failed");
+        setAvailability({ ...data, requestKey: keyAtRequest });
+        if (data.available && data.corrected && selectionKeyOf(data.selection) !== selectionKeyOf(requested)) {
+          const changed = optionModel
+            .filter(g => g.visible && String(data.selection[g.key]) !== String(requested[g.key]))
+            .map(g => `${g.label}: ${g.options.find(o => o.id === String(data.selection[g.key]))?.label || ""}`);
+          setCorrectionNote(changed.length
+            ? `Your previous choice isn't available with these options, so we switched to ${changed.join(", ")}.`
+            : "");
+          setSelectedOptions(data.selection);
+        }
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        console.warn("Availability lookup failed:", err.message);
+        setAvailability({ requestKey: keyAtRequest, available: false, failed: true });
+      }
     }, 150);
 
-    return () => clearTimeout(timer);
-  }, [selectedOptions, product, loadingOptions, allSelected, productId]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectionKey, product, loadingOptions, allSelected, productId]);
+
+  // Hide the mobile sticky bar once the artwork step / Add to cart button is on screen.
+  useEffect(() => {
+    if (typeof window === "undefined" || !("IntersectionObserver" in window)) return;
+    const target = document.getElementById("artwork-step");
+    if (!target) return;
+    const io = new IntersectionObserver(([entry]) => setArtworkInView(entry.isIntersecting), { threshold: 0.15 });
+    io.observe(target);
+    return () => io.disconnect();
+  }, [loadingProduct, loadingOptions]);
 
   const handleOptionChange = (groupName, value) => {
+    setCorrectionNote("");
     setSelectedOptions(prev => ({
       ...prev,
       [groupName]: value
@@ -707,11 +818,62 @@ export default function ProductDetailPage({ params: paramsPromise }) {
     ? Math.round(displayStartingPrice * (1 - detailSaleDiscount / 100) * 100) / 100
     : null;
 
+  // ---- Configurator view state ----
+  const visibleGroups = optionModel.filter(g => g.visible);
+  const includedSpecs = optionModel
+    .filter(g => !g.visible)
+    .map(g => g.options.find(o => o.id === String(selectedOptions[g.key]))?.label)
+    .filter(Boolean);
+  const labelFor = (key) => {
+    const g = optionModel.find(x => x.key === key);
+    return g?.options.find(o => o.id === String(selectedOptions[key]))?.label || "";
+  };
+
+  // Per-option availability maps are only shown when they describe the current selection.
+  const availabilityMatches = (omitKey) => availability?.available && availability.selection &&
+    selectionKeyOf(availability.selection, [omitKey]) === selectionKeyOf(selectedOptions, [omitKey]);
+  // Calculator products: price each option locally with the unchanged pricing engine.
+  const customOptionPrices = (groupKey) => Object.fromEntries((optionGroups[groupKey] || []).map(o => {
+    const r = computeCustomPrice({ ...selectedOptions, [groupKey]: o.id });
+    if (!r || !(r.price > 0)) return [o.id, null];
+    const sale = displayHasSaleFor(r) ? Math.round(r.price * (1 - parseFloat(product.saleDiscountPercent) / 100) * 100) / 100 : null;
+    const pay = sale ?? r.price;
+    return [o.id, { price: r.price, salePrice: sale, unitPrice: r.quantity ? pay / r.quantity : r.unitPrice }];
+  }));
+  // Prices for every option of a group at the current selection (null = unavailable).
+  const pricesForGroup = (group) => {
+    if (product.isCustom) {
+      return group.key === qtyGroupKey || group.display === "cards" ? customOptionPrices(group.key) : undefined;
+    }
+    return availabilityMatches(group.key) ? availability.options?.[group.key] : undefined;
+  };
+
+  function displayHasSaleFor() {
+    const d = parseFloat(product.saleDiscountPercent);
+    return !isNaN(d) && d > 0 && d < 100;
+  }
+  const customPriceOk = product.isCustom && customCalculatedPrice && customCalculatedPrice.price > 0;
+  const displayStatus = !allSelected
+    ? "incomplete"
+    : product.isCustom
+      ? (customPriceOk ? "ok" : "unavailable")
+      : priceStatus === "unavailable" && availabilityLoading
+        ? "finding"
+        : priceStatus;
+  const priceForDisplay = product.isCustom ? customCalculatedPrice : priceData;
+  const displaySaleDiscount = parseFloat(priceForDisplay?.saleDiscountPercent ?? product.saleDiscountPercent);
+  const displayHasSale = !isNaN(displaySaleDiscount) && displaySaleDiscount > 0 && displaySaleDiscount < 100;
+  const displayPrice = parseFloat(priceForDisplay?.price || 0);
+  const displaySalePrice = displayHasSale ? Math.round(displayPrice * (1 - displaySaleDiscount / 100) * 100) / 100 : null;
+  const displayQuantity = product.isCustom ? customCalculatedPrice?.quantity : rollLabel ? rollLabelQuantity(rollLabel, selectedOptions) : (priceData?.quantity ?? selectedQuantity(modelForQty, selectedOptions));
+  const displayUnitPrice = displayQuantity > 0 && displayPrice > 0 ? (displaySalePrice ?? displayPrice) / displayQuantity : null;
+  const scrollToArtwork = () => document.getElementById("artwork-step")?.scrollIntoView({ behavior: "smooth", block: "start" });
+
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
       <Header />
 
-      <main className="container" style={{ flex: 1, padding: "2rem 1.5rem 5rem" }}>
+      <main className="container po-has-sticky" style={{ flex: 1, padding: "2rem 1.5rem 5rem" }}>
         {/* Breadcrumb */}
         <div style={{ marginBottom: "1.5rem" }}>
           <Link href="/products" style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", color: "hsl(var(--muted-hsl))", fontSize: "0.85rem", fontWeight: 600 }}>
@@ -809,6 +971,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
             {product.longDescription && product.shortDescription && (
               <a
                 href="#product-details"
+                onClick={() => setSpecsOpen(true)}
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
@@ -825,311 +988,86 @@ export default function ProductDetailPage({ params: paramsPromise }) {
               </a>
             )}
 
-            {/* Display starting price info */}
-            {!allSelected && displayStartingPrice > 0 && (
-              <div style={{ padding: "0.85rem 1rem", backgroundColor: detailHasSale ? "hsl(0 80% 60% / 0.06)" : "hsl(var(--secondary-hsl) / 0.3)", borderRadius: "var(--radius-sm)", border: detailHasSale ? "1px solid hsl(0 80% 60% / 0.25)" : "none" }}>
-                <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))", fontWeight: 600 }}>Starting Price</p>
-                {detailSaleStartingPrice !== null ? (
-                  <div style={{ display: "flex", alignItems: "baseline", gap: "0.65rem", flexWrap: "wrap" }}>
-                    <span style={{ fontSize: "1rem", fontWeight: 700, textDecoration: "line-through", color: "hsl(var(--muted-hsl))" }}>
-                      ${displayStartingPrice.toFixed(2)} CAD
-                    </span>
-                    <span style={{ fontSize: "1.3rem", fontWeight: 900, color: "#DC2626" }}>
-                      ${detailSaleStartingPrice.toFixed(2)} CAD
-                    </span>
-                    <span style={{ fontSize: "0.65rem", fontWeight: 800, backgroundColor: "#DC2626", color: "white", padding: "0.1rem 0.4rem", borderRadius: "3px", letterSpacing: "0.05em" }}>
-                      {detailSaleDiscount}% OFF
-                    </span>
-                  </div>
-                ) : (
-                  <p style={{ fontSize: "1.25rem", fontWeight: 800, color: "hsl(var(--accent-hsl))" }}>${displayStartingPrice.toFixed(2)} CAD</p>
-                )}
-              </div>
-            )}
+            {/* Step 1: options */}
+            <section className="po-step" aria-labelledby="po-step-options">
+              <h2 id="po-step-options" className="po-step-title"><span className="po-step-num">1</span> Choose your options</h2>
 
-            {/* Dynamic Option Groups loop */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-              <h3 style={{ fontSize: "0.9rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em", color: "hsl(var(--muted-hsl))" }}>
-                Configure Options
-              </h3>
-              
               {loadingOptions ? (
-                <div style={{ display: "flex", alignItems: "center", color: "hsl(var(--muted-hsl))", fontSize: "0.85rem", padding: "1rem 0" }}>
-                  <Loader2 className="animate-spin" size={14} style={{ animation: "spin 1.5s linear infinite", marginRight: "0.25rem" }} /> Loading configuration options...
+                <div className="po-price-loading">
+                  <Loader2 size={16} className="po-spin" /> Loading options…
                 </div>
               ) : (
-                Object.entries(optionGroups).map(([groupName, options]) => {
-                  const isQuantity = groupName.toLowerCase().includes("qty") || groupName.toLowerCase().includes("quantity");
-                  const isPages = groupName.toLowerCase() === "pages" || (groupName.toLowerCase().includes("page") && !groupName.toLowerCase().includes("side"));
-
-                  // Render dropdown for Quantity or Pages (since page count can have dozens of options)
-                  if (isQuantity || (isPages && options.length > 4)) {
-                    const selectedVal = selectedOptions[groupName] || "";
-                    return (
-                      <div key={groupName} style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                        <label className="label" htmlFor={`opt-${groupName}`} style={{ textTransform: "capitalize", fontWeight: 700 }}>
-                          {groupName}
-                        </label>
-                        <select
-                          id={`opt-${groupName}`}
-                          className="input"
-                          value={selectedVal}
-                          onChange={(e) => handleOptionChange(groupName, e.target.value)}
-                        >
-                          <option value="">Select {groupName.toLowerCase()}...</option>
-                          {options.map(opt => (
-                            <option key={opt.id} value={opt.id.toString()}>
-                              {opt.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <div key={groupName}>
-                      <label className="label" style={{ textTransform: "capitalize", fontWeight: 700 }}>
-                        {groupName}
-                      </label>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.25rem" }}>
-                        {options.map(opt => {
-                          const isSelected = selectedOptions[groupName] === opt.id.toString();
-                          
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => handleOptionChange(groupName, opt.id.toString())}
-                              className={`apple-pill-btn ${isSelected ? "active" : ""}`}
-                            >
-                              {opt.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Price Calculator Display */}
-            <div style={{
-              borderTop: "1px solid hsl(var(--border-hsl))",
-              paddingTop: "1.5rem",
-              marginTop: "0.5rem",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center"
-            }}>
-              <div>
-                <p style={{ fontSize: "0.8rem", fontWeight: 700, color: "hsl(var(--muted-hsl))", textTransform: "uppercase" }}>Price Estimate</p>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.25rem", flexWrap: "wrap" }}>
-                  {calculatingPrice ? (
-                    <div style={{ display: "flex", alignItems: "center", color: "hsl(var(--muted-hsl))", fontSize: "0.95rem" }}>
-                      <Loader2 className="animate-spin" size={16} style={{ animation: "spin 1.5s linear infinite", marginRight: "0.25rem" }} />
-                      Calculating...
-                    </div>
-                  ) : !allSelected ? (
-                    <span style={{ fontSize: "0.95rem", fontWeight: 600, color: "hsl(var(--muted-hsl))" }}>
-                      Select all options above to view price
-                    </span>
-                  ) : effectivePriceData && parseFloat(effectivePriceData.price || effectivePriceData.price?.price || 0) <= 0 ? (
-                    <div style={{
-                      display: "flex",
-                      alignItems: "flex-start",
-                      gap: "0.6rem",
-                      padding: "0.75rem 1rem",
-                      backgroundColor: "hsl(var(--destructive-hsl) / 0.06)",
-                      border: "1px solid hsl(var(--destructive-hsl) / 0.25)",
-                      borderRadius: "var(--radius-sm)",
-                      width: "100%"
-                    }}>
-                      <span style={{ fontSize: "1.1rem", lineHeight: 1, marginTop: "0.05rem" }}>⚠️</span>
-                      <div>
-                        <p style={{ fontWeight: 800, fontSize: "0.9rem", color: "hsl(var(--destructive-hsl))", marginBottom: "0.2rem" }}>
-                          This combination is not available
-                        </p>
-                        <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", lineHeight: 1.4 }}>
-                          This option selection is currently unavailable for ordering. Please try a different combination of options above.
-                        </p>
-                      </div>
-                    </div>
+                rollLabel ? (
+                  <RollLabelOptions model={rollLabel} value={selectedOptions} onChange={handleOptionChange} issues={rollIssues} />
+                ) : <>
+                  {visibleGroups.map(group => group.key === qtyGroupKey ? (
+                    <QuantityPicker
+                      key={group.key}
+                      group={group}
+                      value={selectedOptions[group.key]}
+                      onChange={handleOptionChange}
+                      prices={pricesForGroup(group)}
+                      loading={availabilityLoading}
+                    />
                   ) : (
-                    <div style={{ display: "flex", alignItems: "baseline", gap: "0.6rem", flexWrap: "wrap" }}>
-                      {(() => {
-                        const rawPrice = parseFloat(effectivePriceData?.price || effectivePriceData?.price?.price || 0);
-                        // Resolve sale discount: from API response (SinaLite) or from product field (custom)
-                        const resolvedSaleDiscount = parseFloat(effectivePriceData?.saleDiscountPercent ?? product.saleDiscountPercent);
-                        const hasSale = !isNaN(resolvedSaleDiscount) && resolvedSaleDiscount > 0 && resolvedSaleDiscount < 100;
-                        const salePrice = hasSale ? Math.round(rawPrice * (1 - resolvedSaleDiscount / 100) * 100) / 100 : null;
-                        return (
-                          <>
-                            {hasSale && (
-                              <span style={{ fontSize: "1.1rem", fontWeight: 700, textDecoration: "line-through", color: "hsl(var(--muted-hsl))" }}>
-                                ${rawPrice.toFixed(2)} CAD
-                              </span>
-                            )}
-                            <span style={{ fontSize: "2rem", fontWeight: 900, color: hasSale ? "#DC2626" : "hsl(var(--accent-hsl))" }}>
-                              ${(salePrice ?? rawPrice).toFixed(2)}
-                              <span style={{ fontSize: "0.9rem", color: "hsl(var(--muted-hsl))", fontWeight: 600 }}> CAD</span>
-                            </span>
-                            {hasSale && (
-                              <span style={{ fontSize: "0.65rem", fontWeight: 800, backgroundColor: "#DC2626", color: "white", padding: "0.15rem 0.45rem", borderRadius: "3px", letterSpacing: "0.05em", alignSelf: "center" }}>
-                                {resolvedSaleDiscount}% OFF
-                              </span>
-                            )}
-                            {effectivePriceData?.unitPrice > 0 && (
-                              <span style={{ fontSize: "0.85rem", color: "hsl(var(--muted-hsl))", fontWeight: 700 }}>
-                                (${effectivePriceData.unitPrice.toFixed(2)} / unit)
-                              </span>
-                            )}
-                          </>
-                        );
-                      })()}
-                    </div>
+                    <OptionGroup
+                      key={group.key}
+                      group={group}
+                      value={selectedOptions[group.key]}
+                      onChange={handleOptionChange}
+                      prices={pricesForGroup(group)}
+                    />
+                  ))}
+                  {includedSpecs.length > 0 && (
+                    <p className="po-price-meta" style={{ marginTop: 0 }}>Includes: {includedSpecs.join(" · ")}</p>
                   )}
-        
-                </div>
-              </div>
-            </div>
+                  {correctionNote && <p className="po-note" role="status">{correctionNote}</p>}
+                </>
+              )}
 
-            {/* Admin-only: Sinalite Cost, Markup & Customer Price Comparison */}
-            {isAdmin && allSelected && !calculatingPrice && effectivePriceData && (
-              <div style={{
-                padding: "0.85rem 1rem",
-                backgroundColor: "#0F172A",
-                color: "#F8FAFC",
-                borderRadius: "8px",
-                border: "1.5px solid #F59E0B",
-                fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-                fontSize: "0.8rem",
-                lineHeight: "1.6"
-              }}>
-                <div style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  marginBottom: "0.5rem",
-                  paddingBottom: "0.35rem",
-                  borderBottom: "1px solid rgba(245, 158, 11, 0.3)"
-                }}>
-                  <span style={{ color: "#F59E0B", fontWeight: 800, fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.08em" }}>
-                    🔒 Admin Pricing Comparison (SinaLite)
-                  </span>
-                  <span style={{ fontSize: "0.7rem", color: "#94A3B8" }}>
-                    Only visible to Admin
-                  </span>
-                </div>
+              <PriceBlock
+                status={loadingOptions ? "loading" : displayStatus}
+                price={displayPrice}
+                salePrice={displaySalePrice}
+                saleDiscountPercent={displayHasSale ? displaySaleDiscount : null}
+                quantity={displayQuantity}
+                unitPrice={displayUnitPrice}
+                turnaroundLabel={rollLabel ? (rollLabel.groups.find(g => g.supplierName === "turnaround")?.options.find(o => o.id === String(selectedOptions.turnaround))?.label || "") : turnGroupKey ? labelFor(turnGroupKey) : ""}
+                message={displayStatus === "error" ? priceError : undefined}
+              />
 
-                {(() => {
-                  const baseCost = parseFloat(effectivePriceData.rawBaseCost ?? effectivePriceData.baseCost ?? 0);
-                  const markupPct = parseFloat(effectivePriceData.markupPercent ?? 0);
-                  const markupAmt = parseFloat(effectivePriceData.markupAmount ?? 0);
-                  const customerFinalPrice = parseFloat(effectivePriceData.price || effectivePriceData.price?.price || 0);
-                  const resolvedSaleDiscount = parseFloat(effectivePriceData?.saleDiscountPercent ?? product.saleDiscountPercent);
-                  const hasSale = !isNaN(resolvedSaleDiscount) && resolvedSaleDiscount > 0 && resolvedSaleDiscount < 100;
-                  const salePrice = hasSale ? Math.round(customerFinalPrice * (1 - resolvedSaleDiscount / 100) * 100) / 100 : null;
-
-                  if (baseCost <= 0 && customerFinalPrice <= 0) {
-                    return (
-                      <span style={{ color: "#EF4444" }}>
-                        Price not available from SinaLite for this combination.
-                      </span>
-                    );
-                  }
-
-                  return (
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "0.75rem 1rem" }}>
-                      <div>
-                        <div style={{ color: "#94A3B8", fontSize: "0.7rem", textTransform: "uppercase" }}>SinaLite Cost</div>
-                        <div style={{ color: "#4ADE80", fontWeight: 800, fontSize: "1.05rem" }}>
-                          ${baseCost.toFixed(2)} <span style={{ fontSize: "0.7rem", color: "#94A3B8" }}>CAD</span>
-                        </div>
-                      </div>
-
-                      <div>
-                        <div style={{ color: "#94A3B8", fontSize: "0.7rem", textTransform: "uppercase" }}>Applied Markup</div>
-                        <div style={{ color: "#60A5FA", fontWeight: 800, fontSize: "1.05rem" }}>
-                          +{markupPct}%
-                          {markupAmt > 0 && (
-                            <span style={{ fontSize: "0.75rem", color: "#93C5FD", marginLeft: "0.3rem", fontWeight: 500 }}>
-                              (+${markupAmt.toFixed(2)})
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div>
-                        <div style={{ color: "#94A3B8", fontSize: "0.7rem", textTransform: "uppercase" }}>Customer Price</div>
-                        <div style={{ color: "#FDE047", fontWeight: 800, fontSize: "1.05rem" }}>
-                          ${customerFinalPrice.toFixed(2)} <span style={{ fontSize: "0.7rem", color: "#94A3B8" }}>CAD</span>
-                        </div>
-                      </div>
-
-                      {hasSale && (
-                        <div>
-                          <div style={{ color: "#94A3B8", fontSize: "0.7rem", textTransform: "uppercase" }}>Customer Sale Price</div>
-                          <div style={{ color: "#F87171", fontWeight: 800, fontSize: "1.05rem" }}>
-                            ${salePrice.toFixed(2)} <span style={{ fontSize: "0.7rem", color: "#FCA5A5" }}>(-{resolvedSaleDiscount}%)</span>
-                          </div>
-                        </div>
-                      )}
+              {/* Admin-only: SinaLite cost, markup & customer price (collapsed) */}
+              {isAdmin && !product.isCustom && displayStatus === "ok" && priceData && (
+                <details className="po-details">
+                  <summary>🔒 Admin pricing comparison (SinaLite)</summary>
+                  <div className="po-details-body" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "0.75rem 1rem", fontSize: "0.85rem" }}>
+                    <div>
+                      <div style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.7rem", textTransform: "uppercase" }}>SinaLite cost</div>
+                      <strong>${parseFloat(priceData.rawBaseCost || 0).toFixed(2)} CAD</strong>
                     </div>
-                  );
-                })()}
-              </div>
-            )}
-
-            {/* Configuration Summary */}
-            {allSelected && (
-              <div style={{
-                borderTop: "1px solid hsl(var(--border-hsl))",
-                paddingTop: "1rem",
-                marginTop: "0.5rem",
-                display: "flex",
-                flexDirection: "column",
-                gap: "0.75rem"
-              }}>
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
-                  <p style={{ fontSize: "0.75rem", fontWeight: 700, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                    Configuration Summary
-                  </p>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem", fontSize: "0.8rem" }}>
-                    {Object.entries(optionGroups).map(([groupName, options]) => {
-                      const selectedId = selectedOptions[groupName];
-                      const selectedOption = options.find(opt => opt.id.toString() === selectedId);
-                      return (
-                        <div key={groupName} style={{ display: "flex", justifyContent: "space-between" }}>
-                          <span style={{ color: "hsl(var(--muted-hsl))", textTransform: "capitalize" }}>{groupName}</span>
-                          <span style={{ fontWeight: 600 }}>{selectedOption?.name || "N/A"}</span>
-                        </div>
-                      );
-                    })}
+                    <div>
+                      <div style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.7rem", textTransform: "uppercase" }}>Applied markup</div>
+                      <strong>+{parseFloat(priceData.markupPercent || 0)}%</strong>
+                      {parseFloat(priceData.markupAmount) > 0 && <span> (+${parseFloat(priceData.markupAmount).toFixed(2)})</span>}
+                    </div>
+                    <div>
+                      <div style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.7rem", textTransform: "uppercase" }}>Customer price</div>
+                      <strong>${displayPrice.toFixed(2)} CAD</strong>
+                    </div>
+                    {displayHasSale && (
+                      <div>
+                        <div style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.7rem", textTransform: "uppercase" }}>Customer sale price</div>
+                        <strong>${displaySalePrice.toFixed(2)} (-{displaySaleDiscount}%)</strong>
+                      </div>
+                    )}
                   </div>
-                </div>
+                </details>
+              )}
+            </section>
 
-                {/* Box weight details (Only for API products) */}
-                {!product.isCustom && effectivePriceData?.packageInfo && (
-                  <div style={{
-                    padding: "0.6rem 0.85rem",
-                    backgroundColor: "hsl(var(--secondary-hsl) / 0.4)",
-                    borderRadius: "var(--radius-sm)",
-                    fontSize: "0.8rem",
-                    color: "hsl(var(--muted-hsl))",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.5rem",
-                    marginTop: "0.25rem"
-                  }}>
-                    <span>📦 Est. Package: {effectivePriceData.packageInfo.weight} lbs ({effectivePriceData.packageInfo.boxes} box)</span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Artwork File Upload Card */}
+            {/* Step 2: artwork */}
+            <section id="artwork-step" className="po-step" aria-labelledby="po-step-artwork" style={{ scrollMarginTop: "6rem" }}>
+              <h2 id="po-step-artwork" className="po-step-title"><span className="po-step-num">2</span> Upload your artwork</h2>
             <div style={{
               border: "1px solid hsl(var(--border-hsl))",
               borderRadius: "var(--radius-md)",
@@ -1139,13 +1077,10 @@ export default function ProductDetailPage({ params: paramsPromise }) {
               flexDirection: "column",
               gap: "1rem"
             }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div>
-                  <h4 style={{ fontSize: "0.95rem", fontWeight: 700 }}>Upload Print Artwork</h4>
-                  <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>
-                    PDF, AI, PSD, or high-res TIFF/JPEG files (300 DPI recommended).
-                  </p>
-                </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+                <p style={{ fontSize: "0.85rem", color: "hsl(var(--muted-hsl))", margin: 0 }}>
+                  PDF, AI, PSD, or high-res TIFF/JPEG (300 DPI recommended). We&apos;ll show you a proof before you order.
+                </p>
                 {proofApproved && (
                   <span style={{
                     fontSize: "0.75rem",
@@ -1172,13 +1107,14 @@ export default function ProductDetailPage({ params: paramsPromise }) {
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "space-between",
+                      gap: "0.5rem",
                       padding: "0.5rem 0.75rem",
                       backgroundColor: f.hasWarnings ? "#FFFBEB" : "hsl(var(--secondary-hsl) / 0.3)",
                       border: f.hasWarnings ? "1px solid #FDE68A" : "none",
                       borderRadius: "var(--radius-sm)",
                       fontSize: "0.85rem"
                     }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", overflow: "hidden" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", overflow: "hidden", minWidth: 0 }}>
                         <span style={{ fontWeight: 600, textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
                           {f.name}
                         </span>
@@ -1188,7 +1124,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
                           </span>
                         )}
                       </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexShrink: 0 }}>
                         <button
                           type="button"
                           onClick={() => {
@@ -1227,6 +1163,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
                   accept=".pdf,.ai,.psd,.eps,.tiff,.tif,.jpg,.jpeg,.png"
                   onChange={handleFileUpload}
                   disabled={uploadingFile}
+                  aria-label="Upload artwork file"
                   style={{
                     position: "absolute",
                     inset: 0,
@@ -1238,15 +1175,15 @@ export default function ProductDetailPage({ params: paramsPromise }) {
                   type="button"
                   disabled={uploadingFile}
                   className="btn btn-outline"
-                  style={{ width: "100%", padding: "0.6rem", display: "flex", justifyContent: "center", alignItems: "center", gap: "0.5rem" }}
+                  style={{ width: "100%", padding: "0.75rem", display: "flex", justifyContent: "center", alignItems: "center", gap: "0.5rem", fontWeight: 700 }}
                 >
                   {uploadingFile ? (
                     <>
-                      <Loader2 className="animate-spin" size={16} /> Uploading Artwork File...
+                      <Loader2 className="animate-spin" size={16} /> Uploading artwork…
                     </>
                   ) : (
                     <>
-                      <Sparkles size={16} /> + Attach Artwork / Print File
+                      <Sparkles size={16} /> {artworkFiles.length > 0 ? "Add another file" : "Choose a file"}
                     </>
                   )}
                 </button>
@@ -1261,7 +1198,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
             <button
               type="button"
               onClick={handleAddToCart}
-              disabled={!allSelected || (effectivePriceData && parseFloat(effectivePriceData.price || effectivePriceData.price?.price || 0) <= 0)}
+              disabled={displayStatus !== "ok"}
               className="btn btn-primary"
               style={{
                 width: "100%",
@@ -1277,50 +1214,30 @@ export default function ProductDetailPage({ params: paramsPromise }) {
               }}
             >
               <ShoppingBag size={20} />
-              {!allSelected 
-                ? "Select All Options to Order" 
-                : effectivePriceData && parseFloat(effectivePriceData.price || effectivePriceData.price?.price || 0) <= 0 
-                  ? "Option Combination Unavailable" 
-                  : "Add to Shopping Cart"
-              }
+              {displayStatus === "ok"
+                ? "Add to cart"
+                : displayStatus === "unavailable" || displayStatus === "error"
+                  ? "Option combination unavailable"
+                  : "Updating price…"}
             </button>
+            </section>
           </div>
         </div>
 
         {/* Full Product Specifications & Long Description Section */}
         {(product.longDescription || product.description || product.shortDescription) && (
-          <section
+          <details
             id="product-details"
-            style={{
-              marginTop: "4rem",
-              paddingTop: "2.5rem",
-              borderTop: "2px solid hsl(var(--border-hsl))"
-            }}
+            className="po-details"
+            open={specsOpen}
+            onToggle={(e) => setSpecsOpen(e.currentTarget.open)}
+            style={{ marginTop: "3rem", scrollMarginTop: "6rem" }}
           >
-            <div style={{ marginBottom: "2rem" }}>
-              <div style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "0.45rem",
-                padding: "0.3rem 0.8rem",
-                borderRadius: "9999px",
-                backgroundColor: "hsl(var(--accent-hsl) / 0.1)",
-                color: "hsl(var(--accent-hsl))",
-                fontSize: "0.78rem",
-                fontWeight: 800,
-                textTransform: "uppercase",
-                letterSpacing: "0.06em",
-                marginBottom: "0.6rem"
-              }}>
-                <FileText size={14} /> Product Overview
-              </div>
-              <h2 style={{ fontSize: "1.75rem", fontWeight: 900, letterSpacing: "-0.02em" }}>
-                Product Details & Specifications
-              </h2>
-              <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.92rem", marginTop: "0.25rem" }}>
-                Materials, print standards, and file preparation guidelines for {productName}.
-              </p>
-            </div>
+            <summary>
+              <FileText size={16} style={{ verticalAlign: "-3px", marginRight: "0.4rem", color: "hsl(var(--accent-hsl))" }} />
+              Product details &amp; specifications
+            </summary>
+            <div className="po-details-body">
 
             <div style={{
               display: "grid",
@@ -1432,9 +1349,18 @@ export default function ProductDetailPage({ params: paramsPromise }) {
                 </div>
               </div>
             </div>
-          </section>
+            </div>
+          </details>
         )}
       </main>
+
+      <StickyPriceBar
+        visible={!loadingOptions && !artworkInView}
+        status={loadingOptions ? "loading" : displayStatus}
+        price={displayPrice}
+        salePrice={displaySalePrice}
+        onContinue={scrollToArtwork}
+      />
 
       {/* Proof Inspection Modal */}
       <PrintProofModal

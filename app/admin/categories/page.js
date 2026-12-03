@@ -23,6 +23,7 @@ import {
   Layers,
   Sparkles
 } from "lucide-react";
+import { adminFetch } from "@/lib/admin-fetch";
 
 function AdminCategoriesContent() {
   const { user } = useAuth();
@@ -172,7 +173,7 @@ function AdminCategoriesContent() {
       const formData = new FormData();
       formData.append("file", file);
 
-      const res = await fetch("/api/admin/upload", {
+      const res = await adminFetch("/api/admin/upload", {
         method: "POST",
         headers: { "Authorization": `Bearer ${idToken}` },
         body: formData,

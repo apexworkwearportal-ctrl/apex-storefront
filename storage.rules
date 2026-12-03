@@ -2,42 +2,41 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
 
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
+    // Admin = custom claim `admin: true` (set with the Admin SDK). Emails are not trusted.
     function isAdmin() {
-      return isSignedIn() && (
-        request.auth.token.admin == true ||
-        request.auth.token.email == 'apexworkwearportal@gmail.com' ||
-        request.auth.token.email.matches('.*@apexworkwear\\.ca$')
-      );
+      return request.auth != null && request.auth.token.get('admin', false) == true;
     }
 
-    // Catalog Product Images & Assets: Public read, Admin upload/delete
+    // Images and PDFs only, at most 25 MB.
+    function isAllowedFile() {
+      return request.resource.size < 25 * 1024 * 1024 &&
+        (request.resource.contentType.matches('image/.*') ||
+         request.resource.contentType == 'application/pdf');
+    }
+
     match /products/{allPaths=**} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isAdmin() && (request.resource == null || isAllowedFile());
     }
 
-    // Category Images: Public read, Admin write
     match /categories/{allPaths=**} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isAdmin() && (request.resource == null || isAllowedFile());
     }
 
-    // Customer Artwork Uploads (T-Shirts, Hoodies, Custom Prints):
-    // Public/Customer upload allowed for customized order files. Admin delete.
+    // Customer artwork is uploaded through the server (/api/upload), never directly from
+    // the browser, so direct reads and writes are admin-only. Existing download URLs that
+    // carry a token keep working.
     match /artwork/{allPaths=**} {
-      allow read: if true;
-      allow create, update: if true;
-      allow delete: if isAdmin();
+      allow read: if isAdmin();
+      allow write: if isAdmin() && (request.resource == null || isAllowedFile());
     }
 
-    // General Store Uploads
     match /uploads/{allPaths=**} {
       allow read: if true;
-      allow write: if isSignedIn() || isAdmin();
+      allow write: if isAdmin() && (request.resource == null || isAllowedFile());
     }
+
+    // Anything else is denied by default.
   }
 }

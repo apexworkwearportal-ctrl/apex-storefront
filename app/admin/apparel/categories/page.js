@@ -33,6 +33,7 @@ import {
   Eye,
   EyeOff
 } from "lucide-react";
+import { adminFetch } from "@/lib/admin-fetch";
 
 const DEFAULT_APPAREL_TAXONOMIES = [
   { name: "T-Shirts", slug: "t-shirts", description: "Crewneck, v-neck, heavy cotton, and moisture-wicking tees", displayOrder: 1, isVisible: true },
@@ -75,7 +76,7 @@ export default function AdminApparelCategoriesPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/admin/apparel-categories");
+      const res = await adminFetch("/api/admin/apparel-categories");
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Failed to load apparel categories");
@@ -117,7 +118,7 @@ export default function AdminApparelCategoriesPage() {
       const formData = new FormData();
       formData.append("file", file);
 
-      const res = await fetch("/api/admin/upload", {
+      const res = await adminFetch("/api/admin/upload", {
         method: "POST",
         headers: { "Authorization": `Bearer ${idToken}` },
         body: formData,
@@ -161,7 +162,7 @@ export default function AdminApparelCategoriesPage() {
         fulfillmentOption: newFulfillmentOption || "shipping_only",
       };
 
-      const res = await fetch("/api/admin/apparel-categories", {
+      const res = await adminFetch("/api/admin/apparel-categories", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ category: payload, id: slug })
@@ -207,7 +208,7 @@ export default function AdminApparelCategoriesPage() {
         fulfillmentOption: editingCategory.fulfillmentOption || "shipping_only",
       };
 
-      const res = await fetch("/api/admin/apparel-categories", {
+      const res = await adminFetch("/api/admin/apparel-categories", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: editingCategory.id, category: payload })
@@ -234,7 +235,7 @@ export default function AdminApparelCategoriesPage() {
 
     setSaving(true);
     try {
-      const res = await fetch(`/api/admin/apparel-categories?id=${encodeURIComponent(id)}`, {
+      const res = await adminFetch(`/api/admin/apparel-categories?id=${encodeURIComponent(id)}`, {
         method: "DELETE"
       });
       const data = await res.json();
@@ -259,7 +260,7 @@ export default function AdminApparelCategoriesPage() {
     setSaving(true);
     setError("");
     try {
-      const res = await fetch("/api/admin/apparel-categories", {
+      const res = await adminFetch("/api/admin/apparel-categories", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "seed" })
@@ -427,7 +428,7 @@ export default function AdminApparelCategoriesPage() {
                 <th style={{ padding: "0.85rem 1rem" }}>Category</th>
                 <th style={{ padding: "0.85rem 1rem" }}>Description</th>
                 <th style={{ padding: "0.85rem 1rem", width: "100px", textAlign: "center" }}>Products</th>
-                <th style={{ padding: "0.85rem 1rem", width: "110px", textAlign: "center" }}>Sale %</th>
+                <th style={{ padding: "0.85rem 1rem", width: "110px", textAlign: "center" }}>Sale % (not used)</th>
                 <th style={{ padding: "0.85rem 1rem", width: "90px", textAlign: "center" }}>Status</th>
                 <th style={{ padding: "0.85rem 1rem", width: "120px", textAlign: "right" }}>Actions</th>
               </tr>
@@ -682,15 +683,16 @@ export default function AdminApparelCategoriesPage() {
 
                 <div>
                   <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 700, color: "#334155", marginBottom: "0.35rem" }}>
-                    Sale Discount %
+                    Sale Discount % <span style={{ fontWeight: 500, color: "#64748B" }}>(not used: apparel discounts come from each product's Volume Tiered Pricing)</span>
                   </label>
                   <input
                     type="number"
                     min="0"
                     max="99"
+                    disabled
                     value={newSaleDiscount}
                     onChange={(e) => setNewSaleDiscount(e.target.value)}
-                    placeholder="Optional (e.g. 15)"
+                    placeholder="Use Volume Tiered Pricing on each product"
                     style={{
                       width: "100%",
                       padding: "0.6rem 0.85rem",
@@ -885,15 +887,16 @@ export default function AdminApparelCategoriesPage() {
 
                 <div>
                   <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 700, color: "#334155", marginBottom: "0.35rem" }}>
-                    Sale Discount %
+                    Sale Discount % <span style={{ fontWeight: 500, color: "#64748B" }}>(not used: apparel discounts come from each product's Volume Tiered Pricing)</span>
                   </label>
                   <input
                     type="number"
                     min="0"
                     max="99"
+                    disabled
                     value={editingCategory.saleDiscountPercent || ""}
                     onChange={(e) => setEditingCategory({ ...editingCategory, saleDiscountPercent: e.target.value })}
-                    placeholder="Optional"
+                    placeholder="Use Volume Tiered Pricing on each product"
                     style={{
                       width: "100%",
                       padding: "0.6rem 0.85rem",

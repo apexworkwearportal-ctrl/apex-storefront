@@ -1,7 +1,11 @@
+import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
 import { sendOrderStatusUpdateEmail, sendCustomOrderEmail } from "@/lib/emails";
 
 export async function POST(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     const { orderId, type, statusText, trackingNumber, trackingUrl, subject, message } = await req.json();
 

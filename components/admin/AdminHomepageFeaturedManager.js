@@ -16,6 +16,7 @@ import {
   AlertCircle,
   Image as ImageIcon
 } from "lucide-react";
+import { adminFetch } from "@/lib/admin-fetch";
 
 const DEFAULT_BADGES = [
   "Best Seller",
@@ -39,7 +40,7 @@ export default function AdminHomepageFeaturedManager({ categories = [] }) {
     setLoading(true);
     try {
       // 1. Fetch saved homepage featured items
-      const res = await fetch("/api/admin/homepage-products");
+      const res = await adminFetch("/api/admin/homepage-products");
       const data = await res.json();
       
       // 2. Fetch available print and apparel products for the picker
@@ -110,7 +111,7 @@ export default function AdminHomepageFeaturedManager({ categories = [] }) {
     setSaving(true);
     setStatusMsg({ type: "", text: "" });
     try {
-      const res = await fetch("/api/admin/homepage-products", {
+      const res = await adminFetch("/api/admin/homepage-products", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ items })

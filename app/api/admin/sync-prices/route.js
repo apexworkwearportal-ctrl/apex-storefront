@@ -1,31 +1,9 @@
+import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
 import { getProductDetails, getPrice } from "@/lib/sinalite";
 import { getSitewisePricingSettings, calculateSellingPrice } from "@/lib/markup-engine";
-import { getAuth } from "firebase-admin/auth";
-import { initializeApp, getApps, cert } from "firebase-admin/app";
 
 export const maxDuration = 300;
-
-async function verifyAdmin(req) {
-  const authHeader = req.headers.get("authorization");
-  if (!authHeader?.startsWith("Bearer ")) return false;
-  const idToken = authHeader.substring(7).trim();
-
-  try {
-    if (!getApps().length) {
-      const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY || "{}");
-      initializeApp({ credential: cert(serviceAccount) });
-    }
-    const decoded = await getAuth().verifyIdToken(idToken);
-    if (!adminDb) return false;
-    const userSnap = await adminDb.collection("users").doc(decoded.uid).get();
-    if (!userSnap.exists) return false;
-    const role = userSnap.data()?.role;
-    return role === "admin" || role === "superadmin";
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Detect the type of an option group from its name.
@@ -160,8 +138,8 @@ function parseRawBaseCost(raw) {
 }
 
 export async function POST(req) {
-  const isAdmin = await verifyAdmin(req);
-  if (!isAdmin) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
   if (!adminDb) return Response.json({ error: "Firebase Admin not initialized" }, { status: 500 });
 
   const encoder = new TextEncoder();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useMemo, useState, Suspense } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { db } from "@/lib/firebase";
@@ -9,6 +9,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Search, SlidersHorizontal, ArrowUpDown, ChevronRight, Loader2, ShoppingBag, Sparkles, ChevronDown, Plus, Minus, X, Filter } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { searchProducts } from "@/lib/catalog-search";
+import { getProductImage } from "@/lib/product-image";
+import { getApparelCardPricing } from "@/lib/apparel-pricing";
+import { buildCategoryIndex, categoryWithDescendants, productInCategory } from "@/lib/category-match";
 
 // Helper to format category names nicely (Title Case, remove trailing hyphens)
 function formatCategoryName(name) {
@@ -29,7 +33,7 @@ function CatalogContent() {
   const [loading, setLoading] = useState(true);
 
   // Filter & Sort States
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(searchParams.get("search") || "");
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [sortBy, setSortBy] = useState("priority");
@@ -81,6 +85,8 @@ function CatalogContent() {
     const prodParam = searchParams.get("product") || null;
 
     setSelectedCategory(catParam);
+    const urlSearch = searchParams.get("search") || "";
+    setSearchQuery(prev => (prev.trim() === urlSearch.trim() ? prev : urlSearch));
     setCurrentPage(1);
 
     if (prodParam && products.length > 0) {
@@ -128,9 +134,9 @@ function CatalogContent() {
               isApparel: true, 
               isCustom: true, 
               ...data,
-              images: (data.images && data.images.length > 0) 
-                ? data.images 
-                : (data.garmentViews?.front?.image ? [data.garmentViews.front.image] : [])
+              images: (data.images && data.images.length > 0)
+                ? data.images
+                : (getProductImage(data) ? [getProductImage(data)] : [])
             });
           }
         });
@@ -168,15 +174,23 @@ function CatalogContent() {
     if (selectedProduct) {
       params.set("product", selectedProduct.id);
     }
-    
+    if (searchQuery.trim() && !selectedProduct) {
+      params.set("search", searchQuery.trim());
+    }
+
     const queryStr = params.toString();
     const newUrl = window.location.pathname + (queryStr ? "?" + queryStr : "");
     const currentUrl = window.location.pathname + window.location.search;
-    
+
     if (currentUrl !== newUrl) {
-      window.history.pushState({ path: newUrl }, "", newUrl);
+      // Typing in the search box only replaces the URL; category/product changes add history entries.
+      const current = new URLSearchParams(window.location.search);
+      const onlySearchChanged = (current.get("category") || "") === (params.get("category") || "") &&
+        (current.get("product") || "") === (params.get("product") || "");
+      if (onlySearchChanged) window.history.replaceState({ path: newUrl }, "", newUrl);
+      else window.history.pushState({ path: newUrl }, "", newUrl);
     }
-  }, [selectedCategory, selectedProduct, loading]);
+  }, [selectedCategory, selectedProduct, searchQuery, loading]);
 
   // Get category hierarchy depth level
   const getCategoryLevel = (cat) => {
@@ -206,6 +220,8 @@ function CatalogContent() {
     return ids;
   };
 
+  const categoryIndex = useMemo(() => buildCategoryIndex(categories), [categories]);
+
   // Robust category correlation helper that works seamlessly across standard print and apparel products
   const checkCategoryMatch = (p, selectedCat, allCats) => {
     if (!selectedCat || selectedCat === "all") return true;
@@ -224,40 +240,17 @@ function CatalogContent() {
       return true;
     }
 
-    // 2. Build target category IDs and aliases set
+    // 2. Exact category resolution (lib/category-match.js): the selected category plus its
+    //    subcategories. No partial-text matching, so "Folded Business Cards" never pulls in
+    //    every business card.
+    const targetSet = categoryWithDescendants(selectedCat, categoryIndex);
     const targetCategoryIds = new Set([selectedNorm]);
-
-    // Find the matching category object in DB by ID, Slug, or Name
-    const matchedCategory = allCats.find(c => 
-      c.id.toLowerCase() === selectedNorm || 
-      (c.slug && c.slug.toLowerCase() === selectedNorm) ||
-      (c.name && c.name.toLowerCase() === selectedNorm)
-    );
-
-    if (matchedCategory) {
-      targetCategoryIds.add(matchedCategory.id.toLowerCase());
-      if (matchedCategory.slug) targetCategoryIds.add(matchedCategory.slug.toLowerCase());
-      if (matchedCategory.name) targetCategoryIds.add(matchedCategory.name.toLowerCase());
-
-      // Add all level-2 and level-3 children
-      allCats.forEach(c => {
-        if (c.parentId === matchedCategory.id) {
-          targetCategoryIds.add(c.id.toLowerCase());
-          if (c.slug) targetCategoryIds.add(c.slug.toLowerCase());
-          if (c.name) targetCategoryIds.add(c.name.toLowerCase());
-
-          // Level 3
-          allCats.forEach(l3 => {
-            if (l3.parentId === c.id) {
-              targetCategoryIds.add(l3.id.toLowerCase());
-              if (l3.slug) targetCategoryIds.add(l3.slug.toLowerCase());
-              if (l3.name) targetCategoryIds.add(l3.name.toLowerCase());
-            }
-          });
-        }
-      });
-    }
-
+    targetSet.forEach(id => {
+      targetCategoryIds.add(id.toLowerCase());
+      const c = categoryIndex.byId.get(id);
+      if (c?.slug) targetCategoryIds.add(String(c.slug).toLowerCase());
+      if (c?.name) targetCategoryIds.add(String(c.name).toLowerCase());
+    });
     // 3. Apparel subcategory semantic aliases
     const isTshirtCat = ["sub-t-shirts", "custom-tshirts", "t-shirts", "tshirts", "t-shirt", "tees", "shirt", "shirts"].some(s => targetCategoryIds.has(s));
     const isHoodieCat = ["sub-hoodies-sweatshirts", "hoodies-sweats", "hoodies", "sweatshirts", "hoodie", "fleece"].some(s => targetCategoryIds.has(s));
@@ -284,52 +277,31 @@ function CatalogContent() {
       }
     }
 
-    // 4. Product attributes matching against target set
-    const pCatId = (p.categoryId || "").toLowerCase().trim();
-    const pCatOverride = (p.categoryOverride || "").toLowerCase().trim();
-    const pSinaCat = (p.sinalite?.category || "").toLowerCase().trim();
-    const pCategory = (p.category || "").toLowerCase().trim();
-    const pSubCat = (p.subCategory || "").toLowerCase().trim();
-
-    for (const target of targetCategoryIds) {
-      if (!target) continue;
-      if (pCatId && (pCatId === target || pCatId.includes(target) || target.includes(pCatId))) return true;
-      if (pCatOverride && (pCatOverride === target || pCatOverride.includes(target) || target.includes(pCatOverride))) return true;
-      if (pSinaCat && (pSinaCat === target || pSinaCat.includes(target) || target.includes(pSinaCat))) return true;
-      if (pCategory && (pCategory === target || pCategory.includes(target) || target.includes(pCategory))) return true;
-      if (pSubCat && (pSubCat === target || pSubCat.includes(target) || target.includes(pSubCat))) return true;
-    }
-
-    return false;
+    // 4. Print products (and apparel filed under a print category): exact membership only
+    return productInCategory(p, selectedCat, categoryIndex, targetSet);
   };
 
   // Filter products client-side
-  const filteredProducts = products.filter(p => {
+  const categoryProducts = products.filter(p => {
     // 1. Specific product is selected
     if (selectedProduct) {
       return p.id === selectedProduct.id;
     }
 
     // 2. Category Filter
-    const catMatch = checkCategoryMatch(p, selectedCategory, categories);
-
-    // 3. Search Query Filter
-    const searchLower = searchQuery.toLowerCase().trim();
-    if (!searchLower) return catMatch;
-
-    const nameMatch = (p.name || p.sinalite?.name || "").toLowerCase().includes(searchLower) ||
-                      (p.sku || p.sinalite?.sku || "").toLowerCase().includes(searchLower) ||
-                      (p.shortDescription || "").toLowerCase().includes(searchLower) ||
-                      (p.longDescription || "").toLowerCase().includes(searchLower) ||
-                      (p.description || "").toLowerCase().includes(searchLower) ||
-                      (p.category || "").toLowerCase().includes(searchLower);
-
-    return catMatch && nameMatch;
+    return checkCategoryMatch(p, selectedCategory, categories);
   });
+
+  // 3. Search: ranked, every word must match (see lib/catalog-search.js)
+  const filteredProducts = (!selectedProduct && searchQuery.trim())
+    ? searchProducts(categoryProducts, searchQuery, { categories })
+    : categoryProducts;
+
 
   // Sort products client-side
   const sortedProducts = [...filteredProducts].sort((a, b) => {
     if (sortBy === "priority") {
+      if (searchQuery.trim()) return 0; // keep relevance order while searching
       return (a.displayOrder || 0) - (b.displayOrder || 0);
     }
     if (sortBy === "name-asc") {
@@ -1204,7 +1176,7 @@ function CatalogContent() {
                       }}
                     >
                       {paginatedProducts.map((product, idx) => {
-                        const image = product.images?.[0] || "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=600&auto=format&fit=crop";
+                        const image = getProductImage(product, "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=600&auto=format&fit=crop");
                         const startingPrice = parseFloat(product.pricing?.startingPriceOverride || product.pricing?.startingPrice || product.basePrice || product.price || 0);
                         const displayPrice = startingPrice;
                         // Resolve sale discount hierarchy: product > category > parentCategory > global pricing settings
@@ -1216,14 +1188,16 @@ function CatalogContent() {
                         const parentCatDiscount = parseFloat(parentCat?.saleDiscountPercent);
                         const globalDiscount = parseFloat(pricingSettings?.saleDiscountPercent);
 
-                        const cardSaleDiscount = 
+                        // Apparel: no site/category/product sales; the deal comes from its volume tiers.
+                        const apparelPricing = product.isApparel ? getApparelCardPricing(product) : null;
+                        const cardSaleDiscount = product.isApparel ? (apparelPricing.hasTierDeal ? apparelPricing.bestDiscountPercent : null) :
                           (!isNaN(prodDiscount) && prodDiscount > 0 && prodDiscount < 100) ? prodDiscount :
                           (!isNaN(catDiscount) && catDiscount > 0 && catDiscount < 100) ? catDiscount :
                           (!isNaN(parentCatDiscount) && parentCatDiscount > 0 && parentCatDiscount < 100) ? parentCatDiscount :
                           (!isNaN(globalDiscount) && globalDiscount > 0 && globalDiscount < 100) ? globalDiscount :
                           null;
 
-                        const cardSalePrice = (displayPrice > 0 && cardSaleDiscount !== null)
+                        const cardSalePrice = product.isApparel ? (apparelPricing.hasTierDeal ? apparelPricing.bestPrice : null) : (displayPrice > 0 && cardSaleDiscount !== null)
                           ? Math.round(displayPrice * (1 - cardSaleDiscount / 100) * 100) / 100
                           : (displayPrice > 0 && product.pricing?.salePrice !== undefined && product.pricing?.salePrice !== null && parseFloat(product.pricing.salePrice) < displayPrice)
                             ? parseFloat(product.pricing.salePrice)
@@ -1304,7 +1278,7 @@ function CatalogContent() {
                                   zIndex: 2,
                                   letterSpacing: "0.05em"
                                 }}>
-                                  SALE {cardSaleDiscount ? `-${cardSaleDiscount}%` : ""}
+                                  {product.isApparel ? `Up to ${cardSaleDiscount}% off` : `SALE ${cardSaleDiscount ? `-${cardSaleDiscount}%` : ""}`}
                                 </span>
                               )}
                               <Link 
@@ -1338,7 +1312,7 @@ function CatalogContent() {
                                 
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto", paddingTop: "0.5rem" }}>
                                   <div>
-                                    <p style={{ fontSize: "0.6rem", textTransform: "uppercase", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>Starting at</p>
+                                    <p style={{ fontSize: "0.6rem", textTransform: "uppercase", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>{product.isApparel && cardSalePrice !== null ? `As low as · ${apparelPricing.bestTierMinQty}+ pcs` : "Starting at"}</p>
                                     {cardSalePrice !== null ? (
                                       <div style={{ display: "flex", flexDirection: "column", gap: "0" }}>
                                         <span style={{ fontWeight: 700, fontSize: "0.82rem", color: "hsl(var(--muted-hsl))", textDecoration: "line-through" }}>

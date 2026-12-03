@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { calculateCustomPrintPrice } from "@/lib/custom-print-pricing";
 import HowPriceWasCalculatedModal from "@/components/HowPriceWasCalculatedModal";
+import { adminFetch } from "@/lib/admin-fetch";
 
 // ─── Calculator Tab ─────────────────────────────────────────────────────────
 function CalculatorTab({ sitewiseSettings }) {
@@ -441,7 +442,7 @@ function MarkupsTab() {
               )}
             </div>
             <p style={{ fontSize: "0.85rem", color: "hsl(var(--muted-hsl))", marginBottom: "1rem" }}>
-              Apply a global promotional discount across the entire catalog (e.g. 15% off for Black Friday or seasonal sales). Individual product sale discounts will override this. Leave blank to disable.
+              Apply a global promotional discount across the entire catalog (e.g. 15% off for Black Friday or seasonal sales). Individual product sale discounts will override this. Leave blank to disable. Apparel is never affected: apparel discounts come only from each product’s Volume Tiered Pricing.
             </p>
             <div>
               <label className="label">Sitewide Sale Discount (%)</label>
@@ -590,7 +591,7 @@ function CustomPrintCostingTab() {
   const [showBreakdownModal, setShowBreakdownModal] = useState(false);
 
   useEffect(() => {
-    fetch("/api/admin/custom-print-settings")
+    adminFetch("/api/admin/custom-print-settings")
       .then(r => r.json())
       .then(data => {
         if (data.colorClickCharge !== undefined) setColorClickCharge(String(data.colorClickCharge));
@@ -608,7 +609,7 @@ function CustomPrintCostingTab() {
     setError("");
 
     try {
-      const res = await fetch("/api/admin/custom-print-settings", {
+      const res = await adminFetch("/api/admin/custom-print-settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

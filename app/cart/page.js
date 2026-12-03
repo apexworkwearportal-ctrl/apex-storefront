@@ -179,6 +179,18 @@ export default function CartPage() {
     }
   };
 
+  // JSON headers plus the signed-in customer's ID token, so the server can check
+  // customer-specific promo codes against the real account.
+  const authJsonHeaders = async () => {
+    const headers = { "Content-Type": "application/json" };
+    try {
+      if (user) headers.Authorization = `Bearer ${await user.getIdToken()}`;
+    } catch {
+      // Guests and expired sessions just send no token.
+    }
+    return headers;
+  };
+
   // Promo code apply & remove handlers
   const handleApplyPromo = async (e) => {
     if (e) e.preventDefault();
@@ -203,7 +215,7 @@ export default function CartPage() {
 
       const res = await fetch("/api/promo/validate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await authJsonHeaders(),
         body: JSON.stringify({
           code: promoCodeInput.trim(),
           items: sanitizedItems,
@@ -344,7 +356,7 @@ export default function CartPage() {
 
       const res = await fetch("/api/checkout", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await authJsonHeaders(),
         body: JSON.stringify({
           items: sanitizedCheckoutItems,
           isPickup,

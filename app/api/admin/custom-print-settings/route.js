@@ -1,10 +1,14 @@
+import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
 import { DEFAULT_CUSTOM_PRINT_SETTINGS } from "@/lib/custom-print-pricing";
 import { getCustomPrintSettings } from "@/lib/custom-print-pricing-server";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     const settings = await getCustomPrintSettings();
     return Response.json(settings);
@@ -15,6 +19,9 @@ export async function GET() {
 }
 
 export async function POST(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     if (!adminDb) {
       return Response.json({ error: "Database not initialized" }, { status: 500 });
