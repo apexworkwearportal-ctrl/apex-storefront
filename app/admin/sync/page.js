@@ -5,6 +5,7 @@ import { useAuth } from "@/lib/auth-context";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, query, orderBy, limit } from "firebase/firestore";
 import { RefreshCw, Play, Clock, CheckCircle2, AlertTriangle, AlertCircle, DollarSign, Loader2, ChevronDown, ChevronUp } from "lucide-react";
+import { adminFetch } from "@/lib/admin-fetch";
 
 export default function AdminSyncPage() {
   const { user } = useAuth();
@@ -55,7 +56,7 @@ export default function AdminSyncPage() {
       // Get ID token from Firebase auth client
       const idToken = await user.getIdToken();
       
-      const res = await fetch("/api/admin/sync", {
+      const res = await adminFetch("/api/admin/sync", {
         method: "POST",
         headers: {
           "Authorization": `Bearer ${idToken}`,
@@ -88,7 +89,7 @@ export default function AdminSyncPage() {
 
     try {
       const idToken = await user.getIdToken();
-      const res = await fetch("/api/admin/sync-prices", {
+      const res = await adminFetch("/api/admin/sync-prices", {
         method: "POST",
         headers: { "Authorization": `Bearer ${idToken}` }
       });

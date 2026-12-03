@@ -9,6 +9,9 @@ import Link from "next/link";
 import { ArrowLeft, Upload, Trash2, Eye, EyeOff, Save, Loader2, AlertCircle, Plus, Printer, Calculator, CheckCircle2, Layers } from "lucide-react";
 import { calculateCustomPrintPrice } from "@/lib/custom-print-pricing";
 import HowPriceWasCalculatedModal from "@/components/HowPriceWasCalculatedModal";
+import OptionOverridesEditor from "@/components/admin/OptionOverridesEditor";
+import { sanitizeOverrides } from "@/lib/product-options";
+import { adminFetch } from "@/lib/admin-fetch";
 
 export default function AdminProductEditPage({ params: paramsPromise }) {
   const params = use(paramsPromise);
@@ -41,6 +44,8 @@ export default function AdminProductEditPage({ params: paramsPromise }) {
   const [fulfillmentOption, setFulfillmentOption] = useState("inherit"); // "inherit" | "both" | "shipping_only" | "pickup_only"
   const [optionGroups, setOptionGroups] = useState([]);
   const [optionGroupsCount, setOptionGroupsCount] = useState(0);
+  // Customer option configurator overrides (SinaLite products): products/{id}.optionOverrides
+  const [optionOverrides, setOptionOverrides] = useState({ groups: {} });
 
   // Custom Print Variants
   const [customPrintSizes, setCustomPrintSizes] = useState([
@@ -103,7 +108,7 @@ export default function AdminProductEditPage({ params: paramsPromise }) {
         // Fetch categories list and global print settings in parallel
         const [catSnap, settingsRes] = await Promise.all([
           getDocs(collection(db, "categories")),
-          fetch("/api/admin/custom-print-settings").then(r => r.json()).catch(() => null)
+          adminFetch("/api/admin/custom-print-settings").then(r => r.json()).catch(() => null)
         ]);
 
         const catList = [];
@@ -170,12 +175,13 @@ export default function AdminProductEditPage({ params: paramsPromise }) {
             setSku(data.sku || data.sinalite?.sku || "");
             setCategoryId(data.categoryOverride || "");
             setPriceOverride(data.pricing?.startingPriceOverride || "");
+            setOptionOverrides(data.optionOverrides?.groups ? data.optionOverrides : { groups: {} });
 
             // Fetch live API options count
             const optRes = await fetch(`/api/product/${productId}/options`);
             if (optRes.ok) {
               const optData = await optRes.json();
-              const count = optData.optionGroups ? Object.keys(optData.optionGroups).length : 0;
+              const count = optData.rollLabel ? optData.rollLabel.groups.length + 1 : optData.optionGroups ? Object.keys(optData.optionGroups).length : 0;
               setOptionGroupsCount(count);
             }
           }
@@ -205,7 +211,7 @@ export default function AdminProductEditPage({ params: paramsPromise }) {
       const formData = new FormData();
       formData.append("file", file);
 
-      const res = await fetch("/api/admin/upload", {
+      const res = await adminFetch("/api/admin/upload", {
         method: "POST",
         headers: {
           "Authorization": `Bearer ${idToken}`,
@@ -522,6 +528,7 @@ export default function AdminProductEditPage({ params: paramsPromise }) {
           fulfillmentOption: fulfillmentOption || "both",
           needsAttention,
           "pricing.startingPriceOverride": priceVal,
+          optionOverrides: sanitizeOverrides(optionOverrides),
         };
 
         await updateDoc(docRef, updateData);
@@ -693,6 +700,17 @@ export default function AdminProductEditPage({ params: paramsPromise }) {
               />
             </div>
           </div>
+
+          {/* Customer option overrides (SinaLite products) */}
+          {!product?.isCustom && (
+            <div className="card">
+              <h2 style={{ fontSize: "1.2rem", marginBottom: "0.25rem", fontWeight: 800 }}>Customer Options (Product Page)</h2>
+              <p style={{ fontSize: "0.85rem", color: "hsl(var(--muted-hsl))", marginBottom: "1rem" }}>
+                Hide or rename option groups and options, set defaults, and mark options as recommended. Saved with this product.
+              </p>
+              <OptionOverridesEditor productId={productId} value={optionOverrides} onChange={setOptionOverrides} />
+            </div>
+          )}
 
           {/* Custom Print Variants Configuration if product is custom */}
           {product?.isCustom && (

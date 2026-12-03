@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { motion } from "framer-motion";
 import ApparelVisualCustomizer from "@/components/ApparelVisualCustomizer";
+import { getApparelCardPricing } from "@/lib/apparel-pricing";
+import { getProductImage } from "@/lib/product-image";
 import { useAuth } from "@/lib/auth-context";
 
 export default function ApparelDetailPage({ params: paramsPromise }) {
@@ -31,16 +33,8 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
   const productId = params.id;
   const router = useRouter();
   const { addToCart } = useCart();
-  const { user, userData } = useAuth();
+  const { isAdmin } = useAuth();
 
-  const isAdmin = Boolean(
-    user && (
-      userData?.role === "admin" ||
-      user.email === "admin@apexworkwear.ca" ||
-      user.email === "apexworkwearportal@gmail.com" ||
-      user.email?.endsWith("@apexworkwear.ca")
-    )
-  );
 
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -138,8 +132,7 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
     if (!product) return;
 
     const basePrice = parseFloat(product.basePrice || product.price || 0);
-    const saleDiscount = parseFloat(product.saleDiscountPercent);
-    const hasSale = !isNaN(saleDiscount) && saleDiscount > 0 && saleDiscount < 100;
+    // Apparel discounts come only from volume tiers (computed in the customizer payload).
 
     addToCart({
       productId: product.id,
@@ -147,15 +140,14 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
       images: [
         product.garmentViews?.front?.image ||
         product.apparelViews?.front?.image ||
-        product.thumbnail ||
-        product.imageUrl
+        getProductImage(product)
       ].filter(Boolean),
       categoryId: product.category || "Apparel",
       category: product.category || "Apparel",
       basePrice: basePrice,
       price: mockupCartPayload.unitPrice || basePrice,
-      originalPrice: mockupCartPayload.originalPrice || (hasSale ? (mockupCartPayload.regularUnitPrice || basePrice) : undefined),
-      saleDiscountPercent: mockupCartPayload.saleDiscountPercent || (hasSale ? saleDiscount : undefined),
+      originalPrice: mockupCartPayload.originalPrice,
+      saleDiscountPercent: mockupCartPayload.saleDiscountPercent,
       ...mockupCartPayload,
       fulfillmentOption: product.fulfillmentOption || "shipping_only",
       isApparel: true,
@@ -202,9 +194,11 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
   const title = product.name || "Custom Apparel";
   const views = product.garmentViews || product.apparelViews || {};
   const startingPrice = parseFloat(product.basePrice || product.price || 0);
-  const saleDiscountPercent = parseFloat(product.saleDiscountPercent);
-  const hasSale = !isNaN(saleDiscountPercent) && saleDiscountPercent > 0 && saleDiscountPercent < 100;
-  const salePrice = hasSale ? Math.round(startingPrice * (1 - saleDiscountPercent / 100) * 100) / 100 : null;
+  // Apparel: regular 1-piece price, crossed out by the best volume-tier price (no site/category sales).
+  const tierPricing = getApparelCardPricing(product);
+  const hasSale = tierPricing.hasTierDeal;
+  const saleDiscountPercent = tierPricing.bestDiscountPercent;
+  const salePrice = hasSale ? tierPricing.bestPrice : null;
   const moq = parseInt(product.minimumOrderQuantity || product.moq || 12);
 
   return (
@@ -212,13 +206,13 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
       <Header />
 
       {/* Top Breadcrumb & Header Bar */}
-      <div style={{ background: "#FFFFFF", borderBottom: "1px solid #E2E8F0", padding: "1.25rem 1.5rem" }}>
+      <div className="apd-top" style={{ background: "#FFFFFF", borderBottom: "1px solid #E2E8F0", padding: "1.25rem 1.5rem" }}>
         <div style={{ maxWidth: "1300px", margin: "0 auto" }}>
           {/* Breadcrumb Navigation */}
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.85rem", color: "#64748B", marginBottom: "0.75rem" }}>
+          <nav aria-label="Breadcrumb" className="apd-crumbs" style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.85rem", color: "#64748B", marginBottom: "0.75rem" }}>
             <Link href="/" style={{ color: "#64748B", textDecoration: "none" }}>Home</Link>
             <ChevronRight size={14} />
-            <Link href="/apparel" style={{ color: "#64748B", textDecoration: "none" }}>Apparel & Embroidery</Link>
+            <Link href="/apparel" className="apd-crumb-mid" style={{ color: "#64748B", textDecoration: "none" }}>Apparel & Embroidery</Link>
             {product.category && (
               <>
                 <ChevronRight size={14} />
@@ -228,8 +222,8 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
               </>
             )}
             <ChevronRight size={14} />
-            <span style={{ color: "#0F172A", fontWeight: 700 }}>{title}</span>
-          </div>
+            <span className="apd-crumb-current" style={{ color: "#0F172A", fontWeight: 700 }}>{title}</span>
+          </nav>
 
           {/* Product Header Title and Quick Badges */}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "1rem" }}>
@@ -254,7 +248,7 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
             </div>
 
             {/* Price & MOQ Summary */}
-            <div style={{ display: "flex", alignItems: "center", gap: "1.25rem" }}>
+            <div className="apd-price-row" style={{ display: "flex", alignItems: "center", gap: "1.25rem" }}>
               {hasSale ? (
                 <div style={{ textAlign: "right" }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.4rem", marginBottom: "0.15rem" }}>
@@ -262,13 +256,16 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
                       ${startingPrice.toFixed(2)}
                     </span>
                     <span style={{ fontSize: "0.72rem", fontWeight: 800, color: "#DC2626", backgroundColor: "#FEE2E2", padding: "0.15rem 0.45rem", borderRadius: "4px" }}>
-                      -{saleDiscountPercent}% OFF
+                      Up to {saleDiscountPercent}% off
                     </span>
                   </div>
                   <span style={{ fontSize: "1.75rem", fontWeight: 900, color: "#DC2626" }}>
                     ${salePrice.toFixed(2)}
                   </span>
                   <span style={{ fontSize: "0.8rem", color: "#94A3B8" }}> /piece</span>
+                  <span style={{ fontSize: "0.72rem", color: "#64748B", fontWeight: 700, display: "block" }}>
+                    at {tierPricing.bestTierMinQty}+ pcs
+                  </span>
                 </div>
               ) : (
                 <div style={{ textAlign: "right" }}>
@@ -292,10 +289,10 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
       </div>
 
       {/* Main Studio Area */}
-      <main style={{ maxWidth: "1300px", margin: "0 auto", padding: "2rem 1.5rem 5rem", width: "100%", flex: 1, display: "flex", flexDirection: "column", gap: "2.5rem" }}>
+      <main className="apd-main" style={{ maxWidth: "1300px", margin: "0 auto", padding: "2rem 1.5rem 5rem", width: "100%", flex: 1, display: "flex", flexDirection: "column", gap: "2.5rem" }}>
         
         {/* Visual Mockup Configurator & 2-Step Customization Studio */}
-        <div style={{
+        <div className="apd-studio" style={{
           background: "#FFFFFF",
           borderRadius: "16px",
           border: "1px solid #E2E8F0",
@@ -311,7 +308,7 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
         </div>
 
         {/* Feature Highlights Grid */}
-        <div style={{
+        <div className="apd-features" style={{
           display: "grid",
           gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
           gap: "1.25rem"
@@ -354,7 +351,7 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
         </div>
 
         {/* Product Details, Fabric Specs & Garment Care */}
-        <div style={{
+        <div className="apd-specs" style={{
           background: "#FFFFFF",
           borderRadius: "16px",
           border: "1px solid #E2E8F0",
@@ -391,7 +388,7 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
         {/* Related Apparel Products */}
         {relatedProducts.length > 0 && (
           <div style={{ marginTop: "1rem" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.25rem" }}>
+            <div className="apd-related-head" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.25rem" }}>
               <h3 style={{ fontSize: "1.25rem", fontWeight: 900, color: "#0F172A", margin: 0 }}>
                 More Custom Apparel Styles
               </h3>
@@ -400,7 +397,7 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
               </Link>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: "1.25rem" }}>
+            <div className="apd-related-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: "1.25rem" }}>
               {relatedProducts.map((rel) => {
                 const relViews = rel.garmentViews || rel.apparelViews || {};
                 const relImg = relViews.front?.image || rel.thumbnail || rel.imageUrl;
@@ -438,7 +435,7 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
                         )}
                       </div>
                       <div style={{ padding: "1rem", flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-                        <h4 style={{ fontSize: "0.9rem", fontWeight: 800, color: "#0F172A", margin: "0 0 0.5rem", lineHeight: 1.35 }}>
+                        <h4 className="apd-related-name" style={{ fontSize: "0.9rem", fontWeight: 800, color: "#0F172A", margin: "0 0 0.5rem", lineHeight: 1.35 }}>
                           {rel.name}
                         </h4>
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingTop: "0.5rem", borderTop: "1px solid #F1F5F9" }}>

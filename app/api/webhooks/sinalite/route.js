@@ -1,6 +1,24 @@
 import { adminDb } from "@/lib/firebase-admin";
+import crypto from "crypto";
+
+// SinaLite does not sign its webhooks, so the URL registered with SinaLite should carry a
+// shared secret: https://<site>/api/webhooks/sinalite?token=<SINALITE_WEBHOOK_SECRET>
+// When SINALITE_WEBHOOK_SECRET is set, calls without the matching token are rejected.
+function webhookTokenOk(req) {
+  const expected = process.env.SINALITE_WEBHOOK_SECRET || "";
+  if (!expected) {
+    console.warn("SINALITE_WEBHOOK_SECRET is not set: SinaLite webhook calls are not authenticated.");
+    return true;
+  }
+  const provided = new URL(req.url).searchParams.get("token") || req.headers.get("x-webhook-token") || "";
+  const a = Buffer.from(provided), b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 export async function POST(req) {
+  if (!webhookTokenOk(req)) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const payload = await req.json();
     console.log("SinaLite Webhook Received:", JSON.stringify(payload, null, 2));

@@ -68,15 +68,8 @@ export default function ApparelVisualCustomizer({
   initialQuantities = null,
   isAdmin: propIsAdmin = undefined
 }) {
-  const { user, userData } = useAuth();
-  const isAdmin = propIsAdmin !== undefined ? Boolean(propIsAdmin) : Boolean(
-    user && (
-      userData?.role === "admin" ||
-      user.email === "admin@apexworkwear.ca" ||
-      user.email === "apexworkwearportal@gmail.com" ||
-      user.email?.endsWith("@apexworkwear.ca")
-    )
-  );
+  const { isAdmin: authIsAdmin } = useAuth();
+  const isAdmin = propIsAdmin !== undefined ? Boolean(propIsAdmin) : authIsAdmin;
 
   const [step, setStep] = useState(1); // 1 = Sizing & Color, 2 = Logo Placement & Review
   const [sizeChartOpen, setSizeChartOpen] = useState(false);
@@ -280,12 +273,11 @@ export default function ApparelVisualCustomizer({
     return tieredPricing.find(t => Number(t.minQty) > totalQuantity && (parseFloat(t.discountPercent) || 0) > tierDiscountPercent) || null;
   }, [tieredPricing, totalQuantity, tierDiscountPercent]);
 
-  // Sale discount resolution
-  const saleDiscountPercent = parseFloat(product.saleDiscountPercent);
-  const hasSale = !isNaN(saleDiscountPercent) && saleDiscountPercent > 0 && saleDiscountPercent < 100;
-
-  // Effective combined discount (whichever offers higher savings: volume tier or sale)
-  const effectiveDiscountPercent = Math.max(tierDiscountPercent, hasSale ? saleDiscountPercent : 0);
+  // Apparel discounts come ONLY from volume tiers. Site-wide, category and product
+  // "sale" percentages never apply to apparel (see lib/apparel-pricing.js).
+  const hasSale = false;
+  const saleDiscountPercent = null;
+  const effectiveDiscountPercent = tierDiscountPercent;
   const hasDiscount = effectiveDiscountPercent > 0;
 
   // Compute weighted price including size upcharges, location upcharges, tier/sale discount, and embroidery setup fee
@@ -879,10 +871,10 @@ export default function ApparelVisualCustomizer({
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "2rem" }}>
+    <div className="avc-root" style={{ display: "flex", flexDirection: "column", gap: "2rem" }}>
       
       {/* Multi-Step Header Indicator */}
-      <div style={{
+      <div className="avc-steps" style={{
         display: "flex",
         alignItems: "center",
         justifyContent: "space-between",
@@ -893,7 +885,7 @@ export default function ApparelVisualCustomizer({
         padding: "1.25rem 1.75rem",
         boxShadow: "0 1px 3px rgba(0,0,0,0.04)"
       }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+        <div className="avc-steps-nav" style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
           <button
             onClick={() => setStep(1)}
             style={{
@@ -922,10 +914,11 @@ export default function ApparelVisualCustomizer({
             }}>
               {step === 2 ? "✓" : "1"}
             </span>
-            1. Sizing, Color & Locations
+            <span className="avc-step-full">1. Sizing, Color & Locations</span>
+            <span className="avc-step-short">Options</span>
           </button>
 
-          <span style={{ color: "#CBD5E1", fontSize: "1.2rem" }}>→</span>
+          <span className="avc-step-arrow" style={{ color: "#CBD5E1", fontSize: "1.2rem" }}>→</span>
 
           <button
             onClick={() => meetsMoq && setStep(2)}
@@ -956,12 +949,13 @@ export default function ApparelVisualCustomizer({
             }}>
               2
             </span>
-            2. Place Logo & Verify Proof
+            <span className="avc-step-full">2. Place Logo & Verify Proof</span>
+            <span className="avc-step-short">Logo & Proof</span>
           </button>
         </div>
 
         {/* Live Total Badge */}
-        <div style={{ textAlign: "right" }}>
+        <div className="avc-total" style={{ textAlign: "right" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.35rem" }}>
             <span style={{ fontSize: "0.75rem", color: "#64748B", textTransform: "uppercase", fontWeight: 700 }}>
               {totalQuantity} {totalQuantity === 1 ? "Unit" : "Units"} • Total
@@ -997,7 +991,7 @@ export default function ApparelVisualCustomizer({
           initial={{ opacity: 0, x: -10 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: 10 }}
-          style={{ display: "grid", gridTemplateColumns: "1.1fr 1fr", gap: "2.5rem" }}
+          style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.1fr) minmax(0, 1fr)", gap: "2.5rem" }}
           className="apparel-step-grid"
         >
           {/* Left Column: Visual Showcase */}
@@ -1065,7 +1059,7 @@ export default function ApparelVisualCustomizer({
             </div>
 
             {/* Quality & Production Guarantees */}
-            <div style={{
+            <div className="avc-guarantees" style={{
               display: "grid",
               gridTemplateColumns: "1fr 1fr",
               gap: "0.75rem",
@@ -1124,7 +1118,7 @@ export default function ApparelVisualCustomizer({
               </div>
 
               {/* Circular Color Swatches */}
-              <div style={{
+              <div className="avc-swatches" style={{
                 display: "flex",
                 alignItems: "center",
                 gap: "0.6rem",
@@ -1203,9 +1197,9 @@ export default function ApparelVisualCustomizer({
                 </div>
 
                 {/* Horizontal Tier Cards */}
-                <div style={{
+                <div className="avc-tiers" style={{
                   display: "grid",
-                  gridTemplateColumns: `repeat(${tieredPricing.length}, 1fr)`,
+                  gridTemplateColumns: `repeat(${tieredPricing.length}, minmax(0, 1fr))`,
                   gap: "0.5rem"
                 }}>
                   {tieredPricing.map((tier, idx) => {
@@ -1319,7 +1313,7 @@ export default function ApparelVisualCustomizer({
               </div>
 
               {/* Grid of rounded size input boxes */}
-              <div style={{
+              <div className="avc-sizes" style={{
                 display: "grid",
                 gridTemplateColumns: "repeat(3, 1fr)",
                 gap: "0.75rem",
@@ -1331,6 +1325,7 @@ export default function ApparelVisualCustomizer({
                   return (
                     <div
                       key={idx}
+                      className="avc-size-cell"
                       style={{
                         position: "relative",
                         border: "1.5px solid #CBD5E1",
@@ -1354,6 +1349,9 @@ export default function ApparelVisualCustomizer({
                       <input
                         type="number"
                         min="0"
+                        inputMode="numeric"
+                        aria-label={`Quantity for size ${sizeObj.name}`}
+                        className="avc-size-input"
                         placeholder="0"
                         value={qty}
                         onChange={(e) => handleQuantityChange(sizeObj.name, e.target.value)}
@@ -1414,7 +1412,7 @@ export default function ApparelVisualCustomizer({
                 Print Location / Decoration Sides*
               </span>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+              <div className="avc-locs" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "0.75rem" }}>
                 {availablePrintLocations.map((loc) => {
                   const isSelected = selectedPrintLocationId === loc.id;
 
@@ -1481,7 +1479,7 @@ export default function ApparelVisualCustomizer({
           initial={{ opacity: 0, x: 10 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -10 }}
-          style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "2.5rem" }}
+          style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.2fr) minmax(0, 1fr)", gap: "2.5rem" }}
           className="apparel-step-grid"
         >
           {/* Left Column: Interactive True-Scale Garment Viewport & Placement Controls */}
@@ -1525,7 +1523,7 @@ export default function ApparelVisualCustomizer({
               </div>
 
               {/* Quick Color Switcher in Step 2 */}
-              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+              <div className="avc-quick-colors" style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap", minWidth: 0 }}>
                 <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#64748B" }}>Color:</span>
                 <span style={{ fontSize: "0.78rem", fontWeight: 800, color: "#0F172A", marginRight: "0.2rem" }}>{selectedColor.name}</span>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.3rem", flexWrap: "wrap" }}>
@@ -2298,7 +2296,7 @@ export default function ApparelVisualCustomizer({
             </div>
 
             {/* Navigation & Add to Cart Actions */}
-            <div style={{ display: "flex", gap: "1rem" }}>
+            <div className="avc-actions" style={{ display: "flex", gap: "1rem" }}>
               <button
                 type="button"
                 onClick={() => setStep(1)}
@@ -2354,7 +2352,7 @@ export default function ApparelVisualCustomizer({
       <style>{`
         @media (max-width: 860px) {
           .apparel-step-grid {
-            grid-template-columns: 1fr !important;
+            grid-template-columns: minmax(0, 1fr) !important;
             gap: 2rem !important;
           }
         }

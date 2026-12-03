@@ -26,6 +26,7 @@ import {
   Sliders,
   ExternalLink
 } from "lucide-react";
+import { adminFetch } from "@/lib/admin-fetch";
 
 export default function AdminMegaMenuManager({ categories = [], onCategoriesUpdated }) {
   const [menuItems, setMenuItems] = useState([]);
@@ -38,7 +39,7 @@ export default function AdminMegaMenuManager({ categories = [], onCategoriesUpda
   const fetchMegaMenu = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/mega-menu");
+      const res = await adminFetch("/api/admin/mega-menu");
       const data = await res.json();
       if (data.menu && Array.isArray(data.menu)) {
         setMenuItems(data.menu);
@@ -62,7 +63,7 @@ export default function AdminMegaMenuManager({ categories = [], onCategoriesUpda
     setSaving(true);
     setMessage({ type: "", text: "" });
     try {
-      const res = await fetch("/api/admin/mega-menu", {
+      const res = await adminFetch("/api/admin/mega-menu", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ items: menuItems })

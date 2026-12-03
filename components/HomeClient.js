@@ -518,7 +518,7 @@ export default function HomeClient({ categories, featuredProducts = [] }) {
                     zIndex: 5,
                     letterSpacing: "0.05em"
                   }}>
-                    SALE {p.saleDiscountPercent ? `-${p.saleDiscountPercent}%` : ""}
+                    {p.saleBadge || `SALE ${p.saleDiscountPercent ? `-${p.saleDiscountPercent}%` : ""}`}
                   </span>
                 )}
                 <div style={{ width: "100%", height: "180px", overflow: "hidden", borderBottom: "1px solid hsl(var(--border-hsl))", backgroundColor: "white" }}>
@@ -542,7 +542,7 @@ export default function HomeClient({ categories, featuredProducts = [] }) {
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto", paddingTop: "0.5rem" }}>
                     <div>
                       <p style={{ fontSize: "0.6rem", color: "hsl(var(--muted-hsl))", textTransform: "uppercase", fontWeight: 600 }}>
-                        {p.salePrice ? "Sale Price" : "Starting from"}
+                        {p.salePrice ? (p.saleLabel || "Sale Price") : "Starting from"}
                       </p>
                       {p.salePrice ? (
                         <div style={{ display: "flex", flexDirection: "column" }}>

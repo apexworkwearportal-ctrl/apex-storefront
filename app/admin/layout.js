@@ -5,6 +5,8 @@ import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState, Suspense } from "react";
 import Link from "next/link";
 import { 
+  Menu,
+  X,
   LayoutDashboard, 
   RefreshCw, 
   FolderEdit, 
@@ -145,17 +147,42 @@ function AdminNavList({ pathname, navSections }) {
 }
 
 export default function AdminLayout({ children }) {
-  const { user, userData, loading, logout } = useAuth();
+  const { user, userData, isAdmin, loading, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [searchQuery, setSearchQuery] = useState("");
+  const [navOpen, setNavOpen] = useState(false);
 
-  const isAdmin = user && (
-    userData?.role === "admin" || 
-    user.email === "admin@apexworkwear.ca" ||
-    user.email === "apexworkwearportal@gmail.com" ||
-    user.email?.endsWith("@apexworkwear.ca")
-  );
+  // Phones: label every admin table cell with its column name so CSS can show rows as cards.
+  useEffect(() => {
+    const main = document.querySelector(".admin-main");
+    if (!main) return;
+    const label = () => {
+      main.querySelectorAll("table").forEach((table) => {
+        const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent.trim());
+        if (!heads.length) return;
+        table.classList.add("admin-card-table");
+        table.querySelectorAll("tbody tr").forEach((tr) => {
+          [...tr.children].forEach((td, i) => {
+            if (heads[i] && td.getAttribute("data-label") !== heads[i]) td.setAttribute("data-label", heads[i]);
+          });
+        });
+      });
+    };
+    label();
+    const observer = new MutationObserver(label);
+    observer.observe(main, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [isAdmin, loading]);
+
+  // Close the mobile navigation drawer with Escape.
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (e) => { if (e.key === "Escape") setNavOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [navOpen]);
+
 
   useEffect(() => {
     if (!loading && !user) {
@@ -272,22 +299,20 @@ export default function AdminLayout({ children }) {
   ];
 
   return (
-    <div style={{ minHeight: "100vh", display: "grid", gridTemplateColumns: "270px 1fr", backgroundColor: "#F8FAFC", color: "#0F172A" }}>
+    <div className={`admin-shell${navOpen ? " nav-open" : ""}`}>
       {/* Dark Enterprise Sidebar Navigation (Preserved Navy dark theme) */}
-      <aside style={{
-        backgroundColor: "#090D16",
-        borderRight: "1px solid #1E293B",
-        padding: "1.5rem 1.25rem",
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "space-between",
-        height: "100vh",
-        position: "sticky",
-        top: 0
-      }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: "1.75rem", overflowY: "auto" }}>
+      <aside
+        id="admin-sidebar"
+        className="admin-sidebar"
+        aria-label="Admin navigation"
+        onClick={(e) => { if (e.target.closest("a")) setNavOpen(false); }}
+      >
+        <div className="admin-sidebar-scroll">
           {/* Header & Logo */}
-          <div>
+          <div className="admin-sidebar-head">
+            <button type="button" className="admin-nav-close" onClick={() => setNavOpen(false)} aria-label="Close menu">
+              <X size={20} />
+            </button>
             <Link href="/" style={{ display: "flex", alignItems: "center", gap: "0.75rem", textDecoration: "none", marginBottom: "0.25rem" }}>
               <div style={{
                 width: "34px",
@@ -381,23 +406,24 @@ export default function AdminLayout({ children }) {
           </div>
         </div>
       </aside>
+      <div className="admin-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />
 
       {/* Clean White Main Content Viewport */}
-      <div style={{ display: "flex", flexDirection: "column", height: "100vh", overflow: "hidden" }}>
+      <div className="admin-content">
         {/* Crisp White Top Header Bar */}
-        <header style={{
-          height: "64px",
-          backgroundColor: "#FFFFFF",
-          borderBottom: "1px solid #E2E8F0",
-          padding: "0 2rem",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexShrink: 0,
-          boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)"
-        }}>
+        <header className="admin-topbar">
+          <button
+            type="button"
+            className="admin-menu-btn"
+            onClick={() => setNavOpen(true)}
+            aria-label="Open menu"
+            aria-controls="admin-sidebar"
+            aria-expanded={navOpen}
+          >
+            <Menu size={20} />
+          </button>
           {/* Quick Search */}
-          <div style={{ position: "relative", width: "360px" }}>
+          <div className="admin-search">
             <Search size={16} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "#94A3B8" }} />
             <input
               type="text"
@@ -418,9 +444,9 @@ export default function AdminLayout({ children }) {
           </div>
 
           {/* Quick Actions & Live Status */}
-          <div style={{ display: "flex", alignItems: "center", gap: "1.25rem" }}>
+          <div className="admin-topbar-actions">
             {/* Live System Status with Apple-style Pulse Dot */}
-            <div style={{
+            <div className="admin-status" style={{
               display: "flex",
               alignItems: "center",
               gap: "0.5rem",
@@ -448,13 +474,13 @@ export default function AdminLayout({ children }) {
                 gap: "0.35rem"
               }}
             >
-              <Plus size={15} /> Add Product
+              <Plus size={15} /> <span className="admin-add-label">Add Product</span>
             </Link>
           </div>
         </header>
 
         {/* Viewport for Page Content (Clean Light Background) */}
-        <main style={{ flex: 1, padding: "2.25rem 2.5rem", overflowY: "auto", backgroundColor: "#F8FAFC", color: "#0F172A" }}>
+        <main className="admin-main">
           {children}
         </main>
       </div>

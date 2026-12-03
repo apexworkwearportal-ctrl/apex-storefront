@@ -1,99 +1,115 @@
-import { getPrice } from "@/lib/sinalite";
-import { adminDb } from "@/lib/firebase-admin";
-import { getSitewisePricingSettings, calculateSellingPrice } from "@/lib/markup-engine";
+import {
+  getProductModel,
+  getPricingContext,
+  getSupplierPrice,
+  customerPrice,
+  getRollLabelModel,
+  getRollLabelSupplierPrice,
+} from "@/lib/sinalite-catalog";
+import { validateOptionIds, selectedQuantity } from "@/lib/product-options";
+import { rollLabelQuantity } from "@/lib/roll-labels";
+
+// Roll labels: POST { productId, selection: { shape, width, length, stock, qty, ... } }.
+async function priceRollLabel(productId, model, selection) {
+  const supplier = await getRollLabelSupplierPrice(productId, model, selection || {});
+  if (!supplier.ok) {
+    return Response.json(
+      { error: Object.values(supplier.issues)[0] || "Please check your options.", code: "incomplete_selection", issues: supplier.issues },
+      { status: 400 }
+    );
+  }
+  if (!supplier.available) {
+    return Response.json(
+      { error: "This combination isn't available. Please choose different options.", code: "unavailable" },
+      { status: 422 }
+    );
+  }
+  const quantity = rollLabelQuantity(model, selection) || 1;
+  const ctx = await getPricingContext(productId);
+  const p = customerPrice(ctx, supplier.baseCost, quantity);
+  return Response.json({
+    packageInfo: supplier.raw?.packageInfo || null,
+    supplierOptions: supplier.supplierOptions,
+    quantity,
+    rawBaseCost: supplier.baseCost,
+    price: p.price,
+    unitPrice: quantity > 0 ? Math.round(((p.salePrice ?? p.price) / quantity) * 10000) / 10000 : null,
+    markupPercent: p.markupPercent,
+    markupAmount: p.markupAmount,
+    salePrice: p.salePrice,
+    saleDiscountPercent: p.saleDiscountPercent,
+  });
+}
 
 export async function POST(req) {
+  let body;
   try {
-    const { productId, optionIds, quantity } = await req.json();
+    body = await req.json();
+  } catch {
+    return Response.json({ error: "Invalid request body" }, { status: 400 });
+  }
+  const { productId, optionIds, quantity: clientQuantity, selection } = body || {};
 
-    if (!productId || !optionIds || !Array.isArray(optionIds)) {
-      return Response.json({ error: "Missing required fields" }, { status: 400 });
+  if (productId && selection && typeof selection === "object" && !Array.isArray(selection)) {
+    try {
+      const rollModel = await getRollLabelModel(productId);
+      if (rollModel) return await priceRollLabel(productId, rollModel, selection);
+    } catch (error) {
+      console.error("Live price query failed:", error.message);
+      return Response.json({ error: "Live pricing is unavailable right now. Please try again.", code: "upstream" }, { status: 502 });
+    }
+  }
+
+  if (!productId || !Array.isArray(optionIds) || optionIds.length === 0) {
+    return Response.json({ error: "Missing required fields" }, { status: 400 });
+  }
+
+  try {
+    // SinaLite silently prices incomplete selections with its own defaults, so require
+    // exactly one option per group (hidden single-choice groups included).
+    const model = await getProductModel(productId);
+    const check = validateOptionIds(model, optionIds);
+    if (!check.ok) {
+      return Response.json(
+        {
+          error: "Please choose an option for every group.",
+          code: "incomplete_selection",
+          missing: check.missing,
+          unknown: check.unknown,
+          duplicated: check.duplicated,
+        },
+        { status: 400 }
+      );
     }
 
-    // Fetch raw base cost from SinaLite API
-    const rawPriceData = await getPrice(productId, optionIds);
-    
-    // Safely parse raw base cost from various response formats
-    let baseCost = 0;
-    if (typeof rawPriceData === "number") {
-      baseCost = rawPriceData;
-    } else if (typeof rawPriceData?.price === "number") {
-      baseCost = rawPriceData.price;
-    } else if (typeof rawPriceData?.price === "string") {
-      baseCost = parseFloat(rawPriceData.price) || 0;
-    } else if (typeof rawPriceData?.amount === "number" || typeof rawPriceData?.amount === "string") {
-      baseCost = parseFloat(rawPriceData.amount) || 0;
-    } else if (typeof rawPriceData?.storePrice === "number" || typeof rawPriceData?.storePrice === "string") {
-      baseCost = parseFloat(rawPriceData.storePrice) || 0;
-    } else if (rawPriceData?.price && typeof rawPriceData.price === "object") {
-      baseCost = parseFloat(rawPriceData.price.price || rawPriceData.price.amount || 0);
+    const quantity = selectedQuantity(model, check.selection) || parseInt(clientQuantity, 10) || 1;
+    const supplier = await getSupplierPrice(productId, optionIds);
+
+    if (!supplier.available) {
+      return Response.json(
+        { error: "This combination isn't available. Please choose different options.", code: "unavailable" },
+        { status: 422 }
+      );
     }
 
-    // Fetch Sitewise settings, Product doc, and Category docs from Firestore
-    const sitewiseSettings = await getSitewisePricingSettings();
-    let productDoc = null;
-    let categoryDoc = null;
-    let parentCategoryDoc = null;
-
-    if (adminDb) {
-      try {
-        const pSnap = await adminDb.collection("products").doc(String(productId)).get();
-        if (pSnap.exists) {
-          productDoc = pSnap.data();
-        }
-
-        // Determine category lookup key
-        const categoryName = productDoc?.categoryOverride || productDoc?.sinalite?.category || null;
-        const categoryId = productDoc?.categoryId || (categoryName ? categoryName.toLowerCase().trim().replace(/\s+/g, "-").replace(/[^\w\-]+/g, "") : null);
-
-        if (categoryId) {
-          const cSnap = await adminDb.collection("categories").doc(categoryId).get();
-          if (cSnap.exists) {
-            categoryDoc = cSnap.data();
-          }
-        }
-
-        // Secondary fallback lookup by category name if slug mismatch
-        if (!categoryDoc && categoryName) {
-          const nameQuery = await adminDb.collection("categories").where("name", "==", categoryName).limit(1).get();
-          if (!nameQuery.empty) {
-            categoryDoc = nameQuery.docs[0].data();
-          }
-        }
-
-        // Fetch parent category if category has parentId
-        if (categoryDoc && categoryDoc.parentId) {
-          const parentSnap = await adminDb.collection("categories").doc(categoryDoc.parentId).get();
-          if (parentSnap.exists) {
-            parentCategoryDoc = parentSnap.data();
-          }
-        }
-      } catch (dbErr) {
-        console.warn("Failed to fetch product/category for pricing lookup:", dbErr);
-      }
-    }
-
-    const calculated = calculateSellingPrice({
-      baseCost,
-      quantity: quantity || 1,
-      product: productDoc,
-      category: categoryDoc,
-      parentCategory: parentCategoryDoc,
-      sitewiseSettings
-    });
+    const ctx = await getPricingContext(productId);
+    const p = customerPrice(ctx, supplier.baseCost, quantity);
+    const raw = supplier.raw && typeof supplier.raw === "object" ? supplier.raw : {};
 
     return Response.json({
-      ...rawPriceData,
-      rawBaseCost: baseCost,
-      price: calculated.finalPrice,
-      markupPercent: calculated.markupPercent,
-      markupAmount: calculated.markupAmount,
+      ...raw,
+      quantity,
+      rawBaseCost: supplier.baseCost,
+      price: p.price,
+      unitPrice: quantity > 0 ? Math.round(((p.salePrice ?? p.price) / quantity) * 10000) / 10000 : null,
+      markupPercent: p.markupPercent,
+      markupAmount: p.markupAmount,
       // Sale price fields — null when no sale is active
-      salePrice: calculated.salePrice,
-      saleDiscountPercent: calculated.saleDiscountPercent,
+      salePrice: p.salePrice,
+      saleDiscountPercent: p.saleDiscountPercent,
     });
   } catch (error) {
     console.error("Live price query failed:", error.message);
-    return Response.json({ error: "Unable to calculate pricing options. Please try again." }, { status: 500 });
+    return Response.json({ error: "Live pricing is unavailable right now. Please try again.", code: "upstream" }, { status: 502 });
   }
 }

@@ -1,0 +1,1674 @@
+[
+  [
+    {
+      "id": 5,
+      "group": "qty",
+      "name": "50",
+      "hidden": 0
+    },
+    {
+      "id": 7,
+      "group": "qty",
+      "name": "100",
+      "hidden": 0
+    },
+    {
+      "id": 78,
+      "group": "Turnaround",
+      "name": "2 - 4 Business Days",
+      "hidden": 0
+    },
+    {
+      "id": 79,
+      "group": "Turnaround",
+      "name": "Next Business Day",
+      "hidden": 0
+    },
+    {
+      "id": 141,
+      "group": "qty",
+      "name": "10",
+      "hidden": 0
+    },
+    {
+      "id": 219,
+      "group": "size",
+      "name": "24 x 36",
+      "hidden": 0
+    },
+    {
+      "id": 256,
+      "group": "Turnaround",
+      "name": "1 - 3 Business Days",
+      "hidden": 0
+    },
+    {
+      "id": 262,
+      "group": "size",
+      "name": "12 x 24",
+      "hidden": 0
+    },
+    {
+      "id": 263,
+      "group": "size",
+      "name": "12 x 36",
+      "hidden": 0
+    },
+    {
+      "id": 264,
+      "group": "size",
+      "name": "12 x 48",
+      "hidden": 0
+    },
+    {
+      "id": 265,
+      "group": "size",
+      "name": "24 x 24",
+      "hidden": 0
+    },
+    {
+      "id": 267,
+      "group": "size",
+      "name": "24 x 48",
+      "hidden": 0
+    },
+    {
+      "id": 270,
+      "group": "size",
+      "name": "36 x 36",
+      "hidden": 0
+    },
+    {
+      "id": 271,
+      "group": "size",
+      "name": "36 x 48",
+      "hidden": 0
+    },
+    {
+      "id": 272,
+      "group": "size",
+      "name": "48 x 48",
+      "hidden": 0
+    },
+    {
+      "id": 273,
+      "group": "qty",
+      "name": "1",
+      "hidden": 0
+    },
+    {
+      "id": 274,
+      "group": "qty",
+      "name": "2",
+      "hidden": 0
+    },
+    {
+      "id": 275,
+      "group": "qty",
+      "name": "3",
+      "hidden": 0
+    },
+    {
+      "id": 276,
+      "group": "qty",
+      "name": "4",
+      "hidden": 0
+    },
+    {
+      "id": 277,
+      "group": "qty",
+      "name": "5",
+      "hidden": 0
+    },
+    {
+      "id": 278,
+      "group": "qty",
+      "name": "6",
+      "hidden": 0
+    },
+    {
+      "id": 279,
+      "group": "qty",
+      "name": "7",
+      "hidden": 0
+    },
+    {
+      "id": 280,
+      "group": "qty",
+      "name": "8",
+      "hidden": 0
+    },
+    {
+      "id": 281,
+      "group": "qty",
+      "name": "9",
+      "hidden": 0
+    },
+    {
+      "id": 286,
+      "group": "qty",
+      "name": "15",
+      "hidden": 0
+    },
+    {
+      "id": 291,
+      "group": "qty",
+      "name": "20",
+      "hidden": 0
+    },
+    {
+      "id": 292,
+      "group": "qty",
+      "name": "30",
+      "hidden": 0
+    },
+    {
+      "id": 293,
+      "group": "qty",
+      "name": "40",
+      "hidden": 0
+    },
+    {
+      "id": 294,
+      "group": "qty",
+      "name": "60",
+      "hidden": 0
+    },
+    {
+      "id": 295,
+      "group": "qty",
+      "name": "70",
+      "hidden": 0
+    },
+    {
+      "id": 296,
+      "group": "qty",
+      "name": "80",
+      "hidden": 0
+    },
+    {
+      "id": 297,
+      "group": "qty",
+      "name": "90",
+      "hidden": 0
+    },
+    {
+      "id": 304,
+      "group": "Grommets",
+      "name": "Top 2 Corners",
+      "hidden": 0
+    },
+    {
+      "id": 305,
+      "group": "Grommets",
+      "name": "All 4 Corners",
+      "hidden": 0
+    },
+    {
+      "id": 308,
+      "group": "Grommets",
+      "name": "Every 2 - 3 Feet on Top and Bottom",
+      "hidden": 0
+    },
+    {
+      "id": 309,
+      "group": "Grommets",
+      "name": "Every 2 - 3 Feet on Sides",
+      "hidden": 0
+    },
+    {
+      "id": 310,
+      "group": "Grommets",
+      "name": "Every 2 - 3 Feet all Around",
+      "hidden": 0
+    },
+    {
+      "id": 325,
+      "group": "size",
+      "name": "12 x 60",
+      "hidden": 0
+    },
+    {
+      "id": 326,
+      "group": "size",
+      "name": "24 x 60",
+      "hidden": 0
+    },
+    {
+      "id": 327,
+      "group": "size",
+      "name": "31.5 x 78.75",
+      "hidden": 0
+    },
+    {
+      "id": 328,
+      "group": "size",
+      "name": "31.5 x 81",
+      "hidden": 0
+    },
+    {
+      "id": 329,
+      "group": "size",
+      "name": "31.5 x 90",
+      "hidden": 0
+    },
+    {
+      "id": 330,
+      "group": "size",
+      "name": "33.5 x 78.75",
+      "hidden": 0
+    },
+    {
+      "id": 331,
+      "group": "size",
+      "name": "35.43 x 78.75",
+      "hidden": 0
+    },
+    {
+      "id": 332,
+      "group": "size",
+      "name": "35.43 x 81",
+      "hidden": 0
+    },
+    {
+      "id": 333,
+      "group": "size",
+      "name": "35.43 x 90",
+      "hidden": 0
+    },
+    {
+      "id": 334,
+      "group": "size",
+      "name": "36 x 60",
+      "hidden": 0
+    },
+    {
+      "id": 335,
+      "group": "size",
+      "name": "39.37 x 78.75",
+      "hidden": 0
+    },
+    {
+      "id": 336,
+      "group": "size",
+      "name": "39.37 x 81",
+      "hidden": 0
+    },
+    {
+      "id": 337,
+      "group": "size",
+      "name": "39.37 x 90",
+      "hidden": 0
+    },
+    {
+      "id": 338,
+      "group": "size",
+      "name": "47.5 x 48.75",
+      "hidden": 0
+    },
+    {
+      "id": 339,
+      "group": "size",
+      "name": "47.5 x 78.75",
+      "hidden": 0
+    },
+    {
+      "id": 340,
+      "group": "size",
+      "name": "47.5 x 81",
+      "hidden": 0
+    },
+    {
+      "id": 341,
+      "group": "size",
+      "name": "47.5 x 90",
+      "hidden": 0
+    },
+    {
+      "id": 342,
+      "group": "size",
+      "name": "48 x 60",
+      "hidden": 0
+    },
+    {
+      "id": 343,
+      "group": "size",
+      "name": "60 x 60",
+      "hidden": 0
+    },
+    {
+      "id": 344,
+      "group": "size",
+      "name": "72 x 12",
+      "hidden": 0
+    },
+    {
+      "id": 345,
+      "group": "size",
+      "name": "72 x 24",
+      "hidden": 0
+    },
+    {
+      "id": 346,
+      "group": "size",
+      "name": "72 x 36",
+      "hidden": 0
+    },
+    {
+      "id": 347,
+      "group": "size",
+      "name": "72 x 48",
+      "hidden": 0
+    },
+    {
+      "id": 348,
+      "group": "size",
+      "name": "72 x 60",
+      "hidden": 0
+    },
+    {
+      "id": 349,
+      "group": "size",
+      "name": "84 x 12",
+      "hidden": 0
+    },
+    {
+      "id": 350,
+      "group": "size",
+      "name": "84 x 24",
+      "hidden": 0
+    },
+    {
+      "id": 351,
+      "group": "size",
+      "name": "84 x 36",
+      "hidden": 0
+    },
+    {
+      "id": 352,
+      "group": "size",
+      "name": "84 x 48",
+      "hidden": 0
+    },
+    {
+      "id": 353,
+      "group": "size",
+      "name": "84 x 60",
+      "hidden": 0
+    },
+    {
+      "id": 354,
+      "group": "size",
+      "name": "96 x 12",
+      "hidden": 0
+    },
+    {
+      "id": 355,
+      "group": "size",
+      "name": "96 x 24",
+      "hidden": 0
+    },
+    {
+      "id": 356,
+      "group": "size",
+      "name": "96 x 36",
+      "hidden": 0
+    },
+    {
+      "id": 357,
+      "group": "size",
+      "name": "96 x 48",
+      "hidden": 0
+    },
+    {
+      "id": 358,
+      "group": "size",
+      "name": "96 x 51",
+      "hidden": 0
+    },
+    {
+      "id": 359,
+      "group": "size",
+      "name": "96 x 60",
+      "hidden": 0
+    },
+    {
+      "id": 360,
+      "group": "size",
+      "name": "120 x 12",
+      "hidden": 0
+    },
+    {
+      "id": 361,
+      "group": "size",
+      "name": "120 x 24",
+      "hidden": 0
+    },
+    {
+      "id": 362,
+      "group": "size",
+      "name": "120 x 36",
+      "hidden": 0
+    },
+    {
+      "id": 363,
+      "group": "size",
+      "name": "120 x 48",
+      "hidden": 0
+    },
+    {
+      "id": 364,
+      "group": "size",
+      "name": "120 x 60",
+      "hidden": 0
+    },
+    {
+      "id": 365,
+      "group": "size",
+      "name": "144 x 12",
+      "hidden": 0
+    },
+    {
+      "id": 366,
+      "group": "size",
+      "name": "144 x 24",
+      "hidden": 0
+    },
+    {
+      "id": 367,
+      "group": "size",
+      "name": "144 x 36",
+      "hidden": 0
+    },
+    {
+      "id": 368,
+      "group": "size",
+      "name": "144 x 48",
+      "hidden": 0
+    },
+    {
+      "id": 369,
+      "group": "size",
+      "name": "144 x 60",
+      "hidden": 0
+    },
+    {
+      "id": 370,
+      "group": "Grommets",
+      "name": "None",
+      "hidden": 0
+    },
+    {
+      "id": 371,
+      "group": "Hemming",
+      "name": "None",
+      "hidden": 0
+    },
+    {
+      "id": 372,
+      "group": "Hemming",
+      "name": "2 Shortest Sides",
+      "hidden": 0
+    },
+    {
+      "id": 373,
+      "group": "Hemming",
+      "name": "2 Longest Sides",
+      "hidden": 0
+    },
+    {
+      "id": 374,
+      "group": "Hemming",
+      "name": "All 4 Sides",
+      "hidden": 0
+    },
+    {
+      "id": 375,
+      "group": "Hemming",
+      "name": "Top and Bottom",
+      "hidden": 0
+    },
+    {
+      "id": 376,
+      "group": "Hemming",
+      "name": "Right and Left",
+      "hidden": 0
+    },
+    {
+      "id": 377,
+      "group": "Stock",
+      "name": "13oz Matte Vinyl Printed 1 Side (4/0)",
+      "hidden": 0
+    },
+    {
+      "id": 613,
+      "group": "size",
+      "name": "72 x 72",
+      "hidden": 0
+    },
+    {
+      "id": 614,
+      "group": "size",
+      "name": "84 x 72",
+      "hidden": 0
+    },
+    {
+      "id": 615,
+      "group": "size",
+      "name": "84 x 84",
+      "hidden": 0
+    },
+    {
+      "id": 616,
+      "group": "size",
+      "name": "96 x 72",
+      "hidden": 0
+    },
+    {
+      "id": 617,
+      "group": "size",
+      "name": "96 x 84",
+      "hidden": 0
+    },
+    {
+      "id": 618,
+      "group": "size",
+      "name": "96 x 96",
+      "hidden": 0
+    },
+    {
+      "id": 619,
+      "group": "size",
+      "name": "108 x 12",
+      "hidden": 0
+    },
+    {
+      "id": 620,
+      "group": "size",
+      "name": "108 x 24",
+      "hidden": 0
+    },
+    {
+      "id": 621,
+      "group": "size",
+      "name": "108 x 36",
+      "hidden": 0
+    },
+    {
+      "id": 622,
+      "group": "size",
+      "name": "108 x 48",
+      "hidden": 0
+    },
+    {
+      "id": 623,
+      "group": "size",
+      "name": "108 x 60",
+      "hidden": 0
+    },
+    {
+      "id": 624,
+      "group": "size",
+      "name": "108 x 72",
+      "hidden": 0
+    },
+    {
+      "id": 625,
+      "group": "size",
+      "name": "108 x 84",
+      "hidden": 0
+    },
+    {
+      "id": 626,
+      "group": "size",
+      "name": "108 x 96",
+      "hidden": 0
+    },
+    {
+      "id": 627,
+      "group": "size",
+      "name": "120 x 72",
+      "hidden": 0
+    },
+    {
+      "id": 628,
+      "group": "size",
+      "name": "120 x 84",
+      "hidden": 0
+    },
+    {
+      "id": 629,
+      "group": "size",
+      "name": "120 x 96",
+      "hidden": 0
+    },
+    {
+      "id": 630,
+      "group": "size",
+      "name": "144 x 72",
+      "hidden": 0
+    },
+    {
+      "id": 631,
+      "group": "size",
+      "name": "144 x 84",
+      "hidden": 0
+    },
+    {
+      "id": 632,
+      "group": "size",
+      "name": "144 x 96",
+      "hidden": 0
+    }
+  ],
+  [
+    {
+      "hash": "0000200213fc40f084c33819b4e08729",
+      "value": "1.4136112674850612",
+      "markup": 0
+    },
+    {
+      "hash": "000138f8eee3e102262d408e89849a5f",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "0001faefe40dfa5b70cf4a5178c58bd1",
+      "value": "9.280096191175078",
+      "markup": 0
+    },
+    {
+      "hash": "0003c2311ae7f22d9c13a5432d1c62be",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00052cc4fe83335a159dc492451cdf39",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "0005a0ac2b15f17ae345b8964d05b9b5",
+      "value": "1.4136112674850612",
+      "markup": 0
+    },
+    {
+      "hash": "0006e681766962e256a9891a58dab913",
+      "value": "70.73043632584255",
+      "markup": 0
+    },
+    {
+      "hash": "000d2460997af6a5dcf99f79c7140d96",
+      "value": "28.292174532954814",
+      "markup": 0
+    },
+    {
+      "hash": "0015adc9cfe1c46d551fb67fc7fdcad6",
+      "value": "11.099466248401221",
+      "markup": 0
+    },
+    {
+      "hash": "0018742a4c612e244d08fb1cac855ee4",
+      "value": "14.136112674850613",
+      "markup": 0
+    },
+    {
+      "hash": "001997a198b146b69890a9f7110083d5",
+      "value": "9.280096191175078",
+      "markup": 0
+    },
+    {
+      "hash": "001fa60e189debd5aa343a629b500252",
+      "value": "6",
+      "markup": 1
+    },
+    {
+      "hash": "00226e15890c24e42c75bfc5964f5de3",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "0025dbda890c26eb22970447059888b9",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "002a1e25b99533158c6439222ba0b906",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "002a4cfa565a76525064965667d8064e",
+      "value": "70.73043632584255",
+      "markup": 0
+    },
+    {
+      "hash": "002cfbba8bb8a5ec07190325968773ef",
+      "value": "12.408365570146648",
+      "markup": 0
+    },
+    {
+      "hash": "002e16a20c4e836ad7e589c43b16e08f",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "002f5005b2bd9a6430238102c893dfff",
+      "value": "52.841",
+      "markup": 1
+    },
+    {
+      "hash": "0032ac0db5ab3477c9b2368c92523c5f",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "003400b8f98722a034d970bc56a9357b",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "0035550ced55f98ca1f6366fae466993",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00371e3135603918c3dbd14542af43ec",
+      "value": "4.712037558283537",
+      "markup": 0
+    },
+    {
+      "hash": "003904342b9e2e7880522e8178bdd701",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "003991c4ac4c8b7f39cc18bf9af16e88",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "0039b0585677c4e7ca3740fac164492c",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "003a2a11a34f90ef387c1726de56b09f",
+      "value": "35.36521816946577",
+      "markup": 0
+    },
+    {
+      "hash": "003a953976f43ba403c47d1f2d27a570",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "003ac93d84858e5aee99ad1dbdde7440",
+      "value": "2",
+      "markup": 1
+    },
+    {
+      "hash": "003c0fc31c1ce6cbde9ac842bd843b8d",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "003dd8641376119a13ce91d747b56f2e",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "003e954aace534e8d0d32edc933e9cd6",
+      "value": "40x4x4",
+      "markup": 1
+    },
+    {
+      "hash": "004160b4163382ef735b970b7df4bc51",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "0041e9aa53e6175773f41ced597c135b",
+      "value": "2.8272225349701223",
+      "markup": 0
+    },
+    {
+      "hash": "00432e168b033ab50a6d32e942a2e402",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00479753747922ee9a84119792838816",
+      "value": "61x5x5",
+      "markup": 1
+    },
+    {
+      "hash": "0047d50f7e2a089a261ad92117350c07",
+      "value": "4.2408338024551835",
+      "markup": 0
+    },
+    {
+      "hash": "004b7411d04b2fae74b286d7be80da31",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "004cf75302962c04783bb6c4831e6e33",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "004dceca6dba264fd58807b3ccbb17a2",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "004ec3815dde9c13ab7f17a18585fe2d",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00506c5cb66bf1a30e7c74f4be9ed017",
+      "value": "8.481667604910367",
+      "markup": 0
+    },
+    {
+      "hash": "00518052615f2cfbd8094fe579a45a39",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "005210a11df242c6dfa8a6cf753c4b1a",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "0053160aa2ff9e94a09803f1374e4d54",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00533906d0ded89ad35bc9e59b872d83",
+      "value": "56.58434906590963",
+      "markup": 0
+    },
+    {
+      "hash": "00558a24e8c70206962a2fed30f543c4",
+      "value": "38.06712083259202",
+      "markup": 0
+    },
+    {
+      "hash": "00561878c373afdb160288736a045ce7",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "00579046e80ab9105a960c05e7b11f6f",
+      "value": "1.4136112674850612",
+      "markup": 0
+    },
+    {
+      "hash": "0057993e7771636bdd86a509ffbc137d",
+      "value": "37.133479072049006",
+      "markup": 0
+    },
+    {
+      "hash": "005e2489317136a2c85e6a6ba0a1a257",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "005f7e5348373493b726bad4bed9d008",
+      "value": "61 x 5 x 5",
+      "markup": 1
+    },
+    {
+      "hash": "00621c5649e75bf6e2d4a3cacd3f3a49",
+      "value": "2.829217453295482",
+      "markup": 0
+    },
+    {
+      "hash": "006266fa23ee8febe0e75797933abc02",
+      "value": "18.4652",
+      "markup": 1
+    },
+    {
+      "hash": "00647d793e87b9c6cd775a7bb9c131d3",
+      "value": "15.654435888075309",
+      "markup": 0
+    },
+    {
+      "hash": "00652a9a569098b2c7ca42539d8cde67",
+      "value": "2.8272225349701223",
+      "markup": 0
+    },
+    {
+      "hash": "006bf38a2d093a6949f4dbdde85c2db4",
+      "value": "14.136112674850613",
+      "markup": 0
+    },
+    {
+      "hash": "006d608b796619b725c842ac52669aa1",
+      "value": "2.8272225349701223",
+      "markup": 0
+    },
+    {
+      "hash": "006e4f39d6b015848f0472fe4cffa6fb",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "006efda06f3fc183f0ef666f8c1bef50",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "006f19e227ec2786582d69db4e2b99a9",
+      "value": "1.4136112674850612",
+      "markup": 0
+    },
+    {
+      "hash": "006fd3365296fe9ae2f1a761006b3092",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00729b77f5fa60d3df22c028df4bb69e",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "007306d79da845efa689ba0ae7ce077c",
+      "value": "1.4136112674850612",
+      "markup": 0
+    },
+    {
+      "hash": "0073202baefab68a7a5f7e2498761fce",
+      "value": "14.136112674850613",
+      "markup": 0
+    },
+    {
+      "hash": "0073c84c27878787ef63a9b00334ef9d",
+      "value": "127.31478537866319",
+      "markup": 0
+    },
+    {
+      "hash": "0077eb0aba21e82e873b7938ca6f3d00",
+      "value": "%30",
+      "markup": 0
+    },
+    {
+      "hash": "007b0f66e5f8d6b3fe8f1767129c053e",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "007b1aff5c5672566c29a0441887df8c",
+      "value": "2.8272225349701223",
+      "markup": 0
+    },
+    {
+      "hash": "007b96ca6ecf888786f44a136df38e3e",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "007fb076be9e4227a6ee209d237631a7",
+      "value": "7.068056337425307",
+      "markup": 0
+    },
+    {
+      "hash": "0080e0348a6d5284adbcfa25a9cf6a93",
+      "value": "1.4136112674850612",
+      "markup": 0
+    },
+    {
+      "hash": "008182a2e602defe689e7890b9b318a8",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "0082a4426832347166825616b8274109",
+      "value": "2",
+      "markup": 1
+    },
+    {
+      "hash": "0086ecd3f18b4997612e85acbbef881d",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "008796368396b1e09941296957a3515d",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "0088cd4c6ff2a9ded89b397fdeb56163",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "0089d200c728757c401f9be642a7dc2e",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "008a865626912cb1da4f106aafb347db",
+      "value": "22.303644442542076",
+      "markup": 0
+    },
+    {
+      "hash": "008bf8a567e534beb3f42ea6aea9a237",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "008d638dc3bfb4feae3b188c66c69996",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00900bcbdb0edbf6edd8f9d469b8dd85",
+      "value": "22.92",
+      "markup": 1
+    },
+    {
+      "hash": "0095afdc770d4317b7a2ff71da1b208f",
+      "value": "5.4908",
+      "markup": 1
+    },
+    {
+      "hash": "0097930304053dc3f9e51abc58151b44",
+      "value": "13.717264891892075",
+      "markup": 0
+    },
+    {
+      "hash": "009b444483b2e324ad56b0f02725dd53",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "009ca899ddd61cb7fd52676a6009ce51",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "009d0d1fa18463f70c187d408a5b93dd",
+      "value": "2.8272225349701223",
+      "markup": 0
+    },
+    {
+      "hash": "00a12316edb80eb284c8c38e39ea3960",
+      "value": "40x4x4",
+      "markup": 1
+    },
+    {
+      "hash": "00a13a2c8520cb1f8beda4faedc4146d",
+      "value": "2.8272225349701223",
+      "markup": 0
+    },
+    {
+      "hash": "00a153d0a308dd0adf721cb9a66c658b",
+      "value": "7.0730436325842545",
+      "markup": 0
+    },
+    {
+      "hash": "00a5f2634acdfd371bbadc0c24a6f275",
+      "value": "8",
+      "markup": 1
+    },
+    {
+      "hash": "00a7156fee988fa307d727e0ec019ee8",
+      "value": "3.0104",
+      "markup": 1
+    },
+    {
+      "hash": "00a933af8a3ee566f23552e208281714",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "00a983236058ab1cc3f8829e05987fa1",
+      "value": "7.068056337425307",
+      "markup": 0
+    },
+    {
+      "hash": "00aa1cbf74b7e24450c58db53929c9a9",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00ab6eea4cbd3681fe01bb68fb101eec",
+      "value": "11.30889013988049",
+      "markup": 0
+    },
+    {
+      "hash": "00ac148b76de91aa3f08895bb78a6b0c",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "00b1515d348074b3146e9e5fdfa17136",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00b3a208934fcce8c91162b1a85b705f",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "00b8099f9b4f7a51f1cfc1c3f5e12f18",
+      "value": "31.828696351210294",
+      "markup": 0
+    },
+    {
+      "hash": "00ba1e90ef22667b852b84cdaf1a4752",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00bdb24842cf66d13ba3c90281f81455",
+      "value": "9.895278872395428",
+      "markup": 0
+    },
+    {
+      "hash": "00be6abd3ae0e3159bc7acc547d9ae16",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "00bf4745c9b91fa31672adc625d00d58",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "00c1017950b3b0354d3ef1b3471e7183",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "00c41c8b3a3d0724b61c199cc8b5f547",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00c5ac666fa2e467685a6042a182bc5f",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "00c697eaa768945f1a1a7dc4bb3bd2a0",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "00c6fa2baebb6a176a23321d318a4149",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "00cbc43727be97d6b30d73103e17ece7",
+      "value": "7",
+      "markup": 1
+    },
+    {
+      "hash": "00cc0a8599f5179199ab76bd471acb9c",
+      "value": "12.408365570146648",
+      "markup": 0
+    },
+    {
+      "hash": "00cda270b3d36ca64ebd32ea4dd576fe",
+      "value": "19.790557744790856",
+      "markup": 0
+    },
+    {
+      "hash": "00cdc37cce164c7bcac2e2453f612903",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00cdd8d2957abc3c57ed67783d264e59",
+      "value": "44.206522708559966",
+      "markup": 0
+    },
+    {
+      "hash": "00cde133bf563a27d31a84fc7e6b39a0",
+      "value": "11.099466248401221",
+      "markup": 0
+    },
+    {
+      "hash": "00ce28df70b591cb8f37c8f1dfde588c",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00ce5c5bcf8cea0c27effa9376917c49",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "00ce8fba8d7d7ff2e272c626b0ac5fb1",
+      "value": "3.5365218169465766",
+      "markup": 0
+    },
+    {
+      "hash": "00cfc1ca4854d6f22519ba5cf6b2dc33",
+      "value": "17.25",
+      "markup": 1
+    },
+    {
+      "hash": "00d1c931d806fb22822b5931ecd31077",
+      "value": "4",
+      "markup": 1
+    },
+    {
+      "hash": "00d27f75b989ff873fd809e651817692",
+      "value": "80 x 4 x 4",
+      "markup": 1
+    },
+    {
+      "hash": "00d2844441202849ea2e5a0b52ba635e",
+      "value": "9.895278872395428",
+      "markup": 0
+    },
+    {
+      "hash": "00d31bd8b471f383f749a945854e3249",
+      "value": "1.5052",
+      "markup": 1
+    },
+    {
+      "hash": "00d32fcf4601d4b9cc2332f257b85c19",
+      "value": "1.4136112674850612",
+      "markup": 0
+    },
+    {
+      "hash": "00d3d12b3d6b0edbf1a5941af579b826",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "00d3e119a392c72d88dc502c39d6b5ab",
+      "value": "5.304782724765415",
+      "markup": 0
+    },
+    {
+      "hash": "00d4191705c03ebe451ee9f428aa5a80",
+      "value": "8",
+      "markup": 1
+    },
+    {
+      "hash": "00d6f03c306ca7b762d1c10dafa39a43",
+      "value": "11.30889013988049",
+      "markup": 0
+    },
+    {
+      "hash": "00dd16cd76c9ef51b82eec810fe679e2",
+      "value": "2.8272225349701223",
+      "markup": 0
+    },
+    {
+      "hash": "00e050302447ceadd0b2e7fce63bcdf2",
+      "value": "9.68585498091616",
+      "markup": 0
+    },
+    {
+      "hash": "00e3682662e6ec71ef15773c7ada2c14",
+      "value": "10.26",
+      "markup": 1
+    },
+    {
+      "hash": "00eb5e055de3d7bf9a5b24ea518480f0",
+      "value": "15",
+      "markup": 1
+    },
+    {
+      "hash": "00ed96f07d6718db2a9b994dae4fd963",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00f0cc4237810e912a509c79275c61bf",
+      "value": "7.068056337425307",
+      "markup": 0
+    },
+    {
+      "hash": "00f31b4ff73ee17fc795e62ceed79129",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "00f935911f086bacbbf0dcecdba7c9b6",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "00f9adb4f86d0d29cff09e7fe5423e72",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "01019d0bc92a6b2b1a4436412d7a5c25",
+      "value": "%30",
+      "markup": 0
+    },
+    {
+      "hash": "01035fa985b107c16d11ef3dfbc03f57",
+      "value": "26.523913617282584",
+      "markup": 0
+    },
+    {
+      "hash": "010abb416f91c72fe05735f1b3fdd56f",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "010dab56e23147cec76626be1f9380e9",
+      "value": "9.895278872395428",
+      "markup": 0
+    },
+    {
+      "hash": "0113575dad311514baf7ab2cd1285f6c",
+      "value": "9.895278872395428",
+      "markup": 0
+    },
+    {
+      "hash": "0114c4766587ea40fc21460a8454fdfc",
+      "value": "1.4136112674850612",
+      "markup": 0
+    },
+    {
+      "hash": "01166b3308f84406a9cde5136c4d25fb",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "011958e1d1653dc84fe3727f825b37d7",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "011a8a467734fa6c5b65a0f651e813b5",
+      "value": "1.7682609078188387",
+      "markup": 0
+    },
+    {
+      "hash": "011a903133550eebbe2b88d6c52cccba",
+      "value": "9.06",
+      "markup": 1
+    },
+    {
+      "hash": "011adf71f1c9a2ff10df24bfbc1f426b",
+      "value": "1.4136112674850612",
+      "markup": 0
+    },
+    {
+      "hash": "011b34c5e0eb59e9d49dc49d18396445",
+      "value": "1",
+      "markup": 1
+    },
+    {
+      "hash": "011cf957686b49a681662138fb8a594e",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "011d0978378ccc83a85e2c9a07a3fd3f",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "011dc55a8d793bda3ecd96da64e8660f",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "011df81455c94953829d2e1c64f1ec52",
+      "value": "2",
+      "markup": 1
+    },
+    {
+      "hash": "011e97a1bf47c33d2f25100ff542a0ee",
+      "value": "14.136112674850613",
+      "markup": 0
+    },
+    {
+      "hash": "011fde8dbda5d7a5beaa32155d6f719d",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "0121378e3da587f07e4762f692be37f4",
+      "value": "14.136112674850613",
+      "markup": 0
+    },
+    {
+      "hash": "01225aef346e5b47270a2f97bc0eebeb",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "01239a225614bb4e945d57ed868e9957",
+      "value": "5.654445069940245",
+      "markup": 0
+    },
+    {
+      "hash": "0126297485f75837b98f9ff164fdf4e9",
+      "value": "2.8272225349701223",
+      "markup": 0
+    },
+    {
+      "hash": "01283b63cf0b23ac97b1229a70105b9b",
+      "value": "5.654445069940245",
+      "markup": 0
+    },
+    {
+      "hash": "012d3303fc31da74b397568c3237b5c2",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "012d89b9e59ffa210c997e679a909f88",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "012e736e6ca0e29c60c233d783b835dd",
+      "value": "15.914348175605147",
+      "markup": 0
+    },
+    {
+      "hash": "012e756d18638e84b2ac2a5ab95f0c08",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "013319adc552f51398ccedbbedd0c3aa",
+      "value": "5",
+      "markup": 1
+    },
+    {
+      "hash": "01346196411e2aa41a5001bb28ee619f",
+      "value": "1.4136112674850612",
+      "markup": 0
+    },
+    {
+      "hash": "0135472925118fe25c13ae8de7edd45c",
+      "value": "4",
+      "markup": 1
+    },
+    {
+      "hash": "013587ccd4ad26c17c6297455dcba3a1",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "01366c6a9ad0a50ed8da6993019b7641",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "0138dc58e991daf10279befa23505fe2",
+      "value": "4",
+      "markup": 1
+    },
+    {
+      "hash": "01398c81ef37a72aba9c12a8916ff621",
+      "value": "3",
+      "markup": 1
+    },
+    {
+      "hash": "013c4ddbf28eebe5143b88a1449ae99d",
+      "value": "2.8272225349701223",
+      "markup": 0
+    },
+    {
+      "hash": "013de1f1c01ef660c4a374ea74c86e23",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "013f043bbd8aa7b92bfb5c8f3b4f51f7",
+      "value": "35.36521816946577",
+      "markup": 0
+    },
+    {
+      "hash": "01408054d4ba58335e2e11001b0fdb73",
+      "value": "1",
+      "markup": 1
+    },
+    {
+      "hash": "0141aa2018cb1e5edae21e9d6e0180ec",
+      "value": "5.654445069940245",
+      "markup": 0
+    },
+    {
+      "hash": "014451929841d505607642fd9dfe2126",
+      "value": "5.654445069940245",
+      "markup": 0
+    },
+    {
+      "hash": "01453686a8b7001164dfa7f1f2ea0a3b",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "0145ba02c657e672c3b49d5591adaf38",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "01469542be663bf23817aed63b78bede",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "0147c37ca1c3ddc23b7374be183b82d9",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "014811c2cb6a5dfb79ed18b2f77a89ce",
+      "value": "13.717264891892075",
+      "markup": 0
+    },
+    {
+      "hash": "0148ab09bdf830b868870535c492f1b4",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "01499f5ddcbdb2278b0afa3bd7563474",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "01503e66ea7b52452e6380a536084f35",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "0150aeab6f8cf98c6a84576725f921e9",
+      "value": "12.408365570146648",
+      "markup": 0
+    },
+    {
+      "hash": "0150dd33abf76932eb98d155180d389a",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "0151e5218ca0652a73acb1fc7700b8a7",
+      "value": "5.602089097070428",
+      "markup": 0
+    },
+    {
+      "hash": "01531f9b0ab0baf3a7a1e012033457c9",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "015401f53f7d8a89be9977bf48ec3b7e",
+      "value": "7.0730436325842545",
+      "markup": 0
+    },
+    {
+      "hash": "0154df82989d906f48dc78eda4459582",
+      "value": "7",
+      "markup": 1
+    },
+    {
+      "hash": "0155cb01da2f5f5bb4a427664d47e014",
+      "value": "0",
+      "markup": 0
+    },
+    {
+      "hash": "015a54de51e7cf8d01cf5f1a26cc3fbe",
+      "value": "4",
+      "markup": 1
+    },
+    {
+      "hash": "015f43e9c07f57b46f0f1010f2c92cc2",
+      "value": "7.0730436325842545",
+      "markup": 0
+    },
+    {
+      "hash": "0161f2e6837129dc27acbe34190ce932",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "01635413eba92bc23f85fd2a771565e2",
+      "value": "12.731478539175217",
+      "markup": 0
+    },
+    {
+      "hash": "016398495054073c7472a83bb9af37d0",
+      "value": "15.654435888075309",
+      "markup": 0
+    },
+    {
+      "hash": "01646bf663ed5ceab42db547c10e449b",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "016748cb96d3e89c603fb4624878e219",
+      "value": "-1",
+      "markup": 0
+    },
+    {
+      "hash": "016b3c305bf47e2dd51acecd12cad711",
+      "value": "-1",
+      "markup": 0
+    }
+  ],
+  [
+    {
+      "metadata": "custom_size"
+    },
+    {
+      "metadata": "plus"
+    }
+  ]
+]

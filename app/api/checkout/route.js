@@ -3,6 +3,7 @@ import { adminDb } from "@/lib/firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { sendOrderConfirmationEmail } from "@/lib/emails";
 import { splitOrderIfNeeded } from "@/lib/order-splitter";
+import { validatePromo, getVerifiedUid } from "@/lib/promo-validation";
 
 async function recordPromoUsage(order) {
   if (!order.promoCode || !order.promoCode.code || !adminDb) return;
@@ -113,9 +114,34 @@ export async function POST(req) {
       await saveAddressToUserIfNeeded(userId, shippingAddress);
     }
 
-    // 1. Calculate Totals
+    // 1. Re-check the promo code on the server. The discount is worked out here and never
+    //    taken from the browser; customer-specific codes need the customer's verified sign-in.
+    let verifiedPromo = null;
+    if (promoCode && promoCode.code) {
+      const promoItems = items.map(i => ({
+        productId: i.productId,
+        price: parseFloat(i.price) || 0,
+        quantity: parseInt(i.quantity) || 1,
+        categoryId: i.categoryId || i.category || null,
+        category: i.category || null,
+        isApparel: Boolean(i.isApparel),
+      }));
+      const result = await validatePromo({
+        db: adminDb,
+        code: String(promoCode.code),
+        items: promoItems,
+        email: shippingAddress.ShipEmail || "",
+        uid: await getVerifiedUid(req),
+      });
+      if (!result.valid) {
+        return Response.json({ error: `Promo code: ${result.error} Please remove it and try again.` }, { status: 400 });
+      }
+      verifiedPromo = result.promo;
+    }
+
+    // 2. Calculate Totals
     const subtotal = items.reduce((acc, item) => acc + (parseFloat(item.price) * parseInt(item.quantity)), 0);
-    const discountAmount = promoCode && promoCode.discountAmount ? parseFloat(promoCode.discountAmount) : 0;
+    const discountAmount = verifiedPromo ? verifiedPromo.discountAmount : 0;
     const discountedSubtotal = Math.max(0, subtotal - discountAmount);
 
     const shipping = parseFloat(effectiveShippingRate.price || 0);
@@ -177,13 +203,14 @@ export async function POST(req) {
         ShipCountry: shippingAddress.ShipCountry,
         ShipMethod: selectedShippingRate.serviceName,
       },
-      promoCode: promoCode ? {
-        id: promoCode.id || null,
-        code: promoCode.code,
-        discountType: promoCode.discountType,
-        discountValue: promoCode.discountValue,
+      promoCode: verifiedPromo ? {
+        id: verifiedPromo.id || null,
+        code: verifiedPromo.code,
+        discountType: verifiedPromo.discountType,
+        discountValue: verifiedPromo.discountValue,
         discountAmount: discountAmount,
-        scope: promoCode.scope || "site",
+        scope: verifiedPromo.scope || "site",
+        customerSpecific: Boolean(verifiedPromo.customerSpecific),
       } : null,
       totals: {
         subtotal: subtotal.toFixed(2),
@@ -244,8 +271,8 @@ export async function POST(req) {
         price_data: {
           currency: "cad",
           product_data: {
-            name: promoCode ? `Print Order Subtotal (${promoCode.code} Applied)` : "Print Order Subtotal",
-            description: items.map(i => `${i.name} (x${i.quantity})`).join(", ") + (promoCode && discountAmount > 0 ? ` [Discount: -$${discountAmount.toFixed(2)}]` : ""),
+            name: verifiedPromo ? `Print Order Subtotal (${verifiedPromo.code} Applied)` : "Print Order Subtotal",
+            description: items.map(i => `${i.name} (x${i.quantity})`).join(", ") + (verifiedPromo && discountAmount > 0 ? ` [Discount: -$${discountAmount.toFixed(2)}]` : ""),
           },
           unit_amount: Math.round(discountedSubtotal * 100),
         },
@@ -285,7 +312,7 @@ export async function POST(req) {
       metadata: {
         pendingOrderId: pendingRef.id,
         userId: userId || "guest",
-        promoCode: promoCode ? promoCode.code : "",
+        promoCode: verifiedPromo ? verifiedPromo.code : "",
       },
     });
 

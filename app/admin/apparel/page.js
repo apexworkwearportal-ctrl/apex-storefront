@@ -6,6 +6,7 @@ import { collection, getDocs, updateDoc, setDoc, doc, deleteDoc } from "firebase
 import { AlertCircle, Eye, EyeOff, Search, Edit3, CheckCircle2, Download, Plus, Filter, X, Table, Settings, RefreshCw, Trash2, Sparkles, Shirt, Ruler } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
+import { adminFetch } from "@/lib/admin-fetch";
 
 function ApparelCatalogContent() {
   const searchParams = useSearchParams();
@@ -55,7 +56,7 @@ function ApparelCatalogContent() {
     let active = true;
     async function init() {
       try {
-        const res = await fetch("/api/admin/apparel");
+        const res = await adminFetch("/api/admin/apparel");
         if (res.ok) {
           const data = await res.json();
           if (data.success && Array.isArray(data.products) && active) {
@@ -91,7 +92,7 @@ function ApparelCatalogContent() {
 
   const handleToggleVisibility = async (productId, currentVisibility) => {
     try {
-      const res = await fetch("/api/admin/apparel", {
+      const res = await adminFetch("/api/admin/apparel", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: productId, isVisible: !currentVisibility })
@@ -114,7 +115,7 @@ function ApparelCatalogContent() {
       return;
     }
     try {
-      const res = await fetch(`/api/admin/apparel?id=${encodeURIComponent(productId)}`, {
+      const res = await adminFetch(`/api/admin/apparel?id=${encodeURIComponent(productId)}`, {
         method: "DELETE"
       });
       if (res.ok) {

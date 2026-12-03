@@ -1,6 +1,10 @@
+import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
 
-export async function GET() {
+export async function GET(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     if (!adminDb) {
       return Response.json({ items: [] });
@@ -19,6 +23,9 @@ export async function GET() {
 }
 
 export async function POST(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
     const { items } = await req.json();
 

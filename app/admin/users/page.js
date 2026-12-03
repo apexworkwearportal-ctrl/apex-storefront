@@ -18,6 +18,7 @@ import {
   Mail,
   Lock
 } from "lucide-react";
+import { adminFetch } from "@/lib/admin-fetch";
 
 export default function AdminUserManagementPage() {
   const { user } = useAuth();
@@ -52,7 +53,7 @@ export default function AdminUserManagementPage() {
 
     try {
       const idToken = await user.getIdToken();
-      const res = await fetch("/api/admin/users", {
+      const res = await adminFetch("/api/admin/users", {
         headers: { "Authorization": `Bearer ${idToken}` }
       });
 
@@ -80,7 +81,7 @@ export default function AdminUserManagementPage() {
 
     try {
       const idToken = await user.getIdToken();
-      const res = await fetch("/api/admin/users", {
+      const res = await adminFetch("/api/admin/users", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -123,7 +124,7 @@ export default function AdminUserManagementPage() {
 
     try {
       const idToken = await user.getIdToken();
-      const res = await fetch("/api/admin/users", {
+      const res = await adminFetch("/api/admin/users", {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
@@ -160,7 +161,7 @@ export default function AdminUserManagementPage() {
 
     try {
       const idToken = await user.getIdToken();
-      const res = await fetch("/api/admin/users", {
+      const res = await adminFetch("/api/admin/users", {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",

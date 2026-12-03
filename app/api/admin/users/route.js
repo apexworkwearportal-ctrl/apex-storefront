@@ -1,42 +1,12 @@
+import { requireAdmin } from "@/lib/admin-auth";
 import { adminAuth, adminDb } from "@/lib/firebase-admin";
-
-async function verifyAdminToken(req) {
-  if (!adminAuth) throw new Error("Firebase Admin SDK not initialized.");
-  
-  const authHeader = req.headers.get("Authorization");
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    throw new Error("Unauthorized access.");
-  }
-
-  const token = authHeader.split("Bearer ")[1];
-  const decodedToken = await adminAuth.verifyIdToken(token);
-  
-  // Verify Admin privilege
-  const email = decodedToken.email || "";
-  const isAdmin = decodedToken.admin === true || 
-                  decodedToken.role === "admin" || 
-                  email === "apexworkwearportal@gmail.com" || 
-                  email.endsWith("@apexworkwear.ca");
-
-  if (!isAdmin && adminDb) {
-    const userDoc = await adminDb.collection("users").doc(decodedToken.uid).get();
-    if (userDoc.exists && userDoc.data().role === "admin") {
-      return decodedToken;
-    }
-    throw new Error("Access forbidden. Admin role required.");
-  }
-
-  if (!isAdmin) {
-    throw new Error("Access forbidden. Admin role required.");
-  }
-
-  return decodedToken;
-}
 
 // GET: List all users from Auth & Firestore
 export async function GET(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
-    await verifyAdminToken(req);
 
     const userMap = new Map();
 
@@ -76,8 +46,10 @@ export async function GET(req) {
 
 // POST: Create a new User / Admin
 export async function POST(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
-    await verifyAdminToken(req);
     const { email, password, name, role } = await req.json();
 
     if (!email || !password) {
@@ -131,8 +103,10 @@ export async function POST(req) {
 
 // PATCH: Change user role or password
 export async function PATCH(req) {
+  const authError = await requireAdmin(req);
+  if (authError) return authError;
+
   try {
-    await verifyAdminToken(req);
     const { uid, newRole, newPassword } = await req.json();
 
     if (!uid) {

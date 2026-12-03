@@ -4,7 +4,7 @@ import { useEffect, useState, Suspense } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { db } from "@/lib/firebase";
-import { collection, getDocs, doc, getDoc, query, orderBy } from "firebase/firestore";
+import { collection, getDocs, query, orderBy } from "firebase/firestore";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { 
@@ -27,6 +27,9 @@ import {
   Tag
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { getApparelCardPricing } from "@/lib/apparel-pricing";
+import { getProductImage } from "@/lib/product-image";
+import { searchProducts } from "@/lib/catalog-search";
 
 function formatCategoryName(name) {
   if (!name) return "";
@@ -43,7 +46,6 @@ function ApparelCatalogContent() {
 
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [pricingSettings, setPricingSettings] = useState(null);
   const [loading, setLoading] = useState(true);
 
   // Filter & Sort States
@@ -67,6 +69,12 @@ function ApparelCatalogContent() {
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 16;
+
+  // Follow ?category= when it changes (e.g. clicking another mega-menu link while on /apparel)
+  useEffect(() => {
+    setSelectedCategory(searchParams.get("category") || "all");
+    setCurrentPage(1);
+  }, [searchParams]);
 
   const handleCategoryChange = (cat) => {
     setSelectedCategory(cat);
@@ -116,21 +124,9 @@ function ApparelCatalogContent() {
 
         setProducts(items);
 
-        // Fetch defined apparel categories from taxonomy
+        // Defined apparel categories (public read in firestore.rules)
         let definedCats = [];
-        try {
-          const res = await fetch("/api/admin/apparel-categories");
-          if (res.ok) {
-            const d = await res.json();
-            if (d.success && Array.isArray(d.categories)) {
-              definedCats = d.categories.filter(c => c.isVisible !== false);
-            }
-          }
-        } catch (apiErr) {
-          console.warn("Could not fetch apparel_categories via API:", apiErr);
-        }
-
-        if (definedCats.length === 0) {
+        {
           try {
             const appCatSnap = await getDocs(collection(db, "apparel_categories"));
             appCatSnap.forEach((d) => {
@@ -168,15 +164,7 @@ function ApparelCatalogContent() {
 
         setCategories(cats);
 
-        // Fetch global pricing settings for sitewide sale discount
-        try {
-          const pricingDoc = await getDoc(doc(db, "settings", "pricing"));
-          if (pricingDoc.exists()) {
-            setPricingSettings(pricingDoc.data());
-          }
-        } catch (e) {
-          console.warn("Could not load pricing settings in apparel:", e);
-        }
+        // Apparel ignores site-wide / category / product sales: its deals come from volume tiers.
       } catch (err) {
         console.error("Error fetching apparel products:", err);
       } finally {
@@ -186,31 +174,33 @@ function ApparelCatalogContent() {
     fetchApparel();
   }, []);
 
-  // Filter products based on search and category
-  const filteredProducts = products.filter((item) => {
-    // Category match
+  // Resolve ?category= to one apparel category: exact id or name first, then a name that
+  // starts with it as a whole word ("Headwear" -> "Headwear & Caps", "Jackets" -> "Jackets & Outerwear").
+  const normCat = (v) => String(v || "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+  const selectedNormCat = normCat(selectedCategory);
+  const activeCategory = selectedCategory === "all" ? null : (
+    categories.find((c) => normCat(c.name) === selectedNormCat || normCat(c.id) === selectedNormCat) ||
+    categories.find((c) => normCat(c.name).startsWith(selectedNormCat + " ")) ||
+    null
+  );
+  const activeCategoryKeys = new Set([selectedNormCat, normCat(activeCategory?.name), normCat(activeCategory?.id)].filter(Boolean));
+  const isActiveCategory = (cat) => selectedCategory !== "all" && (activeCategory ? activeCategory === cat : normCat(cat.name) === selectedNormCat);
+
+  // Filter products based on search and category (exact category only)
+  const categoryFiltered = products.filter((item) => {
     if (selectedCategory !== "all") {
-      const itemCat = (item.category || "").toLowerCase();
-      if (itemCat !== selectedCategory.toLowerCase()) {
+      if (!activeCategoryKeys.has(normCat(item.category)) && !activeCategoryKeys.has(normCat(item.categoryId))) {
         return false;
       }
     }
 
-    // Search query match
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      const matchName = (item.name || "").toLowerCase().includes(q);
-      const matchCat = (item.category || "").toLowerCase().includes(q);
-      const matchDesc = (item.description || "").toLowerCase().includes(q);
-      const matchSku = (item.sku || "").toLowerCase().includes(q);
-      if (!matchName && !matchCat && !matchDesc && !matchSku) return false;
-    }
-
     return true;
   });
+  // Search: ranked, every word must match (lib/catalog-search.js)
+  const searchedProducts = searchQuery.trim() ? searchProducts(categoryFiltered, searchQuery) : categoryFiltered;
 
   // Sort products
-  const sortedProducts = [...filteredProducts].sort((a, b) => {
+  const sortedProducts = [...searchedProducts].sort((a, b) => {
     if (sortBy === "price-low") {
       const pA = parseFloat(a.basePrice || a.price || 0);
       const pB = parseFloat(b.basePrice || b.price || 0);
@@ -224,7 +214,8 @@ function ApparelCatalogContent() {
     if (sortBy === "name") {
       return (a.name || "").localeCompare(b.name || "");
     }
-    // Default: priority / newest
+    // Default: relevance while searching, otherwise newest first
+    if (searchQuery.trim()) return 0;
     return (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0);
   });
 
@@ -278,7 +269,7 @@ function ApparelCatalogContent() {
             <span style={{ color: "#38BDF8", fontWeight: 600 }}>Custom Apparel & Embroidery</span>
           </div>
 
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="apl-hero-row">
             <div>
               <div style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", padding: "0.35rem 0.85rem", borderRadius: "100px", background: "rgba(37,99,235,0.2)", border: "1px solid rgba(56,189,248,0.3)", color: "#38BDF8", fontSize: "0.75rem", fontWeight: 700, marginBottom: "0.75rem", letterSpacing: "0.04em" }}>
                 <Shirt size={14} />
@@ -293,7 +284,7 @@ function ApparelCatalogContent() {
             </div>
 
             {/* Quick stats badges */}
-            <div className="grid grid-cols-2 sm:flex gap-3 w-full lg:w-auto">
+            <div className="apl-stats">
               <div style={{ padding: "0.75rem 1rem", borderRadius: "12px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", textAlign: "center", flex: "1 1 0%" }}>
                 <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "#38BDF8" }}>{products.length}</div>
                 <div style={{ fontSize: "0.7rem", color: "#94A3B8", textTransform: "uppercase", fontWeight: 600 }}>Garment Styles</div>
@@ -308,7 +299,7 @@ function ApparelCatalogContent() {
       </div>
 
       {/* Main Container */}
-      <div className="max-w-[1300px] mx-auto px-4 sm:px-6 py-6 sm:py-10 w-full flex-1">
+      <div className="apl-container">
         {/* Top Filter Bar */}
         <div style={{
           display: "flex",
@@ -324,7 +315,7 @@ function ApparelCatalogContent() {
           boxShadow: "0 1px 3px rgba(0,0,0,0.04)"
         }}>
           {/* Search */}
-          <div style={{ position: "relative", minWidth: "260px", flex: "1 1 300px" }}>
+          <div className="apl-search" style={{ position: "relative", minWidth: 0, flex: "1 1 280px" }}>
             <Search size={18} style={{ position: "absolute", left: "1rem", top: "50%", transform: "translateY(-50%)", color: "#94A3B8" }} />
             <input
               type="text"
@@ -352,11 +343,11 @@ function ApparelCatalogContent() {
           </div>
 
           {/* Action buttons (Mobile filter button & Sort) */}
-          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", justifyContent: "flex-end" }} className="w-full sm:w-auto">
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", justifyContent: "flex-end" }} className="apl-actions">
             {/* Mobile Category Filter Button */}
             <button
               onClick={() => setMobileFilterOpen(true)}
-              className="btn btn-secondary md:hidden flex-1 sm:flex-none justify-center"
+              className="btn btn-secondary apl-mobile-only apl-filter-btn"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -369,11 +360,11 @@ function ApparelCatalogContent() {
               }}
             >
               <Filter size={15} />
-              <span>{selectedCategory === "all" ? "Categories" : formatCategoryName(selectedCategory)}</span>
+              <span>{selectedCategory === "all" ? "Categories" : formatCategoryName(activeCategory?.name || selectedCategory)}</span>
             </button>
 
             {/* Sort selector */}
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }} className="flex-1 sm:flex-none justify-end">
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }} className="apl-sort">
               <ArrowUpDown size={16} style={{ color: "#64748B", flexShrink: 0 }} />
               <select
                 value={sortBy}
@@ -400,7 +391,7 @@ function ApparelCatalogContent() {
         </div>
 
         {/* Mobile Quick Horizontal Category Scroll Pills */}
-        <div className="flex md:hidden items-center gap-1.5 overflow-x-auto pb-2.5 mb-3 scrollbar-none" style={{ WebkitOverflowScrolling: "touch" }}>
+        <div className="apl-pills apl-mobile-only" style={{ WebkitOverflowScrolling: "touch" }}>
           <button
             onClick={() => handleCategoryChange("all")}
             style={{
@@ -419,7 +410,7 @@ function ApparelCatalogContent() {
             All ({products.length})
           </button>
           {categories.map((cat) => {
-            const isSelected = selectedCategory.toLowerCase() === cat.name.toLowerCase();
+            const isSelected = isActiveCategory(cat);
             return (
               <button
                 key={cat.name}
@@ -444,10 +435,10 @@ function ApparelCatalogContent() {
         </div>
 
         {/* Content Layout (Sidebar + Product Grid) */}
-        <div className="grid grid-cols-1 md:grid-cols-[260px_1fr] gap-6 lg:gap-8 items-start">
+        <div className="apl-layout">
           
           {/* Desktop Categories Sidebar */}
-          <aside className="hidden md:block" style={{
+          <aside className="apl-sidebar apl-desktop-only" style={{
             background: "#FFFFFF",
             borderRadius: "14px",
             border: "1px solid #E2E8F0",
@@ -495,7 +486,7 @@ function ApparelCatalogContent() {
               </button>
 
               {categories.map((cat) => {
-                const isSelected = selectedCategory.toLowerCase() === cat.name.toLowerCase();
+                const isSelected = isActiveCategory(cat);
                 return (
                   <button
                     key={cat.name}
@@ -578,7 +569,7 @@ function ApparelCatalogContent() {
                   <span>Showing <strong>{sortedProducts.length}</strong> apparel styles</span>
                   {selectedCategory !== "all" && (
                     <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", padding: "0.25rem 0.65rem", borderRadius: "100px", background: "#EFF6FF", color: "#2563EB", fontWeight: 600 }}>
-                      Category: {formatCategoryName(selectedCategory)}
+                      Category: {formatCategoryName(activeCategory?.name || selectedCategory)}
                       <button onClick={() => setSelectedCategory("all")} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
                         <X size={12} />
                       </button>
@@ -587,26 +578,18 @@ function ApparelCatalogContent() {
                 </div>
 
                 {/* Product Cards Grid */}
-                <div style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
-                  gap: "1.5rem"
-                }}>
+                <div className="apl-grid">
                   {paginatedProducts.map((product) => {
                     const views = product.garmentViews || product.apparelViews || {};
-                    const frontImg = views.front?.image || product.thumbnail || product.imageUrl || "/images/apparel-placeholder.png";
-                    const viewCount = Object.keys(views).length;
-                    const displayPrice = parseFloat(product.basePrice || product.price || 0);
-                    const prodDiscount = parseFloat(product.saleDiscountPercent);
-                    const globalDiscount = parseFloat(pricingSettings?.saleDiscountPercent);
-                    const effectiveSaleDiscount = (!isNaN(prodDiscount) && prodDiscount > 0 && prodDiscount < 100)
-                      ? prodDiscount
-                      : (!isNaN(globalDiscount) && globalDiscount > 0 && globalDiscount < 100)
-                        ? globalDiscount
-                        : null;
-                    const hasSale = displayPrice > 0 && effectiveSaleDiscount !== null;
-                    const salePrice = hasSale ? Math.round(displayPrice * (1 - effectiveSaleDiscount / 100) * 100) / 100 : null;
-                    const saleDiscountPercent = effectiveSaleDiscount;
+                    const frontImg = views.front?.image || getProductImage(product, "/images/apparel-placeholder.png");
+                    const colorCount = Array.isArray(product.colors) ? product.colors.filter((c) => c && (c.name || c.hex)).length : 0;
+                    const swatches = Array.isArray(product.colors) ? product.colors.filter((c) => c && c.hex).slice(0, 6) : [];
+                    // Regular 1-piece price, crossed out by the best volume-tier price.
+                    const tierPricing = getApparelCardPricing(product);
+                    const displayPrice = tierPricing.regularPrice;
+                    const hasSale = tierPricing.hasTierDeal;
+                    const salePrice = hasSale ? tierPricing.bestPrice : null;
+                    const saleDiscountPercent = tierPricing.bestDiscountPercent;
 
                     return (
                       <Link
@@ -615,6 +598,7 @@ function ApparelCatalogContent() {
                         style={{ textDecoration: "none", color: "inherit" }}
                       >
                         <div
+                          className="apl-card"
                           style={{
                             background: "#FFFFFF",
                             borderRadius: "14px",
@@ -668,8 +652,8 @@ function ApparelCatalogContent() {
                               </div>
                             )}
 
-                            {/* View angles badge */}
-                            {viewCount > 1 && (
+                            {/* Number of colours available */}
+                            {colorCount > 0 && (
                               <span style={{
                                 position: "absolute",
                                 bottom: "0.65rem",
@@ -682,13 +666,13 @@ function ApparelCatalogContent() {
                                 padding: "0.2rem 0.5rem",
                                 borderRadius: "4px"
                               }}>
-                                {viewCount} Angles
+                                {colorCount} {colorCount === 1 ? "Color" : "Colors"}
                               </span>
                             )}
 
                             {/* Category Tag */}
                             {product.category && (
-                              <span style={{
+                              <span className="apl-card-cat" style={{
                                 position: "absolute",
                                 top: "0.65rem",
                                 left: "0.65rem",
@@ -720,15 +704,15 @@ function ApparelCatalogContent() {
                                 boxShadow: "0 2px 4px rgba(220, 38, 38, 0.3)",
                                 letterSpacing: "0.02em"
                               }}>
-                                -{saleDiscountPercent}% OFF
+                                Up to {saleDiscountPercent}% off
                               </span>
                             )}
                           </div>
 
                           {/* Info Body */}
-                          <div style={{ padding: "1.15rem", display: "flex", flexDirection: "column", flex: 1, justifyContent: "space-between" }}>
+                          <div className="apl-card-body" style={{ padding: "1.15rem", display: "flex", flexDirection: "column", flex: 1, justifyContent: "space-between" }}>
                             <div>
-                              <h3 style={{
+                              <h3 className="apl-card-title" style={{
                                 fontSize: "0.98rem",
                                 fontWeight: 800,
                                 color: "#0F172A",
@@ -742,14 +726,23 @@ function ApparelCatalogContent() {
                                 {product.name}
                               </h3>
 
+                              {swatches.length > 1 && (
+                                <div className="apl-swatches" aria-label={`${colorCount} colors available`}>
+                                  {swatches.map((c, i) => (
+                                    <span key={i} className="apl-swatch" style={{ background: c.hex }} title={c.name || ""} />
+                                  ))}
+                                  {colorCount > swatches.length && <span className="apl-swatch-more">+{colorCount - swatches.length}</span>}
+                                </div>
+                              )}
+
                               {product.sku && (
-                                <div style={{ fontSize: "0.75rem", color: "#94A3B8", marginBottom: "0.5rem" }}>
+                                <div className="apl-card-sku" style={{ fontSize: "0.75rem", color: "#94A3B8", marginBottom: "0.5rem" }}>
                                   SKU: {product.sku}
                                 </div>
                               )}
 
                               {product.description && (
-                                <p style={{
+                                <p className="apl-card-desc" style={{
                                   fontSize: "0.8rem",
                                   color: "#64748B",
                                   lineHeight: 1.45,
@@ -765,17 +758,19 @@ function ApparelCatalogContent() {
                             </div>
 
                             {/* Footer info (MOQ & Price) */}
-                            <div style={{
+                            <div className="apl-card-foot" style={{
                               display: "flex",
                               alignItems: "flex-end",
                               justifyContent: "space-between",
+                              gap: "0.5rem",
+                              flexWrap: "wrap",
                               paddingTop: "0.75rem",
                               borderTop: "1px solid #F1F5F9",
                               marginTop: "0.5rem"
                             }}>
                               <div>
                                 <span style={{ fontSize: "0.7rem", color: hasSale ? "#DC2626" : "#64748B", display: "block", textTransform: "uppercase", fontWeight: 700 }}>
-                                  {hasSale ? "Sale Price" : "Starting at"}
+                                  {hasSale ? `As low as · ${tierPricing.bestTierMinQty}+ pcs` : "Starting at"}
                                 </span>
                                 <div style={{ display: "flex", alignItems: "baseline", gap: "0.35rem", flexWrap: "wrap" }}>
                                   {hasSale && (
@@ -814,7 +809,7 @@ function ApparelCatalogContent() {
 
                 {/* Pagination */}
                 {totalPages > 1 && (
-                  <div className="flex justify-center items-center gap-2 mt-8 sm:mt-12 flex-wrap">
+                  <div className="apl-pagination">
                     <button
                       disabled={currentPage === 1}
                       onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
@@ -934,7 +929,7 @@ function ApparelCatalogContent() {
                 </button>
 
                 {categories.map((cat) => {
-                  const isSelected = selectedCategory.toLowerCase() === cat.name.toLowerCase();
+                  const isSelected = isActiveCategory(cat);
                   return (
                     <button
                       key={cat.name}
@@ -969,7 +964,7 @@ function ApparelCatalogContent() {
                   className="btn btn-primary"
                   style={{ width: "100%", padding: "0.75rem", fontSize: "0.95rem", fontWeight: 700, borderRadius: "10px" }}
                 >
-                  Apply Filters ({filteredProducts.length} Items)
+                  Apply Filters ({searchedProducts.length} Items)
                 </button>
               </div>
             </motion.div>
