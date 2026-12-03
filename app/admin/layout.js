@@ -26,7 +26,8 @@ import {
   Ticket,
   Sparkles,
   Shirt,
-  AlertCircle
+  AlertCircle,
+  PackageSearch,
 } from "lucide-react";
 
 function AdminNavList({ pathname, navSections }) {
@@ -269,6 +270,7 @@ export default function AdminLayout({ children }) {
       title: "APPAREL & EMBROIDERY",
       items: [
         { label: "Apparel Catalog", href: "/admin/apparel", icon: Shirt },
+        { label: "S&S Catalog", href: "/admin/apparel/ss", icon: PackageSearch },
         { label: "Apparel Taxonomy", href: "/admin/apparel/categories", icon: FolderEdit },
         { label: "Add Apparel Product", href: "/admin/apparel/new", icon: Plus },
       ]

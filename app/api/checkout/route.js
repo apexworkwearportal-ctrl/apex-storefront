@@ -188,6 +188,14 @@ export async function POST(req) {
           garmentViews: i.garmentViews || i.apparelViews || null,
           selectedSide: i.selectedSide || "front",
           logoUrl: i.logoUrl || null,
+          // Apparel details (S&S blanks are ordered by colour + size from the admin order page).
+          supplier: i.supplier === "ss" ? "ss" : null,
+          colorName: (i.color && typeof i.color === "object" ? i.color.name : i.colorName) || null,
+          sizeBreakdown: i.sizeBreakdown && typeof i.sizeBreakdown === "object"
+            ? Object.fromEntries(Object.entries(i.sizeBreakdown).map(([s, q]) => [String(s).slice(0, 20), parseInt(q, 10) || 0]).filter(([, q]) => q > 0))
+            : null,
+          printMethod: i.printMethod || null,
+          printLocationLabel: i.printLocation?.label || null,
         };
       }),
       shippingAddress: {

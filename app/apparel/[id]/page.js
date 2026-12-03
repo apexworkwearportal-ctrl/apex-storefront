@@ -48,11 +48,17 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
         setLoading(true);
         setError("");
 
-        const docRef = doc(db, "apparel_products", productId);
-        const docSnap = await getDoc(docRef);
+        // S&S Activewear products ("ss-<styleID>") come from the server (lib/ss-catalog.js).
+        const isSsProduct = /^ss-\d+$/.test(String(productId));
+        const docSnap = isSsProduct ? null : await getDoc(doc(db, "apparel_products", productId));
 
         let rawProduct = null;
-        if (!docSnap.exists()) {
+        if (isSsProduct) {
+          const res = await fetch(`/api/apparel/ss/${encodeURIComponent(productId)}`);
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.product) rawProduct = data.product;
+          else setError("Apparel product not found.");
+        } else if (!docSnap.exists()) {
           // Check fallback in custom products if needed
           const fallbackRef = doc(db, "products", productId);
           const fallbackSnap = await getDoc(fallbackRef);

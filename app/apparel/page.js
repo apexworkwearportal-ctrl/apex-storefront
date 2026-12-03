@@ -122,6 +122,19 @@ function ApparelCatalogContent() {
           catMap.set(cat, (catMap.get(cat) || 0) + 1);
         });
 
+        // S&S Activewear blanks added from Admin → S&S Catalog (served by the server, no costs).
+        try {
+          const ssRes = await fetch("/api/apparel/ss");
+          const ssData = ssRes.ok ? await ssRes.json() : { products: [] };
+          for (const p of ssData.products || []) {
+            items.push(p);
+            const cat = p.category || "General Apparel";
+            catMap.set(cat, (catMap.get(cat) || 0) + 1);
+          }
+        } catch (e) {
+          console.warn("Could not load S&S apparel:", e.message);
+        }
+
         setProducts(items);
 
         // Defined apparel categories (public read in firestore.rules)

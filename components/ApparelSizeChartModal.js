@@ -25,6 +25,11 @@ export default function ApparelSizeChartModal({
     ? sizeChart.tableData
     : defaultTable;
 
+  // Supplier charts (e.g. S&S specs) name their own columns: { columns: ["Body Width", ...], tableData: [{ size, "Body Width": "18" }] }
+  const customColumns = Array.isArray(sizeChart?.columns) && sizeChart.columns.length > 0 && sizeChart?.tableData?.length > 0
+    ? sizeChart.columns
+    : null;
+
   const isImageOrPdf = (sizeChart?.type === "image" || sizeChart?.type === "pdf") && !!sizeChart?.url;
 
   return (
@@ -155,7 +160,7 @@ export default function ApparelSizeChartModal({
                 )}
               </div>
             ) : (
-              <div>
+              <div style={{ overflowX: "auto" }}>
                 <table style={{
                   width: "100%",
                   borderCollapse: "collapse",
@@ -165,9 +170,15 @@ export default function ApparelSizeChartModal({
                   <thead>
                     <tr style={{ backgroundColor: "#F8FAFC", borderBottom: "2px solid #E2E8F0" }}>
                       <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>Size</th>
-                      <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>Chest (Pit to Pit)</th>
-                      <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>Body Length (HPS)</th>
-                      <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>Sleeve Length</th>
+                      {customColumns ? customColumns.map((col) => (
+                        <th key={col} style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>{col}</th>
+                      )) : (
+                        <>
+                          <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>Chest (Pit to Pit)</th>
+                          <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>Body Length (HPS)</th>
+                          <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>Sleeve Length</th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -180,9 +191,15 @@ export default function ApparelSizeChartModal({
                         }}
                       >
                         <td style={{ padding: "0.75rem 1rem", fontWeight: 800, color: "#2563EB" }}>{row.size}</td>
-                        <td style={{ padding: "0.75rem 1rem", color: "#334155" }}>{row.chest || "—"}</td>
-                        <td style={{ padding: "0.75rem 1rem", color: "#334155" }}>{row.length || "—"}</td>
-                        <td style={{ padding: "0.75rem 1rem", color: "#334155" }}>{row.sleeve || "—"}</td>
+                        {customColumns ? customColumns.map((col) => (
+                          <td key={col} style={{ padding: "0.75rem 1rem", color: "#334155" }}>{row[col] || "—"}</td>
+                        )) : (
+                          <>
+                            <td style={{ padding: "0.75rem 1rem", color: "#334155" }}>{row.chest || "—"}</td>
+                            <td style={{ padding: "0.75rem 1rem", color: "#334155" }}>{row.length || "—"}</td>
+                            <td style={{ padding: "0.75rem 1rem", color: "#334155" }}>{row.sleeve || "—"}</td>
+                          </>
+                        )}
                       </tr>
                     ))}
                   </tbody>

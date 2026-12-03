@@ -4,6 +4,7 @@ import { useEffect, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
+import SsOrderPanel from "@/components/admin/SsOrderPanel";
 import { 
   ShoppingBag, 
   Eye, 
@@ -1319,6 +1320,13 @@ function AdminOrdersContent() {
                   </div>
                 )}
               </div>
+
+              {/* S&S Activewear blanks for apparel orders */}
+              <SsOrderPanel
+                order={selectedOrder}
+                isPaid={isPaidOrder(selectedOrder)}
+                onSubmitted={(ssOrder) => setSelectedOrder(prev => prev ? ({ ...prev, ssOrder }) : prev)}
+              />
 
               {/* SinaLite Submission Box - ONLY for Paid SinaLite Wholesale Print Orders */}
               {isSinaliteEligibleOrder(selectedOrder) && (
