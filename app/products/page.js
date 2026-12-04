@@ -5,6 +5,7 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, doc, getDoc, query, orderBy } from "firebase/firestore";
+import { cardStartingPrice, withLocalStartingPrices } from "@/lib/starting-price-display";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Search, SlidersHorizontal, ArrowUpDown, ChevronRight, Loader2, ShoppingBag, Sparkles, ChevronDown, Plus, Minus, X, Filter } from "lucide-react";
@@ -141,7 +142,13 @@ function CatalogContent() {
           }
         });
 
-        setProducts(prodList);
+        // Development: starting prices worked out on this computer (never written to live Firestore).
+        if (process.env.NODE_ENV !== "production") {
+          const local = await fetch("/api/starting-prices/local").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+          setProducts(withLocalStartingPrices(prodList, local?.prices));
+        } else {
+          setProducts(prodList);
+        }
 
         // Initial setup from current URL parameters
         const catParam = searchParams.get("category") || "all";
@@ -315,13 +322,13 @@ function CatalogContent() {
       return nameB.localeCompare(nameA);
     }
     if (sortBy === "price-asc") {
-      const priceA = parseFloat(a.pricing?.startingPriceOverride || a.pricing?.startingPrice || a.basePrice || a.price || 0);
-      const priceB = parseFloat(b.pricing?.startingPriceOverride || b.pricing?.startingPrice || b.basePrice || b.price || 0);
+      const priceA = cardStartingPrice(a);
+      const priceB = cardStartingPrice(b);
       return priceA - priceB;
     }
     if (sortBy === "price-desc") {
-      const priceA = parseFloat(a.pricing?.startingPriceOverride || a.pricing?.startingPrice || a.basePrice || a.price || 0);
-      const priceB = parseFloat(b.pricing?.startingPriceOverride || b.pricing?.startingPrice || b.basePrice || b.price || 0);
+      const priceA = cardStartingPrice(a);
+      const priceB = cardStartingPrice(b);
       return priceB - priceA;
     }
     return 0;
@@ -1177,7 +1184,7 @@ function CatalogContent() {
                     >
                       {paginatedProducts.map((product, idx) => {
                         const image = getProductImage(product, "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=600&auto=format&fit=crop");
-                        const startingPrice = parseFloat(product.pricing?.startingPriceOverride || product.pricing?.startingPrice || product.basePrice || product.price || 0);
+                        const startingPrice = cardStartingPrice(product);
                         const displayPrice = startingPrice;
                         // Resolve sale discount hierarchy: product > category > parentCategory > global pricing settings
                         const productCat = categories.find(c => c.id === product.categoryId || c.name === product.categoryName);
@@ -1199,7 +1206,7 @@ function CatalogContent() {
 
                         const cardSalePrice = product.isApparel ? (apparelPricing.hasTierDeal ? apparelPricing.bestPrice : null) : (displayPrice > 0 && cardSaleDiscount !== null)
                           ? Math.round(displayPrice * (1 - cardSaleDiscount / 100) * 100) / 100
-                          : (displayPrice > 0 && product.pricing?.salePrice !== undefined && product.pricing?.salePrice !== null && parseFloat(product.pricing.salePrice) < displayPrice)
+                          : (displayPrice > 0 && !product.pricing?.auto && product.pricing?.salePrice !== undefined && product.pricing?.salePrice !== null && parseFloat(product.pricing.salePrice) < displayPrice)
                             ? parseFloat(product.pricing.salePrice)
                             : null;
 
@@ -1229,39 +1236,7 @@ function CatalogContent() {
                                 }}>
                                   Custom Apparel
                                 </span>
-                              ) : product.isCustom ? (
-                                <span style={{
-                                  position: "absolute",
-                                  top: "0.75rem",
-                                  left: "0.75rem",
-                                  backgroundColor: "hsl(var(--primary-hsl) / 0.15)",
-                                  color: "hsl(var(--primary-hsl))",
-                                  fontSize: "0.65rem",
-                                  fontWeight: 800,
-                                  textTransform: "uppercase",
-                                  padding: "0.2rem 0.5rem",
-                                  borderRadius: "4px",
-                                  zIndex: 2
-                                }}>
-                                  Custom Product
-                                </span>
-                              ) : (
-                                <span style={{
-                                  position: "absolute",
-                                  top: "0.75rem",
-                                  left: "0.75rem",
-                                  backgroundColor: "hsl(var(--accent-hsl) / 0.1)",
-                                  color: "hsl(var(--accent-hsl))",
-                                  fontSize: "0.65rem",
-                                  fontWeight: 800,
-                                  textTransform: "uppercase",
-                                  padding: "0.2rem 0.5rem",
-                                  borderRadius: "4px",
-                                  zIndex: 2
-                                }}>
-                                  Instant Pricing
-                                </span>
-                              )}
+                              ) : null}
                               {/* SALE badge */}
                               {cardSalePrice !== null && (
                                 <span style={{
@@ -1312,7 +1287,7 @@ function CatalogContent() {
                                 
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto", paddingTop: "0.5rem" }}>
                                   <div>
-                                    <p style={{ fontSize: "0.6rem", textTransform: "uppercase", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>{product.isApparel && cardSalePrice !== null ? `As low as · ${apparelPricing.bestTierMinQty}+ pcs` : "Starting at"}</p>
+                                    <p style={{ fontSize: "0.6rem", textTransform: "uppercase", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>{product.isApparel && cardSalePrice !== null ? "As low as" : "Starting at"}</p>
                                     {cardSalePrice !== null ? (
                                       <div style={{ display: "flex", flexDirection: "column", gap: "0" }}>
                                         <span style={{ fontWeight: 700, fontSize: "0.82rem", color: "hsl(var(--muted-hsl))", textDecoration: "line-through" }}>

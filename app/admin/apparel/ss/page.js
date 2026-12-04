@@ -2,12 +2,16 @@
 
 // Admin → Apparel & Embroidery → S&S Catalog
 // Browse S&S Activewear Canada styles, quick-add them (one or many) as apparel products,
-// manage what was added, and set how blank garments are ordered from S&S.
+// manage what was added (category, volume tiers, print areas, SEO text), set global volume
+// tiers and print-area templates, and set how blank garments are ordered from S&S.
+// Categories follow the S&S-style tree in lib/apparel-taxonomy.js (placed automatically).
 // Products added here are separate from the existing Apparel Catalog (custom apparel).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Search, Loader2, Plus, Check, RefreshCw, Trash2, ExternalLink, AlertTriangle, PackageSearch, Settings2, ListChecks } from "lucide-react";
+import { Search, Loader2, Plus, Check, RefreshCw, Trash2, ExternalLink, AlertTriangle, PackageSearch, Settings2, ListChecks, Percent, Crop, ChevronDown, ChevronUp } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
+import TaxonomySelect from "@/components/admin/TaxonomySelect";
+import { CategorySelect, PrintPricingEditor, PrintTemplatesTab, SsProductMore, TiersEditor } from "@/components/admin/SsAdminParts";
 
 const money = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? "—" : `$${Number(n).toFixed(2)}`);
 
@@ -55,14 +59,18 @@ export default function SsCatalogPage() {
   const [browseLoading, setBrowseLoading] = useState(false);
   const [browseError, setBrowseError] = useState("");
   const [selected, setSelected] = useState(() => new Set());
-  const [targetCategory, setTargetCategory] = useState("");
   const [importing, setImporting] = useState(null); // Set of styleIDs being imported
   const [importNote, setImportNote] = useState("");
 
   // Added products
   const [added, setAdded] = useState(null);
+  const [addedCat, setAddedCat] = useState(""); // filter: a category key, "" = all
   const [addedError, setAddedError] = useState("");
   const [rowBusy, setRowBusy] = useState("");
+  const [openRow, setOpenRow] = useState("");
+  const [tiersDraft, setTiersDraft] = useState(null);
+  const [printDraft, setPrintDraft] = useState(null);
+  const [tiersMsg, setTiersMsg] = useState("");
 
   // Settings
   const [settings, setSettings] = useState(null);
@@ -75,6 +83,8 @@ export default function SsCatalogPage() {
       const data = await api("/api/admin/ss/meta");
       setMeta(data);
       setSettings(data.settings);
+      setTiersDraft(data.settings?.tiers || []);
+      setPrintDraft(data.settings?.printPricing || {});
     } catch (e) {
       setMetaError(e.message);
     }
@@ -102,7 +112,7 @@ export default function SsCatalogPage() {
   useEffect(() => {
     if (!configured) return undefined;
     let cancelled = false;
-    const params = new URLSearchParams({ search: submittedSearch, brand, category, page: String(page), pageSize: "24" });
+    const params = new URLSearchParams({ search: submittedSearch, brand, cat: category, page: String(page), pageSize: "24" });
     const run = async () => {
       setBrowseLoading(true);
       setBrowseError("");
@@ -139,7 +149,7 @@ export default function SsCatalogPage() {
         const data = await api("/api/admin/ss/import", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ styleIds: ids.slice(i, i + 20), categoryId: targetCategory }),
+          body: JSON.stringify({ styleIds: ids.slice(i, i + 20) }),
         });
         for (const r of data.results || []) (r.ok ? done : failed).push(r);
       }
@@ -204,14 +214,41 @@ export default function SsCatalogPage() {
     }
   };
 
+  const postSettings = async (partial) => {
+    const data = await api("/api/admin/ss/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ settings: partial }),
+    });
+    setSettings(data.settings);
+    return data.settings;
+  };
+
+  const saveTiers = async () => {
+    setSavingSettings(true);
+    setTiersMsg("");
+    try {
+      const saved = await postSettings({ tiers: tiersDraft, printPricing: printDraft });
+      setTiersDraft(saved.tiers);
+      setPrintDraft(saved.printPricing);
+      setTiersMsg("Saved. Print pricing applies to every printed S&S product; tiers apply to products set to use global tiers.");
+      loadAdded();
+    } catch (e) {
+      setTiersMsg(e.message);
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
   const saveSettings = async () => {
     setSavingSettings(true);
     setSettingsMsg("");
     try {
+      const { shipTo, liveOrders, shippingMethod, emailConfirmation, defaultMinimumQty } = settings;
       const data = await api("/api/admin/ss/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ settings }),
+        body: JSON.stringify({ settings: { shipTo, liveOrders, shippingMethod, emailConfirmation, defaultMinimumQty } }),
       });
       setSettings(data.settings);
       setSettingsMsg("Settings saved.");
@@ -222,7 +259,6 @@ export default function SsCatalogPage() {
     }
   };
 
-  const apparelCategories = meta?.apparelCategories || [];
   const setShip = (k, v) => setSettings((s) => ({ ...s, shipTo: { ...s.shipTo, [k]: v } }));
 
   return (
@@ -254,8 +290,8 @@ export default function SsCatalogPage() {
         <div style={{ ...card, padding: "1rem", borderColor: "#FCA5A5", background: "#FEF2F2", display: "flex", gap: "0.6rem" }}>
           <AlertTriangle size={18} style={{ color: "#B91C1C", flexShrink: 0, marginTop: 2 }} />
           <div style={{ fontSize: "0.88rem", color: "#7F1D1D" }}>
-            Add <code>SS_ACCOUNT_NUMBER</code> and <code>SS_API_KEY</code> (from en-ca.ssactivewear.com → My Account, or api-ca@ssactivewear.com)
-            to the server environment, then restart the server. Keys are only read on the server and never shown here.
+            Add your S&amp;S account number and API key in <Link href="/admin/settings" style={{ color: "#7F1D1D", fontWeight: 700 }}>Admin → Settings</Link> (S&amp;S Activewear API).
+            Get them from en-ca.ssactivewear.com → My Account, or api-ca@ssactivewear.com. Keys are stored encrypted and never shown in the browser.
           </div>
         </div>
       )}
@@ -266,6 +302,8 @@ export default function SsCatalogPage() {
       <div role="tablist" style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
         <TabButton active={tab === "browse"} onClick={() => setTab("browse")} icon={PackageSearch}>Browse S&amp;S</TabButton>
         <TabButton active={tab === "added"} onClick={() => setTab("added")} icon={ListChecks} count={added?.length}>Added products</TabButton>
+        <TabButton active={tab === "tiers"} onClick={() => setTab("tiers")} icon={Percent}>Volume pricing</TabButton>
+        <TabButton active={tab === "print"} onClick={() => setTab("print")} icon={Crop}>Print areas</TabButton>
         <TabButton active={tab === "settings"} onClick={() => setTab("settings")} icon={Settings2}>Ordering settings</TabButton>
       </div>
 
@@ -285,22 +323,13 @@ export default function SsCatalogPage() {
               <option value="">All brands</option>
               {(meta?.brands || []).map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
-            <select className="input" value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }} disabled={!configured} aria-label="S&S category">
-              <option value="">All S&amp;S categories</option>
-              {(meta?.categories || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            <TaxonomySelect value={category} onChange={(v) => { setCategory(v); setPage(1); }} disabled={!configured} aria-label="Filter by category" leading={[{ value: "", label: "All categories" }]} style={{ minWidth: 0 }} />
             <button type="submit" className="btn btn-primary" disabled={!configured} style={{ padding: "0.55rem 1rem" }}>Search</button>
           </form>
 
           <div style={{ ...card, padding: "0.75rem 0.85rem", display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", position: "sticky", top: 0, zIndex: 5 }}>
             <span style={{ fontSize: "0.85rem", fontWeight: 700 }}>{selected.size} selected</span>
-            <label style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontSize: "0.82rem" }}>
-              Add to apparel category
-              <select className="input" value={targetCategory} onChange={(e) => setTargetCategory(e.target.value)} style={{ minWidth: 180 }}>
-                <option value="">Uncategorized (Custom Apparel)</option>
-                {apparelCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </label>
+            <span style={{ fontSize: "0.78rem", color: "#64748B" }}>Added styles are placed in categories automatically (change one later in Added products).</span>
             <button type="button" className="btn btn-primary" disabled={!selected.size || Boolean(importing)} onClick={() => importStyles([...selected])} style={{ padding: "0.5rem 0.9rem", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
               {importing ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} Add selected
             </button>
@@ -368,7 +397,16 @@ export default function SsCatalogPage() {
           {addedError && <div role="alert" style={{ ...card, padding: "0.85rem", color: "#991B1B" }}>{addedError}</div>}
           {!added && !addedError && <div style={{ display: "flex", gap: "0.5rem", color: "#64748B" }}><Loader2 size={16} className="animate-spin" /> Loading…</div>}
           {added && !added.length && <p style={{ color: "#64748B" }}>No S&amp;S products yet. Use Browse S&amp;S to quick-add some.</p>}
-          {(added || []).map((p) => (
+          {added && added.length > 0 && (
+            <div style={{ ...card, padding: "0.7rem 0.85rem", display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+              <span style={{ fontSize: "0.82rem", fontWeight: 700 }}>Show</span>
+              <TaxonomySelect value={addedCat} onChange={setAddedCat} aria-label="Filter added products by category" leading={[{ value: "", label: "All categories" }]} />
+              <span style={{ fontSize: "0.8rem", color: "#64748B" }}>
+                {(added || []).filter((p) => !addedCat || (p.categoryKeys || []).some((k) => k === addedCat || k.startsWith(`${addedCat}/`))).length} of {added.length}
+              </span>
+            </div>
+          )}
+          {(added || []).filter((p) => !addedCat || (p.categoryKeys || []).some((k) => k === addedCat || k.startsWith(`${addedCat}/`))).map((p) => (
             <article key={p.id} style={{ ...card, padding: "0.8rem", display: "grid", gridTemplateColumns: "72px minmax(0, 1fr)", gap: "0.85rem", opacity: rowBusy === p.id ? 0.6 : 1 }}>
               <div style={{ width: 72, height: 72, background: "#F8FAFC", borderRadius: 8, overflow: "hidden" }}>
                 {p.image ? <img src={p.image} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : null}
@@ -376,8 +414,10 @@ export default function SsCatalogPage() {
               <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem", minWidth: 0 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 800 }}>{p.name}</div>
+                    <div style={label}>{p.brandName} · {p.styleName}</div>
+                    <div style={{ fontWeight: 800 }}>{p.nameOverride || p.title || p.name}</div>
                     <div style={{ fontSize: "0.78rem", color: "#64748B" }}>
+                      {p.categoryLabel || "Uncategorized"} ·{" "}
                       {p.colors} colours · {p.sizes.join(", ")} · cost {money(p.minCost)}–{money(p.maxCost)} · sells from {money(p.startingPrice)}
                       {p.lastSyncedAt ? ` · synced ${new Date(p.lastSyncedAt).toLocaleDateString()}` : ""}
                     </div>
@@ -401,24 +441,63 @@ export default function SsCatalogPage() {
                   </label>
                   <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                     <span style={label}>Category</span>
-                    <select className="input" value={p.categoryId} onChange={(e) => patchProduct(p.id, { categoryId: e.target.value })} disabled={Boolean(rowBusy)} style={{ minWidth: 170 }}>
-                      <option value="">Uncategorized</option>
-                      {apparelCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
+                    <CategorySelect value={p.categoryChoice} onChange={(v) => patchProduct(p.id, { category: v })} disabled={Boolean(rowBusy)} autoLabel={`Auto: ${p.categoryAutoLabel || "from S&S"}`} />
                   </label>
                   <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                     <span style={label}>Min. qty</span>
-                    <input className="input" type="number" min="1" defaultValue={p.minimumOrderQuantity} onBlur={(e) => Number(e.target.value) !== p.minimumOrderQuantity && patchProduct(p.id, { minimumOrderQuantity: e.target.value })} style={{ width: 90 }} />
+                    <input className="input" type="number" min="1" defaultValue={p.minimumOrderQuantity ?? ""} placeholder={`Global (${settings?.defaultMinimumQty ?? 1})`} title="Leave empty to use the global minimum" onBlur={(e) => (e.target.value === "" ? null : Number(e.target.value)) !== (p.minimumOrderQuantity ?? null) && patchProduct(p.id, { minimumOrderQuantity: e.target.value === "" ? null : e.target.value })} style={{ width: 110 }} />
                   </label>
                   <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                     <span style={label}>Embroidery setup fee</span>
                     <input className="input" type="number" min="0" step="0.01" defaultValue={p.embroiderySetupFee} onBlur={(e) => Number(e.target.value) !== p.embroiderySetupFee && patchProduct(p.id, { embroiderySetupFee: e.target.value || 0 })} style={{ width: 120 }} title="Above 0 makes this an embroidered product: the fee replaces the per-square-inch print cost." />
                   </label>
+                  <button type="button" className="btn btn-secondary" aria-expanded={openRow === p.id} onClick={() => setOpenRow((r) => (r === p.id ? "" : p.id))} style={{ padding: "0.45rem 0.75rem", fontSize: "0.8rem", display: "inline-flex", gap: 4, alignItems: "center" }}>
+                    {openRow === p.id ? <ChevronUp size={14} /> : <ChevronDown size={14} />} Pricing, print areas &amp; SEO
+                  </button>
                 </div>
+                {openRow === p.id && (
+                  <SsProductMore key={p.id + (p.tierMode || "") + JSON.stringify(p.seo || {})} product={p} globalTiers={settings?.tiers || []} busy={rowBusy === p.id} onPatch={(patch) => patchProduct(p.id, patch)} />
+                )}
               </div>
             </article>
           ))}
         </section>
+      )}
+
+      {tab === "tiers" && tiersDraft && (
+        <section style={{ ...card, padding: "1rem", display: "flex", flexDirection: "column", gap: "0.85rem", maxWidth: 760 }}>
+          <div>
+            <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Global volume pricing for S&amp;S products</h2>
+            <p style={{ fontSize: "0.85rem", color: "#64748B", margin: "0.25rem 0 0" }}>
+              A percentage off the whole per-garment price (garment + decoration) once an order reaches the quantity. Applies to every
+              S&amp;S product set to &quot;Use global S&amp;S tiers&quot; (the default). Products can use their own tiers under Added products.
+              Customers see &quot;Buy 24+, save 3%&quot; style hints and the discounted price.
+            </p>
+          </div>
+          <TiersEditor tiers={tiersDraft} onChange={setTiersDraft} examplePrice={10} />
+          <div style={{ borderTop: "1px solid #E2E8F0", paddingTop: "0.85rem" }}>
+            <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Print pricing</h2>
+            <p style={{ fontSize: "0.85rem", color: "#64748B", margin: "0.25rem 0 0.75rem" }}>
+              Logo area (sq in) × your cost × markup, added to each garment. Small orders use the higher markups and show as
+              their own row in the customer&apos;s tier table. Customers never see the rate, only final prices.
+            </p>
+            {printDraft && <PrintPricingEditor value={printDraft} onChange={setPrintDraft} />}
+          </div>
+          <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
+            <button type="button" className="btn btn-primary" onClick={saveTiers} disabled={savingSettings} style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
+              {savingSettings ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Save pricing
+            </button>
+            {tiersMsg && <span role="status" style={{ fontSize: "0.85rem", color: "#334155" }}>{tiersMsg}</span>}
+          </div>
+        </section>
+      )}
+
+      {tab === "print" && settings && (
+        <PrintTemplatesTab
+          settings={settings}
+          products={added}
+          onSave={async (printTemplates) => { await postSettings({ printTemplates }); await loadAdded(); }}
+        />
       )}
 
       {tab === "settings" && settings && (
@@ -457,7 +536,7 @@ export default function SsCatalogPage() {
               <input className="input" type="email" value={settings.emailConfirmation || ""} onChange={(e) => setSettings((s) => ({ ...s, emailConfirmation: e.target.value }))} />
             </label>
             <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-              <span style={label}>Default min. qty for new products</span>
+              <span style={label}>Minimum order (all products, 1 = none)</span>
               <input className="input" type="number" min="1" value={settings.defaultMinimumQty} onChange={(e) => setSettings((s) => ({ ...s, defaultMinimumQty: e.target.value }))} />
             </label>
           </div>

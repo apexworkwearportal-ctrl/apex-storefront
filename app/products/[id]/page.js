@@ -13,8 +13,8 @@ import { ArrowLeft, ShoppingBag, Loader2, Sparkles, FileCheck, Eye, FileText, Ch
 import { motion } from "framer-motion";
 import PrintProofModal from "@/components/PrintProofModal";
 import HowPriceWasCalculatedModal from "@/components/HowPriceWasCalculatedModal";
-import { calculateCustomPrintPrice } from "@/lib/custom-print-pricing";
-import { buildOptionModel, findGroupKey, selectedQuantity } from "@/lib/product-options";
+import { buildCustomModel, cheapestCustomSelection, computeCustomPrice as computeCustomPriceFor, normalizeCustomPrintSettings } from "@/lib/custom-product-options";
+import { findGroupKey, selectedQuantity } from "@/lib/product-options";
 import { OptionGroup, QuantityPicker, PriceBlock, StickyPriceBar } from "@/components/product-options/ProductOptions";
 import RollLabelOptions from "@/components/product-options/RollLabelOptions";
 import { rollLabelIssues, rollLabelQuantity, rollLabelSupplierOptions, rollLabelSummary, rollLabelDimensions } from "@/lib/roll-labels";
@@ -174,82 +174,10 @@ export default function ProductDetailPage({ params: paramsPromise }) {
 
   // Compute custom product price with useMemo using the Custom Print Pricing Engine
   // Custom Print Pricing Engine for any selection (math unchanged; also used for per-unit quantity labels).
-  const computeCustomPrice = useCallback((selectedOptions) => {
-    if (!product?.isCustom) return null;
-
-    // 1. Extract Quantity
-    const selectedQtyId = selectedOptions["Quantity"] || selectedOptions["quantity"] || selectedOptions["Qty"];
-    const qtyOpt = (optionGroups["Quantity"] || optionGroups["quantity"] || optionGroups["Qty"] || []).find(o => o.id === selectedQtyId);
-    const quantity = qtyOpt?.value || parseInt(selectedQtyId, 10) || 500;
-
-    // 2. Extract Size
-    const selectedSizeId = selectedOptions["Size"] || selectedOptions["size"];
-    const sizeOpt = (optionGroups["Size"] || optionGroups["size"] || []).find(o => o.id === selectedSizeId);
-
-    // 3. Extract Sides / Pages
-    const selectedSidesId = selectedOptions["Sides / Pages"] || selectedOptions["Pages"] || selectedOptions["Sides"] || selectedOptions["sides"] || selectedOptions["pages"];
-    const sidesOpt = (
-      optionGroups["Sides / Pages"] || 
-      optionGroups["Pages"] || 
-      optionGroups["Sides"] || 
-      optionGroups["sides"] || 
-      optionGroups["pages"] || 
-      []
-    ).find(o => o.id === selectedSidesId);
-
-    // Cover style (Self-Cover vs Separate Cover for booklet/multipage items)
-    const selectedCoverId = selectedOptions["Cover Style"] || selectedOptions["Cover"] || selectedOptions["coverStyle"];
-    const coverChoices = optionGroups["Cover"] || optionGroups["Cover Style"] || [];
-    const selectedCoverChoice = coverChoices.find(c => c.id === selectedCoverId);
-
-    const hasSeparateCover = selectedCoverChoice
-      ? !selectedCoverChoice.isSelfCover && selectedCoverChoice.id !== "self_cover"
-      : Boolean(selectedCoverId && selectedCoverId !== "self_cover" && !String(selectedCoverId).toLowerCase().includes("self"));
-
-    const coverPaper = hasSeparateCover ? selectedCoverChoice : null;
-
-    // 4. Extract Print Mode
-    const selectedModeId = selectedOptions["Print Mode"] || selectedOptions["printMode"] || selectedOptions["Mode"];
-    const modeOpt = (optionGroups["Print Mode"] || optionGroups["printMode"] || optionGroups["Mode"] || []).find(o => o.id === selectedModeId);
-
-    // 5. Additional options upcharges (if any)
-    let additionalUpcharges = 0;
-    Object.entries(selectedOptions).forEach(([groupName, selectedId]) => {
-      if (["Quantity", "quantity", "Qty", "Size", "size", "Sides / Pages", "Pages", "Sides", "sides", "pages", "Cover Style", "Cover", "coverStyle", "Print Mode", "printMode", "Mode"].includes(groupName)) {
-        return;
-      }
-      const choices = optionGroups[groupName] || [];
-      const choice = choices.find(c => c.id === selectedId);
-      if (choice) {
-        additionalUpcharges += parseFloat(choice.priceUpcharge || 0);
-      }
-    });
-
-    const basePrice = parseFloat(product.basePrice !== undefined ? product.basePrice : (product.pricing?.startingPrice || 0));
-
-    const isPagesType = product?.sidesPagesType === "pages" || 
-      (sidesOpt && (sidesOpt.type === "pages" || (sidesOpt.name || "").toLowerCase().includes("page")));
-
-    const result = calculateCustomPrintPrice({
-      quantity,
-      size: sizeOpt,
-      sidesPages: sidesOpt,
-      sidesPagesType: isPagesType ? "pages" : "sides",
-      hasSeparateCover,
-      coverPaper,
-      printMode: modeOpt,
-      basePrice,
-      settings: customPrintSettings,
-      additionalUpcharges
-    });
-
-    return {
-      price: result.finalPrice,
-      unitPrice: result.unitPrice,
-      quantity,
-      breakdown: result
-    };
-  }, [product, optionGroups, customPrintSettings]);
+  const computeCustomPrice = useCallback(
+    (selectedOptions) => computeCustomPriceFor(product, optionGroups, selectedOptions, customPrintSettings),
+    [product, optionGroups, customPrintSettings]
+  );
 
   const customCalculatedPrice = useMemo(() => computeCustomPrice(selectedOptions), [computeCustomPrice, selectedOptions]);
 
@@ -332,18 +260,17 @@ export default function ProductDetailPage({ params: paramsPromise }) {
       
       try {
         // Fetch custom print pricing settings in parallel
-        fetch("/api/custom-print-settings")
+        const settingsPromise = fetch("/api/custom-print-settings")
           .then(r => r.json())
           .then(data => {
             if (data && !data.error) {
-              setCustomPrintSettings({
-                colorClickCharge: parseFloat(data.colorClickCharge) || 0.08,
-                grayscaleClickCharge: parseFloat(data.grayscaleClickCharge) || 0.02,
-                markupMultiplier: parseFloat(data.markupMultiplier) || 2.0
-              });
+              const normalized = normalizeCustomPrintSettings(data);
+              setCustomPrintSettings(normalized);
+              return normalized;
             }
+            return null;
           })
-          .catch(console.error);
+          .catch((e) => { console.error(e); return null; });
 
         // Load product from Firestore
         let docRef = doc(db, "products", productId);
@@ -400,123 +327,24 @@ export default function ProductDetailPage({ params: paramsPromise }) {
           ...data,
           fulfillmentOption: effectiveFulfillment
         };
+        if (data.isCustom) {
+          // Same sale rules as other print products: product, then category, then site-wide.
+          const sale = await fetch(`/api/product/${productId}/sale`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+          enrichedProduct.saleDiscountPercent = sale?.saleDiscountPercent ?? null;
+        }
 
         setProduct(enrichedProduct);
         setLoadingProduct(false);
 
         if (data.isCustom) {
-          // Build custom options structure for Custom Print Engine
-          const customGroups = {};
-
-          // 1. Quantity Choices — use admin-configured presets if available, else defaults
-          const qtyPresets = Array.isArray(data.quantityOptions) && data.quantityOptions.length > 0
-            ? data.quantityOptions
-            : [
-                { id: "50",   name: "50 Units",     value: 50 },
-                { id: "100",  name: "100 Units",    value: 100 },
-                { id: "250",  name: "250 Units",    value: 250 },
-                { id: "500",  name: "500 Units",    value: 500 },
-                { id: "1000", name: "1,000 Units",  value: 1000 },
-                { id: "2500", name: "2,500 Units",  value: 2500 },
-                { id: "5000", name: "5,000 Units",  value: 5000 }
-              ];
-          customGroups["Quantity"] = qtyPresets.map(q => ({
-            id: String(q.id || q.value),
-            name: q.name || `${q.value} Units`,
-            value: parseFloat(q.value) || 0
-          }));
-
-          // 2. Size Choices (Customer sees only name, backend uses imposition and costPerM)
-          const sizesList = Array.isArray(data.customPrintSizes) && data.customPrintSizes.length > 0
-            ? data.customPrintSizes
-            : [
-                { id: "sz_1", name: '8.5" x 11"', imposition: 2, costPerM: 40.00 },
-                { id: "sz_2", name: '11" x 17"', imposition: 1, costPerM: 75.00 },
-                { id: "sz_3", name: '4" x 6"', imposition: 4, costPerM: 25.00 },
-                { id: "sz_4", name: '5.5" x 8.5"', imposition: 4, costPerM: 35.00 }
-              ];
-          
-          customGroups["Size"] = sizesList.map(s => ({
-            id: s.name,
-            name: s.name,
-            imposition: parseFloat(s.imposition) || 1,
-            costPerM: parseFloat(s.costPerM) || 0
-          }));
-
-          // 3. Sides or Pages Choices
-          const isPagesType = data.sidesPagesType === "pages" || 
-            (Array.isArray(data.sidesPagesOptions) && data.sidesPagesOptions.some(s => (s.name || "").toLowerCase().includes("page")));
-          const sidesGroupLabel = isPagesType ? "Pages" : "Sides";
-
-          const sidesList = Array.isArray(data.sidesPagesOptions) && data.sidesPagesOptions.length > 0
-            ? data.sidesPagesOptions
-            : [
-                { id: "1_sided", name: "1 Sided", value: 1 },
-                { id: "2_sided", name: "2 Sided", value: 2 }
-              ];
-
-          customGroups[sidesGroupLabel] = sidesList.map(s => ({
-            id: s.name,
-            name: s.name,
-            value: parseFloat(s.value) || 1
-          }));
-
-          // When product is configured with Pages, ask the customer if they want a separate cover
-          if (isPagesType) {
-            const adminCoverOptions = Array.isArray(data.coverPaperOptions) && data.coverPaperOptions.length > 0
-              ? data.coverPaperOptions
-              : [{ id: "cov_1", name: "100lb Gloss Cover", imposition: 1, costPerM: 125.25 }];
-
-            customGroups["Cover"] = [
-              { id: "self_cover", name: "Self-Cover (Same paper as inside)", isSelfCover: true },
-              ...adminCoverOptions.map(cov => ({
-                id: cov.id || cov.name,
-                name: cov.name,
-                imposition: parseFloat(cov.imposition) || 1,
-                costPerM: parseFloat(cov.costPerM) || 0,
-                isSeparateCover: true
-              }))
-            ];
-          }
-
-          // 4. Print Mode Choices
-          const modesList = Array.isArray(data.printModeOptions) && data.printModeOptions.length > 0
-            ? data.printModeOptions
-            : [
-                { id: "color", name: "Colour", type: "color" },
-                { id: "bw", name: "Black & White (Grayscale)", type: "bw" }
-              ];
-
-          customGroups["Print Mode"] = modesList.map(m => ({
-            id: m.name,
-            name: m.name,
-            type: m.type || "color"
-          }));
-
-          // 5. Additional custom option groups (e.g. Finishing, Coating)
-          (data.options || []).forEach(group => {
-            if (group.name && group.choices?.length > 0) {
-              customGroups[group.name] = group.choices.map(choice => ({
-                id: `${group.name}:${choice.name}`,
-                name: choice.name,
-                priceUpcharge: parseFloat(choice.priceUpcharge || 0)
-              }));
-            }
-          });
-
-          // Same option components as SinaLite products: single-choice groups are hidden
-          // (but stay selected), long lists become dropdowns, admin overrides apply.
-          // Quantity keeps its previous default (500 when offered) unless an admin override sets one.
-          const customOverrides = { groups: { ...(data.optionOverrides?.groups || {}) } };
-          const qtyOpts = customGroups["Quantity"] || [];
-          const preferredQty = qtyOpts.find(o => o.id === "500") || qtyOpts.find(o => o.id !== "custom") || qtyOpts[0];
-          if (preferredQty && !customOverrides.groups.Quantity?.defaultOptionId) {
-            customOverrides.groups.Quantity = { ...(customOverrides.groups.Quantity || {}), defaultOptionId: preferredQty.id };
-          }
-          const customModel = buildOptionModel(customGroups, customOverrides);
+          // Same option components as other print products (lib/custom-product-options.js), and it
+          // opens on the cheapest combination: the "starting from" price on its card.
+          const customModel = buildCustomModel(data);
+          const settingsNow = (await settingsPromise) || customPrintSettings;
+          const cheapest = cheapestCustomSelection(data, settingsNow, customModel);
           setOptionGroups(customModel.optionGroups);
           setOptionModel(customModel.groups);
-          setSelectedOptions(customModel.defaultSelections);
+          setSelectedOptions(cheapest ? { ...customModel.defaultSelections, ...cheapest.selection } : customModel.defaultSelections);
           setLoadingOptions(false);
         } else {
           // Fetch options live from SinaLite API proxy
@@ -1039,10 +867,10 @@ export default function ProductDetailPage({ params: paramsPromise }) {
               {/* Admin-only: SinaLite cost, markup & customer price (collapsed) */}
               {isAdmin && !product.isCustom && displayStatus === "ok" && priceData && (
                 <details className="po-details">
-                  <summary>🔒 Admin pricing comparison (SinaLite)</summary>
+                  <summary>🔒 Admin pricing comparison (supplier)</summary>
                   <div className="po-details-body" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "0.75rem 1rem", fontSize: "0.85rem" }}>
                     <div>
-                      <div style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.7rem", textTransform: "uppercase" }}>SinaLite cost</div>
+                      <div style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.7rem", textTransform: "uppercase" }}>Supplier cost</div>
                       <strong>${parseFloat(priceData.rawBaseCost || 0).toFixed(2)} CAD</strong>
                     </div>
                     <div>

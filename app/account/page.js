@@ -40,6 +40,9 @@ import {
 import Link from "next/link";
 import { motion } from "framer-motion";
 
+// Order numbers as customers see them: the print part of a split order is "-PRINT" (stored as -SINALITE).
+const customerOrderNumber = (id) => String(id || "").replace(/-SINALITE$/i, "-PRINT");
+
 export default function AccountDashboard() {
   const { user, userData, loading, logout, setUserData } = useAuth();
   const router = useRouter();
@@ -947,13 +950,8 @@ export default function AccountDashboard() {
                             <div>
                               <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
                                 <span style={{ fontWeight: 800, fontSize: "0.95rem" }}>
-                                  {!isPaid ? `Checkout #${order.id}` : `Order #${order.id}`}
+                                  {!isPaid ? `Checkout #${customerOrderNumber(order.id)}` : `Order #${customerOrderNumber(order.id)}`}
                                 </span>
-                                {order.sinaliteOrderId && (
-                                  <span style={{ fontSize: "0.725rem", backgroundColor: "hsl(var(--primary-hsl) / 0.1)", color: "hsl(var(--primary-hsl))", fontWeight: 700, padding: "0.15rem 0.5rem", borderRadius: "4px" }}>
-                                    SinaLite Job #{order.sinaliteOrderId}
-                                  </span>
-                                )}
                               </div>
                               <p style={{ fontSize: "0.775rem", color: "hsl(var(--muted-hsl))", marginTop: "0.15rem" }}>
                                 Placed on {order.createdAt?.seconds ? new Date(order.createdAt.seconds * 1000).toLocaleDateString() : "Recent"}

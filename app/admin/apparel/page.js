@@ -7,6 +7,8 @@ import { AlertCircle, Eye, EyeOff, Search, Edit3, CheckCircle2, Download, Plus, 
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { adminFetch } from "@/lib/admin-fetch";
+import TaxonomySelect from "@/components/admin/TaxonomySelect";
+import { apparelCategoryPaths, parseTaxonomyKey, pathWithin, taxonomyLabel } from "@/lib/apparel-taxonomy";
 
 function ApparelCatalogContent() {
   const searchParams = useSearchParams();
@@ -16,20 +18,11 @@ function ApparelCatalogContent() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterCategory, setFilterCategory] = useState("all");
-  const [categories, setCategories] = useState([]);
   const [seeding, setSeeding] = useState(false);
 
   const fetchApparelProducts = async () => {
     setLoading(true);
     try {
-      // Fetch categories
-      const catSnapshot = await getDocs(collection(db, "categories"));
-      const catList = [];
-      catSnapshot.forEach(d => {
-        catList.push({ id: d.id, ...d.data() });
-      });
-      setCategories(catList);
-
       // Fetch from dedicated 'apparel_products' collection
       const snapshot = await getDocs(collection(db, "apparel_products"));
       const list = [];
@@ -145,7 +138,7 @@ function ApparelCatalogContent() {
           sku: "APX-HD-100",
           shortDescription: "Ultra-durable 400 GSM fleece hoodie with reinforced double-stitched pockets.",
           longDescription: "Engineered for rugged trade work and premium corporate workwear. Features double-lined hood, heavy-duty ribbed cuffs, and soft brushed interior fleece. Ideal for custom chest and back embroidery or screen printing.",
-          categoryId: categories[0]?.id || "apparel",
+          categoryId: "tops/sweatshirts-fleece/hooded",
           pricing: { startingPrice: 38.50, basePrice: 38.50 },
           isApparel: true,
           minimumOrderQuantity: 12,
@@ -193,7 +186,7 @@ function ApparelCatalogContent() {
           sku: "APX-PL-200",
           shortDescription: "Moisture-wicking breathable athletic pique polo with rib-knit collar.",
           longDescription: "Premium 100% micro-polyester polo designed for corporate branding and team uniforms. Stain-resistant, anti-microbial fabric with UV 30+ sun protection.",
-          categoryId: categories[0]?.id || "apparel",
+          categoryId: "tops/polos-knits/polos",
           pricing: { startingPrice: 26.00, basePrice: 26.00 },
           isApparel: true,
           minimumOrderQuantity: 12,
@@ -236,7 +229,7 @@ function ApparelCatalogContent() {
           sku: "APX-TS-300",
           shortDescription: "Heavyweight 6.0 oz ring-spun cotton crewneck t-shirt.",
           longDescription: "Comfortable, pre-shrunk 100% cotton tee built for trade crews, promotional events, and staff wear. Features taped neck and shoulders with seamless rib collar.",
-          categoryId: categories[0]?.id || "apparel",
+          categoryId: "tops/t-shirts/short-sleeves",
           pricing: { startingPrice: 14.50, basePrice: 14.50 },
           isApparel: true,
           minimumOrderQuantity: 24,
@@ -318,10 +311,9 @@ function ApparelCatalogContent() {
                       longDescLower.includes(searchQuery.toLowerCase()) ||
                       p.id.includes(searchQuery);
                       
-    const catVal = p.categoryId || "";
-    const catMatch = filterCategory === "all" || 
-                     catVal.toLowerCase().trim() === filterCategory.toLowerCase().trim() ||
-                     (categories.find(c => c.id === filterCategory)?.name || "").toLowerCase().trim() === catVal.toLowerCase().trim();
+    // Same placement as the shop menu (old category ids and names map onto the tree).
+    const filterPath = filterCategory === "all" ? null : parseTaxonomyKey(filterCategory);
+    const catMatch = !filterPath || apparelCategoryPaths(p).some((x) => pathWithin(x, filterPath));
                      
     return nameMatch && catMatch;
   });
@@ -384,17 +376,12 @@ function ApparelCatalogContent() {
         {/* Category select */}
         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <Filter size={16} style={{ color: "hsl(var(--muted-hsl))" }} />
-          <select
-            className="input"
+          <TaxonomySelect
             value={filterCategory}
-            onChange={(e) => setFilterCategory(e.target.value)}
-            style={{ width: "200px" }}
-          >
-            <option value="all">All Categories</option>
-            {categories.map(cat => (
-              <option key={cat.id} value={cat.id}>{cat.name}</option>
-            ))}
-          </select>
+            onChange={setFilterCategory}
+            leading={[{ value: "all", label: "All Categories" }]}
+            style={{ width: "240px" }}
+          />
         </div>
       </div>
 
@@ -438,7 +425,7 @@ function ApparelCatalogContent() {
             </thead>
             <tbody>
               {filteredProducts.map(product => {
-                const displayCategory = categories.find(c => c.id === product.categoryId)?.name || product.categoryId || "Apparel";
+                const displayCategory = taxonomyLabel(apparelCategoryPaths(product)[0]) || "Uncategorized";
                 const isFrontCalibrated = product.garmentViews?.front?.calibration?.isCalibrated;
                 const isBackCalibrated = product.garmentViews?.back?.calibration?.isCalibrated;
 

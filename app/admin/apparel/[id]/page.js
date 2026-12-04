@@ -28,6 +28,10 @@ import {
 } from "lucide-react";
 import AdminGarmentCalibration from "@/components/AdminGarmentCalibration";
 import { adminFetch } from "@/lib/admin-fetch";
+import TaxonomySelect from "@/components/admin/TaxonomySelect";
+import { apparelCategoryPaths, parseTaxonomyKey, taxonomyCategoryName, taxonomyKey, taxonomyLabel } from "@/lib/apparel-taxonomy";
+import AdminProductTabs from "@/components/admin/AdminProductTabs";
+import MerchantListingTab from "@/components/admin/MerchantListingTab";
 
 const DEFAULT_SIZES = [
   { name: "S", priceUpcharge: 0 },
@@ -81,6 +85,7 @@ export default function AdminApparelProductEditPage({ params: paramsPromise }) {
   const router = useRouter();
 
   const [product, setProduct] = useState(null);
+  const [pageTab, setPageTab] = useState("details");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -89,7 +94,6 @@ export default function AdminApparelProductEditPage({ params: paramsPromise }) {
   const [success, setSuccess] = useState(false);
 
   // Categories list
-  const [categories, setCategories] = useState([]);
 
   // Form states
   const [name, setName] = useState("");
@@ -138,38 +142,6 @@ export default function AdminApparelProductEditPage({ params: paramsPromise }) {
     const fetchProductAndCategories = async () => {
       setLoading(true);
       try {
-        let loadedCats = false;
-        try {
-          const res = await adminFetch("/api/admin/apparel-categories");
-          if (res.ok) {
-            const data = await res.json();
-            if (data.success && Array.isArray(data.categories) && data.categories.length > 0) {
-              setCategories(data.categories);
-              loadedCats = true;
-            }
-          }
-        } catch (e) {
-          console.warn("API apparel categories fetch fallback:", e);
-        }
-
-        if (!loadedCats) {
-          let catSnap = await getDocs(collection(db, "apparel_categories"));
-          let catList = [];
-          catSnap.forEach(d => {
-            catList.push({ id: d.id, ...d.data() });
-          });
-
-          if (catList.length === 0) {
-            catSnap = await getDocs(collection(db, "categories"));
-            catSnap.forEach(d => {
-              catList.push({ id: d.id, ...d.data() });
-            });
-          }
-
-          catList.sort((a, b) => (Number(a.displayOrder) || 99) - (Number(b.displayOrder) || 99));
-          setCategories(catList);
-        }
-
         let docRef = doc(db, "apparel_products", productId);
         let snap = await getDoc(docRef);
 
@@ -187,7 +159,8 @@ export default function AdminApparelProductEditPage({ params: paramsPromise }) {
           setLongDescription(data.longDescription || data.description || "");
           setDisplayOrder(data.displayOrder || 0);
           setIsVisible(data.isVisible !== undefined ? data.isVisible : true);
-          setCategoryId(data.categoryId || "");
+          // Old category ids and names map onto the shared tree automatically.
+          setCategoryId(taxonomyKey(apparelCategoryPaths(data)[0]) === "all" ? "" : taxonomyKey(apparelCategoryPaths(data)[0]));
           setBasePrice(data.pricing?.startingPrice || data.pricing?.basePrice || data.basePrice || "28.00");
           setSaleDiscountPercent(data.saleDiscountPercent !== undefined && data.saleDiscountPercent !== null ? String(data.saleDiscountPercent) : "");
           setEmbroiderySetupFee(data.embroiderySetupFee !== undefined && data.embroiderySetupFee !== null ? String(data.embroiderySetupFee) : "");
@@ -574,7 +547,7 @@ export default function AdminApparelProductEditPage({ params: paramsPromise }) {
     setSuccess(false);
     setError("");
 
-    if (!categoryId) {
+    if (!parseTaxonomyKey(categoryId)) {
       setError("Please select a category.");
       setSaving(false);
       return;
@@ -598,8 +571,9 @@ export default function AdminApparelProductEditPage({ params: paramsPromise }) {
       const isFrontCalibrated = garmentViews.front?.calibration?.isCalibrated;
       const needsAttention = images.length === 0 || (!shortDescription && !longDescription) || !isFrontCalibrated;
 
-      const matchedCatObj = categories.find(c => c.id === categoryId);
-      const catName = matchedCatObj?.name || "Custom Apparel";
+      // Category from the shared apparel tree (lib/apparel-taxonomy.js), same as the shop menu.
+      const catPath = parseTaxonomyKey(categoryId);
+      const catName = taxonomyCategoryName(catPath) || "Custom Apparel";
 
       const productPayload = {
         name: name.trim(),
@@ -609,10 +583,11 @@ export default function AdminApparelProductEditPage({ params: paramsPromise }) {
         description: longDescription || shortDescription,
         displayOrder: parseInt(displayOrder) || 0,
         isVisible,
-        categoryId,
+        categoryId: taxonomyKey(catPath),
         category: catName,
+        categoryLabel: taxonomyLabel(catPath),
         categoryOverride: catName,
-        subCategory: matchedCatObj?.parentId ? catName : "",
+        subCategory: catPath?.leaf ? taxonomyLabel(catPath).split(" › ").pop() : "",
         pricing: {
           startingPrice: parseFloat(basePrice) || 0,
           basePrice: parseFloat(basePrice) || 0,
@@ -712,7 +687,7 @@ export default function AdminApparelProductEditPage({ params: paramsPromise }) {
             onClick={handleSave}
             className="btn btn-primary"
             disabled={saving}
-            style={{ display: "flex", alignItems: "center", gap: "0.5rem", padding: "0.75rem 1.5rem" }}
+            style={{ display: pageTab === "details" ? "flex" : "none", alignItems: "center", gap: "0.5rem", padding: "0.75rem 1.5rem" }}
           >
             {saving ? <Loader2 size={18} className="animate-spin" style={{ animation: "spin 1s linear infinite" }} /> : <Save size={18} />}
             {saving ? "Saving Changes..." : "Save Changes"}
@@ -732,7 +707,10 @@ export default function AdminApparelProductEditPage({ params: paramsPromise }) {
         </div>
       )}
 
-      <form onSubmit={handleSave} style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: "2rem" }}>
+      <AdminProductTabs value={pageTab} onChange={setPageTab} />
+      {pageTab === "merchant" && <MerchantListingTab source="apparel" productId={productId} />}
+
+      <form onSubmit={handleSave} style={{ display: pageTab === "details" ? "grid" : "none", gridTemplateColumns: "1.5fr 1fr", gap: "2rem" }}>
         {/* Left column: Content details */}
         <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
           
@@ -1338,17 +1316,16 @@ export default function AdminApparelProductEditPage({ params: paramsPromise }) {
             <h2 style={{ fontSize: "1.2rem", margin: 0, fontWeight: 700 }}>Category & Base Price</h2>
             <div>
               <label className="label">Category</label>
-              <select
-                className="input"
+              <TaxonomySelect
                 value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setCategoryId}
+                includeShopBy={false}
+                leading={[{ value: "", label: "Choose a category…" }]}
+                style={{ width: "100%" }}
+              />
+              <span style={{ fontSize: "0.72rem", color: "hsl(var(--muted-hsl))", marginTop: "0.25rem", display: "block" }}>
+                Same categories as the Custom Apparel menu. Gender, colour, Hi-Vis, UV and Responsible are added automatically from the product name and colours.
+              </span>
             </div>
 
             <div>

@@ -1,6 +1,5 @@
-// Admin: S&S setup status, brands, categories, settings and apparel categories for the S&S Catalog page.
+// Admin: S&S setup status, brands, S&S categories and settings for the S&S Catalog page.
 import { requireAdmin } from "@/lib/admin-auth";
-import { adminDb } from "@/lib/firebase-admin";
 import { getSsBrands, getSsCategories, ssConfig } from "@/lib/ss-api";
 import { getSsSettings, ssStoreMode } from "@/lib/ss-store";
 import { ssErrorResponse } from "@/lib/ss-route-helpers";
@@ -9,15 +8,8 @@ export async function GET(req) {
   const authError = await requireAdmin(req);
   if (authError) return authError;
   try {
-    const { configured, base } = ssConfig();
-    const [settings, apparelCategories] = await Promise.all([
-      getSsSettings(),
-      adminDb
-        ? adminDb.collection("apparel_categories").get()
-          .then((snap) => snap.docs.map((d) => ({ id: d.id, name: d.data().name || d.id, parentId: d.data().parentId || null })))
-          .catch(() => [])
-        : [],
-    ]);
+    const { configured, base, source } = await ssConfig();
+    const settings = await getSsSettings();
     let brands = [];
     let categories = [];
     let apiError = "";
@@ -32,13 +24,13 @@ export async function GET(req) {
     }
     return Response.json({
       configured,
+      keySource: source,
       apiHost: new URL(base).host,
       storeMode: ssStoreMode(),
       apiError,
       brands,
       categories,
       settings,
-      apparelCategories: apparelCategories.sort((a, b) => a.name.localeCompare(b.name)),
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     return ssErrorResponse(err, "Could not load S&S settings.");

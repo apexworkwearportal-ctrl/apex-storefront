@@ -3,6 +3,7 @@ import { adminDb } from "@/lib/firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { sendOrderConfirmationEmail } from "@/lib/emails";
 import { splitOrderIfNeeded } from "@/lib/order-splitter";
+import { assignOrderCode } from "@/lib/order-finalize";
 import { validatePromo, getVerifiedUid } from "@/lib/promo-validation";
 
 async function recordPromoUsage(order) {
@@ -196,6 +197,12 @@ export async function POST(req) {
             : null,
           printMethod: i.printMethod || null,
           printLocationLabel: i.printLocation?.label || null,
+          colorHex: (i.color && typeof i.color === "object" && typeof i.color.hex === "string" ? i.color.hex.slice(0, 20) : null),
+          fit: typeof i.fit === "string" ? i.fit.slice(0, 80) : null,
+          customerNotes: typeof i.internalNotes === "string" && i.internalNotes.trim() ? i.internalNotes.slice(0, 2000) : null,
+          mockupSnapshots: i.mockupSnapshots && typeof i.mockupSnapshots === "object"
+            ? Object.fromEntries(Object.entries(i.mockupSnapshots).filter(([, u]) => typeof u === "string" && u.startsWith("https://")).slice(0, 6).map(([side, u]) => [String(side).slice(0, 20), u.slice(0, 600)]))
+            : null,
         };
       }),
       shippingAddress: {
@@ -209,8 +216,16 @@ export async function POST(req) {
         ShipState: shippingAddress.ShipState,
         ShipZip: shippingAddress.ShipZip,
         ShipCountry: shippingAddress.ShipCountry,
-        ShipMethod: selectedShippingRate.serviceName,
+        ShipMethod: selectedShippingRate?.serviceName || effectiveShippingRate.serviceName,
       },
+      // Which shipping the customer picked: a SinaLite rate, or one of the in-house classes from
+      // Admin → Settings (apparel / custom print shipping classes). Labels only; amounts are in totals.
+      shippingMethod: String(effectiveShippingRate.serviceName || "").slice(0, 120) || null,
+      shippingClassId: pickupOrder ? null : (typeof selectedShippingRate?.classId === "string" ? selectedShippingRate.classId.slice(0, 60) : null),
+      shippingClassType: pickupOrder ? "pickup" : (["apparel", "custom_print", "sinalite"].includes(selectedShippingRate?.classType) ? selectedShippingRate.classType : null),
+      // Part of the shipping price that covers the apparel in a print + apparel cart (admin only).
+      shippingApparelSurcharge: pickupOrder ? 0 : Math.max(0, Math.min(parseFloat(selectedShippingRate?.apparelSurcharge) || 0, 50)),
+      shippingDeliveryDays: pickupOrder ? null : (selectedShippingRate?.deliveryDays ? String(selectedShippingRate.deliveryDays).slice(0, 40) : null),
       promoCode: verifiedPromo ? {
         id: verifiedPromo.id || null,
         code: verifiedPromo.code,
@@ -246,6 +261,7 @@ export async function POST(req) {
       const baseOrder = {
         ...orderData,
         id: mainOrderId,
+        orderCode: await assignOrderCode(mainOrderId).catch(() => null),
         status: "submitted",
         paymentStatus: "paid",
         paymentMethod: "mock_stripe",

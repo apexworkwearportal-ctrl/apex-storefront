@@ -28,9 +28,12 @@ import { getApparelCardPricing } from "@/lib/apparel-pricing";
 import { getProductImage } from "@/lib/product-image";
 import { useAuth } from "@/lib/auth-context";
 
-export default function ApparelDetailPage({ params: paramsPromise }) {
+export default function ApparelDetailPage({ params: paramsPromise, searchParams: searchParamsPromise }) {
   const params = use(paramsPromise);
   const productId = params.id;
+  // ?color=Black preselects a colour (links from Google Shopping / shared links).
+  const searchParams = use(searchParamsPromise);
+  const initialColorName = typeof searchParams?.color === "string" ? searchParams.color : "";
   const router = useRouter();
   const { addToCart } = useCart();
   const { isAdmin } = useAuth();
@@ -40,6 +43,7 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [relatedProducts, setRelatedProducts] = useState([]);
+  const [headerColor, setHeaderColor] = useState(initialColorName);
 
   // Fetch apparel product from `apparel_products` collection
   useEffect(() => {
@@ -206,6 +210,20 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
   const saleDiscountPercent = tierPricing.bestDiscountPercent;
   const salePrice = hasSale ? tierPricing.bestPrice : null;
   const moq = parseInt(product.minimumOrderQuantity || product.moq || 12);
+  // S&S: the price for one piece with the standard logo in the chosen colour. This is the
+  // price Google Shopping shows for the colour, so it leads the header.
+  const singleOffer = product.singlePieceOffer;
+  const singlePrices = singleOffer?.prices || {};
+  const singleColorKey = Object.keys(singlePrices).find((c) => c.toLowerCase() === String(headerColor || "").toLowerCase())
+    || Object.keys(singlePrices)[0];
+  const singlePrice = singleColorKey ? singlePrices[singleColorKey] : null;
+  // The selected colour's best volume price, measured against its own 1-piece price.
+  const headerColorObj = (product.colors || []).find((c) => String(c.name).toLowerCase() === String(headerColor || singleColorKey || "").toLowerCase());
+  const colorTierPrices = (headerColorObj?.tierPrices || []).map(Number).filter((n) => n > 0);
+  const colorBest = colorTierPrices.length ? Math.min(...colorTierPrices) : null;
+  const colorBestIdx = colorBest !== null ? (headerColorObj.tierPrices || []).map(Number).indexOf(colorBest) : -1;
+  const headerSavePct = singlePrice && colorBest !== null && colorBest < singlePrice ? Math.round((1 - colorBest / singlePrice) * 100) : saleDiscountPercent;
+  const headerSaveQty = colorBestIdx >= 0 ? product.tieredPricing?.[colorBestIdx]?.minQty : tierPricing.bestTierMinQty;
 
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "#F8FAFC" }}>
@@ -255,7 +273,22 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
 
             {/* Price & MOQ Summary */}
             <div className="apd-price-row" style={{ display: "flex", alignItems: "center", gap: "1.25rem" }}>
-              {hasSale ? (
+              {singlePrice ? (
+                <div style={{ textAlign: "right" }}>
+                  <span style={{ fontSize: "0.72rem", color: "#64748B", textTransform: "uppercase", fontWeight: 700, display: "block" }}>
+                    1 piece, front print included
+                  </span>
+                  <span style={{ fontSize: "1.75rem", fontWeight: 900, color: "#0F172A" }} data-google-price={singlePrice.toFixed(2)}>
+                    ${singlePrice.toFixed(2)}
+                  </span>
+                  <span style={{ fontSize: "0.8rem", color: "#94A3B8" }}> CAD</span>
+                  {hasSale && (
+                    <span style={{ fontSize: "0.75rem", color: "#DC2626", fontWeight: 800, display: "block" }}>
+                      Save up to {headerSavePct}% at {headerSaveQty}+ pcs
+                    </span>
+                  )}
+                </div>
+              ) : hasSale ? (
                 <div style={{ textAlign: "right" }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.4rem", marginBottom: "0.15rem" }}>
                     <span style={{ fontSize: "0.95rem", textDecoration: "line-through", color: "#94A3B8", fontWeight: 700 }}>
@@ -287,7 +320,7 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
 
               <div style={{ padding: "0.6rem 1rem", borderRadius: "10px", background: "#F1F5F9", border: "1px solid #E2E8F0", textAlign: "center" }}>
                 <span style={{ fontSize: "0.7rem", color: "#64748B", display: "block", fontWeight: 700, textTransform: "uppercase" }}>Minimum Order</span>
-                <span style={{ fontSize: "1.1rem", fontWeight: 800, color: "#0F172A" }}>{moq} pcs</span>
+                <span style={{ fontSize: "1.1rem", fontWeight: 800, color: "#0F172A" }}>{moq > 1 ? `${moq} pcs` : "No minimum"}</span>
               </div>
             </div>
           </div>
@@ -309,6 +342,8 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
           <ApparelVisualCustomizer
             product={product}
             onAddToCart={handleApparelAddToCart}
+            initialColorName={initialColorName}
+            onColorChange={setHeaderColor}
             isAdmin={isAdmin}
           />
         </div>
@@ -446,7 +481,7 @@ export default function ApparelDetailPage({ params: paramsPromise }) {
                         </h4>
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", paddingTop: "0.5rem", borderTop: "1px solid #F1F5F9" }}>
                           <span style={{ fontSize: "1rem", fontWeight: 900, color: "#2563EB" }}>${relPrice.toFixed(2)}</span>
-                          <span style={{ fontSize: "0.72rem", color: "#64748B", fontWeight: 600 }}>Min: {rel.minimumOrderQuantity || rel.moq || 12}</span>
+                          <span style={{ fontSize: "0.72rem", color: "#64748B", fontWeight: 600 }}>{(rel.minimumOrderQuantity || rel.moq || 12) > 1 ? `Min: ${rel.minimumOrderQuantity || rel.moq || 12}` : "No minimum"}</span>
                         </div>
                       </div>
                     </div>

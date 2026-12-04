@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { db } from "@/lib/firebase";
-import { collection, getDocs, doc, setDoc } from "firebase/firestore";
+import { collection, doc, setDoc } from "firebase/firestore";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { 
@@ -31,6 +31,8 @@ import {
 } from "lucide-react";
 import AdminGarmentCalibration from "@/components/AdminGarmentCalibration";
 import { adminFetch } from "@/lib/admin-fetch";
+import TaxonomySelect from "@/components/admin/TaxonomySelect";
+import { apparelCategoryPaths, parseTaxonomyKey, taxonomyCategoryName, taxonomyKey, taxonomyLabel } from "@/lib/apparel-taxonomy";
 
 const DEFAULT_SIZES = [
   { name: "S", priceUpcharge: 0 },
@@ -81,8 +83,8 @@ export default function AdminNewApparelProductPage() {
   const { user } = useAuth();
   const router = useRouter();
 
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
+  // Categories come from the shared apparel tree, so there is nothing to load first.
+  const [loading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadingSizeChart, setUploadingSizeChart] = useState(false);
@@ -129,53 +131,6 @@ export default function AdminNewApparelProductPage() {
   const [activeCalibratingTarget, setActiveCalibratingTarget] = useState(null);
   const [uploadingColorKey, setUploadingColorKey] = useState(null); // e.g. "0-front"
   const [expandedColorIndices, setExpandedColorIndices] = useState([0]); // first color open by default
-
-  useEffect(() => {
-    const fetchCategories = async () => {
-      try {
-        const res = await adminFetch("/api/admin/apparel-categories");
-        if (res.ok) {
-          const data = await res.json();
-          if (data.success && Array.isArray(data.categories) && data.categories.length > 0) {
-            setCategories(data.categories);
-            setCategoryId(data.categories[0].id);
-            setLoading(false);
-            return;
-          }
-        }
-      } catch (e) {
-        console.warn("API apparel categories fetch fallback:", e);
-      }
-
-      try {
-        let snapshot = await getDocs(collection(db, "apparel_categories"));
-        let list = [];
-        snapshot.forEach(d => {
-          list.push({ id: d.id, ...d.data() });
-        });
-
-        // Fallback to general categories if apparel_categories is not yet configured
-        if (list.length === 0) {
-          snapshot = await getDocs(collection(db, "categories"));
-          snapshot.forEach(d => {
-            list.push({ id: d.id, ...d.data() });
-          });
-        }
-
-        list.sort((a, b) => (Number(a.displayOrder) || 99) - (Number(b.displayOrder) || 99));
-        setCategories(list);
-        if (list.length > 0) {
-          setCategoryId(list[0].id);
-        }
-      } catch (err) {
-        console.error("Failed to load categories:", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchCategories();
-  }, []);
 
   // Primary image gallery upload
   const handleUploadImage = async (e) => {
@@ -497,7 +452,7 @@ export default function AdminNewApparelProductPage() {
     setSuccess(false);
     setError("");
 
-    if (!categoryId) {
+    if (!parseTaxonomyKey(categoryId)) {
       setError("Please select a category.");
       setSaving(false);
       return;
@@ -523,8 +478,9 @@ export default function AdminNewApparelProductPage() {
       const finalIsVisible = true;
       const needsAttention = images.length === 0 || (!shortDescription && !longDescription) || !isFrontCalibrated;
 
-      const matchedCatObj = categories.find(c => c.id === categoryId);
-      const catName = matchedCatObj?.name || "Custom Apparel";
+      // Category from the shared apparel tree (lib/apparel-taxonomy.js), same as the shop menu.
+      const catPath = parseTaxonomyKey(categoryId);
+      const catName = taxonomyCategoryName(catPath) || "Custom Apparel";
 
       const productPayload = {
         id: docRef.id,
@@ -534,10 +490,11 @@ export default function AdminNewApparelProductPage() {
         shortDescription,
         longDescription,
         description: longDescription || shortDescription,
-        categoryId,
+        categoryId: taxonomyKey(catPath),
         category: catName,
+        categoryLabel: taxonomyLabel(catPath),
         categoryOverride: catName,
-        subCategory: matchedCatObj?.parentId ? catName : "",
+        subCategory: catPath?.leaf ? taxonomyLabel(catPath).split(" › ").pop() : "",
         pricing: {
           startingPrice: parseFloat(basePrice) || 0,
           basePrice: parseFloat(basePrice) || 0,
@@ -1259,17 +1216,16 @@ export default function AdminNewApparelProductPage() {
             <h2 style={{ fontSize: "1.2rem", margin: 0, fontWeight: 700 }}>Category & Base Price</h2>
             <div>
               <label className="label">Category</label>
-              <select
-                className="input"
+              <TaxonomySelect
                 value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setCategoryId}
+                includeShopBy={false}
+                leading={[{ value: "", label: "Choose a category…" }]}
+                style={{ width: "100%" }}
+              />
+              <span style={{ fontSize: "0.72rem", color: "hsl(var(--muted-hsl))", marginTop: "0.25rem", display: "block" }}>
+                Same categories as the Custom Apparel menu. Gender, colour, Hi-Vis, UV and Responsible are added automatically from the product name and colours.
+              </span>
             </div>
 
             <div>

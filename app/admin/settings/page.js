@@ -21,6 +21,8 @@ import {
   DollarSign
 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
+import SsApiKeysCard from "@/components/admin/SsApiKeysCard";
+import GoogleMerchantCard from "@/components/admin/GoogleMerchantCard";
 
 export default function AdminSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -697,6 +699,10 @@ export default function AdminSettingsPage() {
           </button>
         </div>
       </form>
+
+      {/* S&S Activewear API keys (encrypted) */}
+      <SsApiKeysCard />
+      <GoogleMerchantCard />
 
       {/* Custom Print Pricing Engine Manager */}
       <CustomPrintPricingManager />

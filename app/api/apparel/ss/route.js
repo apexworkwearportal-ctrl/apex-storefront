@@ -1,12 +1,13 @@
 // Public: visible S&S apparel products (customer-safe: no costs, no S&S SKUs).
-import { listSsProducts } from "@/lib/ss-store";
+import { getSsSettings, listSsProducts } from "@/lib/ss-store";
 import { toPublicSsProduct } from "@/lib/ss-catalog";
 
 export async function GET() {
   try {
-    const products = (await listSsProducts())
+    const [list, settings] = await Promise.all([listSsProducts(), getSsSettings()]);
+    const products = list
       .filter((p) => p.isVisible !== false)
-      .map(toPublicSsProduct)
+      .map((p) => toPublicSsProduct(p, settings))
       .sort((a, b) => String(a.name).localeCompare(String(b.name)));
     return Response.json({ products }, { headers: { "Cache-Control": "public, max-age=60" } });
   } catch (err) {

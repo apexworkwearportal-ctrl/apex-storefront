@@ -8,3 +8,5 @@ Disallow: /cart
 Disallow: /checkout
 
 Sitemap: https://www.apexworkwear.ca/sitemap.xml
+
+Sitemap: https://www.apexworkwear.ca/apparel/sitemap.xml

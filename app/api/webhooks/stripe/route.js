@@ -1,7 +1,6 @@
 import stripe from "@/lib/stripe";
 import { adminDb } from "@/lib/firebase-admin";
-import { placeOrder } from "@/lib/sinalite";
-import { sendOrderConfirmationEmail } from "@/lib/emails";
+import { finalizePaidCheckout } from "@/lib/order-finalize";
 
 export async function POST(req) {
   const sig = req.headers.get("stripe-signature");
@@ -28,54 +27,19 @@ export async function POST(req) {
 
     console.log(`Stripe webhook received checkout.session.completed. Pending order ID: ${pendingOrderId}`);
 
-    if (pendingOrderId && adminDb) {
+    if (pendingOrderId && adminDb && session.payment_status === "paid") {
       try {
-        const pendingRef = adminDb.collection("pendingOrders").doc(pendingOrderId);
-        const pendingSnap = await pendingRef.get();
-
-        if (pendingSnap.exists) {
-          const pendingOrder = pendingSnap.data();
-          
-          // Submit finalized order details directly to SinaLite API
-          let sinaliteOrderId = null;
-          try {
-            const sinaliteRes = await placeOrder(pendingOrder.shippingAddress, pendingOrder.items);
-            if (sinaliteRes && sinaliteRes.orderId) {
-              sinaliteOrderId = sinaliteRes.orderId;
-            }
-          } catch (err) {
-            console.error("SinaLite automatic order placement failed:", err);
-          }
-
-          // Write final order document to the "orders" collection in Firestore
-          const finalOrder = {
-            ...pendingOrder,
-            status: sinaliteOrderId ? "submitted" : "pending_submission",
-            sinaliteOrderId,
-            paymentStatus: "paid",
-            stripeSessionId: session.id,
-            paidAt: new Date(),
-          };
-
-          const orderRef = adminDb.collection("orders").doc(pendingOrderId);
-          await orderRef.set(finalOrder);
-
-          // Send confirmation email
-          try {
-            await sendOrderConfirmationEmail(finalOrder);
-          } catch (emailErr) {
-            console.error("Failed to send order email:", emailErr);
-          }
-
-          // Delete the pending order reference
-          await pendingRef.delete();
-          console.log(`Successfully completed and submitted order: ${pendingOrderId}`);
+        // Same path as the success page: split mixed carts into print / apparel orders,
+        // auto-submit to SinaLite only if that setting is on, never process twice.
+        const { orders, alreadyHandled } = await finalizePaidCheckout(pendingOrderId, { stripeSessionId: session.id, source: "stripe_webhook" });
+        if (alreadyHandled) {
+          console.log(`Checkout ${pendingOrderId} was already handled (${orders.length} order(s)).`);
         } else {
-          console.error(`Pending order document not found for ID: ${pendingOrderId}`);
+          console.log(`Completed checkout ${pendingOrderId} as ${orders.map((o) => o.id).join(", ")}`);
         }
       } catch (err) {
         console.error("Error processing completed order in webhook:", err);
-        return Response.json({ error: err.message }, { status: 500 });
+        return Response.json({ error: "Could not process the order" }, { status: 500 });
       }
     }
   }

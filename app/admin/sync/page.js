@@ -259,7 +259,7 @@ export default function AdminSyncPage() {
               <DollarSign size={18} /> Calculate Starting Prices
             </h2>
             <p style={{ fontSize: "0.85rem", color: "hsl(var(--muted-hsl))", maxWidth: "480px" }}>
-              Fetches real base costs from the SinaLite pricing API for each synced product, applies your markup rules, and updates the &quot;Starting From&quot; price shown to customers. Products with a manual price override are skipped.
+              Finds the cheapest option combination of every print product (SinaLite prices + your markup), saves it as the &quot;Starting from&quot; price on product cards and Google, and opens the product page on that combination. Runs automatically every day (each product is re-checked about once a week); use this to update everything now.
             </p>
           </div>
           <button

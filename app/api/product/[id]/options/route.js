@@ -1,4 +1,5 @@
-import { getProductModel, getRawGroups, getRollLabelModel } from "@/lib/sinalite-catalog";
+import { getPricingContext, getProductModel, getRawGroups, getRollLabelModel } from "@/lib/sinalite-catalog";
+import { getStartingPrice } from "@/lib/starting-prices";
 import { buildOptionModel } from "@/lib/product-options";
 
 // Returns the customer-facing option model for a SinaLite product.
@@ -25,9 +26,28 @@ export async function GET(req, { params }) {
       return Response.json({ rawGroups, autoModel: buildOptionModel(rawGroups, {}) });
     }
     const model = await getProductModel(id);
+    // Open on the cheapest combination: the one the "starting from" price was worked out from.
+    try {
+      const ctx = await getPricingContext(id);
+      const auto = await getStartingPrice(id, ctx.product || {});
+      if (auto?.kind === "sinalite" && auto.selection) applyCheapestDefaults(model, auto.selection);
+    } catch (e) {
+      console.warn("[options] starting-price defaults skipped:", e.message);
+    }
     return Response.json(model);
   } catch (error) {
     console.error(`Failed to load options for product ${id}:`, error.message);
     return Response.json({ error: "Failed to load product specifications. Please try again." }, { status: 502 });
+  }
+}
+
+/** Use the saved cheapest selection as the defaults, only where every option still exists. */
+function applyCheapestDefaults(model, selection) {
+  const ok = model.groups.every((g) => !g.options.length || g.options.some((o) => o.id === String(selection[g.key])));
+  if (!ok) return;
+  for (const g of model.groups) {
+    if (!g.options.length) continue;
+    g.defaultOptionId = String(selection[g.key]);
+    model.defaultSelections[g.key] = g.defaultOptionId;
   }
 }

@@ -5,6 +5,9 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
 import SsOrderPanel from "@/components/admin/SsOrderPanel";
+import ApparelOrdersList from "@/components/admin/ApparelOrdersList";
+import OrderPricingBreakdown, { SplitTag } from "@/components/admin/OrderPricingBreakdown";
+import { orderKind } from "@/lib/order-splitter";
 import { 
   ShoppingBag, 
   Eye, 
@@ -32,6 +35,9 @@ function AdminOrdersContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const currentTab = searchParams.get("tab") || "all";
+  // Print Orders and Apparel Orders are two views of the same orders list (sidebar links).
+  const typeParam = searchParams.get("type");
+  const viewKind = typeParam === "apparel" ? "apparel" : typeParam === "all" ? "all" : "print";
 
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -55,6 +61,8 @@ function AdminOrdersContent() {
   const [shippingMethodsError, setShippingMethodsError] = useState("");
   const [selectedNewShippingMethod, setSelectedNewShippingMethod] = useState("");
   const [selectedNewShippingPrice, setSelectedNewShippingPrice] = useState(0);
+  const [selectedNewShippingClassId, setSelectedNewShippingClassId] = useState(null);
+  const [shippingMethodsSource, setShippingMethodsSource] = useState("sinalite");
   const [savingShippingUpdate, setSavingShippingUpdate] = useState(false);
 
   // Tracking details state (Admin)
@@ -170,11 +178,14 @@ function AdminOrdersContent() {
         throw new Error(data.error || "Failed to fetch shipping rates from SinaLite.");
       }
       setAvailableShippingMethods(data.methods || []);
+      setShippingMethodsSource(data.source || "sinalite");
       if (data.methods && data.methods.length > 0) {
         // Pre-select matching or first method
-        const match = data.methods.find(m => m.serviceName === data.currentMethod) || data.methods[0];
+        const match = (data.currentClassId && data.methods.find(m => m.classId === data.currentClassId))
+          || data.methods.find(m => m.serviceName === data.currentMethod) || data.methods[0];
         setSelectedNewShippingMethod(match.serviceName);
         setSelectedNewShippingPrice(match.price);
+        setSelectedNewShippingClassId(match.classId ?? null);
       }
     } catch (err) {
       console.error("Shipping methods fetch error:", err);
@@ -195,6 +206,7 @@ function AdminOrdersContent() {
           orderId,
           newShippingMethod: selectedNewShippingMethod,
           newShippingPrice: selectedNewShippingPrice,
+          ...(shippingMethodsSource !== "sinalite" ? { newShippingClassId: selectedNewShippingClassId } : {}),
           updatedAddress: editAddress
         })
       });
@@ -579,6 +591,10 @@ function AdminOrdersContent() {
       });
 
       setOrders(list);
+      // ?order=<id> opens that order's panel (linked from the Apparel Orders detail page).
+      const focusId = new URLSearchParams(window.location.search).get("order");
+      const focused = focusId ? list.find(o => o.id === focusId) : null;
+      if (focused) setSelectedOrder(focused);
     } catch (err) {
       console.error("Error fetching orders:", err);
     } finally {
@@ -673,7 +689,7 @@ function AdminOrdersContent() {
   };
 
   const handleTabChange = (tabKey) => {
-    const url = tabKey === "all" ? "/admin/orders" : `/admin/orders?tab=${tabKey}`;
+    const url = tabKey === "all" ? `/admin/orders?type=${viewKind}` : `/admin/orders?type=${viewKind}&tab=${tabKey}`;
     router.push(url);
   };
 
@@ -684,24 +700,10 @@ function AdminOrdersContent() {
     return true;
   };
 
-  const getOrderType = (order) => {
-    if (!order) return "print";
-    if (
-      order.orderType === "apparel" ||
-      order.isApparel ||
-      (order.items && order.items.some(i => i.isApparel || i.category === "apparel" || i.categoryId === "apparel" || i.apparelViews || i.garmentViews || i.embroiderySetupFee > 0 || i.isEmbroidery))
-    ) {
-      return "apparel";
-    }
-    if (
-      order.orderType === "custom_print" ||
-      order.isCustom ||
-      (order.items && order.items.some(i => i.isCustom))
-    ) {
-      return "custom_print";
-    }
-    return "print"; // standard SinaLite print
-  };
+  // "apparel" | "custom_print" | "print" — same rules the checkout uses to split mixed carts.
+  const getOrderType = (order) => orderKind(order);
+
+  const inView = (o) => viewKind === "all" || (viewKind === "apparel" ? getOrderType(o) === "apparel" : getOrderType(o) !== "apparel");
 
   const isCompletedOrInactive = (o) => {
     if (!o) return false;
@@ -718,8 +720,11 @@ function AdminOrdersContent() {
     return type === "print";
   };
 
-  const paidOrders = orders.filter(isPaidOrder);
-  const abandonedOrders = orders.filter(o => !isPaidOrder(o));
+  const viewOrders = orders.filter(inView);
+  const paidOrders = viewOrders.filter(isPaidOrder);
+  const abandonedOrders = viewOrders.filter(o => !isPaidOrder(o));
+  const otherKindOpen = viewKind === "all" ? 0 : orders.filter(o => !inView(o) && isPaidOrder(o) && !isCompletedOrInactive(o)).length;
+  const viewTitle = viewKind === "apparel" ? "Apparel Orders" : viewKind === "print" ? "Print Orders" : "Order Manager";
 
   // Filter paid orders by active tab
   const proofOrders = paidOrders.filter(o => 
@@ -755,17 +760,31 @@ function AdminOrdersContent() {
             ? "Print Proof Review Queue" 
             : currentTab === "abandoned"
               ? "Abandoned Checkouts"
-              : "Order Manager"}
+              : viewTitle}
         </h1>
         <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.95rem" }}>
           {currentTab === "proofs"
             ? "Inspect customer uploaded artwork files, digital SinaLite proof links, and grant print approvals."
             : currentTab === "abandoned"
               ? "Checkouts initiated by customers where payment was not completed on Stripe. These are NOT active production orders."
-              : "Inspect paid customer orders, live SinaLite transmission statuses, proofs, and shipping tracking."}
+              : viewKind === "apparel"
+                ? "Garment orders made in-house (DTF / embroidery / S&S blanks). Shipping uses the apparel shipping classes from Settings."
+                : "Inspect paid customer orders, live SinaLite transmission statuses, proofs, and shipping tracking."}
         </p>
+        {otherKindOpen > 0 && currentTab !== "abandoned" && (
+          <button
+            type="button"
+            onClick={() => router.push(viewKind === "apparel" ? "/admin/orders?type=print" : "/admin/orders?type=apparel")}
+            style={{ marginTop: "0.5rem", fontSize: "0.8rem", fontWeight: 700, color: "#2563EB", background: "none", border: "none", padding: 0, cursor: "pointer" }}
+          >
+            {otherKindOpen} open {viewKind === "apparel" ? "print" : "apparel"} order{otherKindOpen === 1 ? "" : "s"} → {viewKind === "apparel" ? "Print Orders" : "Apparel Orders"}
+          </button>
+        )}
       </div>
 
+      {viewKind === "apparel" ? (
+        <ApparelOrdersList orders={paidOrders} loading={loading} />
+      ) : (<>
       {/* Tabs Bar */}
       <div style={{
         display: "flex",
@@ -795,6 +814,7 @@ function AdminOrdersContent() {
           <ShoppingBag size={16} /> All Orders ({paidOrders.length})
         </button>
 
+        {viewKind !== "apparel" && (<>
         <button
           onClick={() => handleTabChange("proofs")}
           style={{
@@ -834,6 +854,7 @@ function AdminOrdersContent() {
         >
           <Clock size={16} /> Awaiting Submission ({unsubmittedOrders.length})
         </button>
+        </>)}
 
         <button
           onClick={() => handleTabChange("shipped")}
@@ -1021,6 +1042,17 @@ function AdminOrdersContent() {
                               </span>
                             )}
                           </div>
+                          {order.isSplitOrder && <div style={{ marginTop: "3px" }}><SplitTag order={order} size="sm" /></div>}
+                          {getOrderType(order) === "apparel" && !order.isPickup && (order.shippingMethod || order.shippingAddress?.ShipMethod) && (
+                            <span style={{ display: "block", marginTop: "3px", fontSize: "0.7rem", fontWeight: 600, color: "#475569" }}>
+                              🚚 {order.shippingMethod || order.shippingAddress?.ShipMethod}{order.shippingPaidOn ? " (paid on print order)" : ""}
+                            </span>
+                          )}
+                          {order.isSplitOrder && order.parentOrderId && (
+                            <span style={{ display: "block", marginTop: "2px", fontSize: "0.68rem", color: "#64748B" }}>
+                              Split from checkout {String(order.parentOrderId).slice(0, 10)}
+                            </span>
+                          )}
                           {(order.promoCode?.code || parseFloat(order.totals?.discount || 0) > 0) && (
                             <span style={{
                               fontSize: "0.65rem",
@@ -1321,6 +1353,32 @@ function AdminOrdersContent() {
                 )}
               </div>
 
+              {/* Mixed carts are split into one order per fulfilment type */}
+              {selectedOrder.isSplitOrder && Array.isArray(selectedOrder.splitParts) && selectedOrder.splitParts.length > 1 && (
+                <div style={{ padding: "0.75rem 1rem", background: "#F8FAFC", border: "1px solid #E2E8F0", borderRadius: "8px", fontSize: "0.78rem", color: "#334155" }}>
+                  <SplitTag order={selectedOrder} /> <strong>Split checkout {selectedOrder.parentOrderId}</strong>: the customer paid for these together.
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.4rem" }}>
+                    {selectedOrder.splitParts.map((part) => {
+                      const sibling = orders.find(o => o.id === part.id);
+                      return (
+                        <button
+                          key={part.id}
+                          type="button"
+                          disabled={!sibling || part.id === selectedOrder.id}
+                          onClick={() => sibling && setSelectedOrder(sibling)}
+                          style={{ fontSize: "0.72rem", fontWeight: 700, padding: "0.2rem 0.5rem", borderRadius: 6, border: "1px solid #CBD5E1", background: part.id === selectedOrder.id ? "#DBEAFE" : "#FFFFFF", cursor: sibling && part.id !== selectedOrder.id ? "pointer" : "default" }}
+                        >
+                          {part.label} · {part.id.slice(-12)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {selectedOrder.parentTotals?.grandTotal && (
+                    <div style={{ marginTop: "0.35rem", color: "#64748B" }}>Customer paid ${parseFloat(selectedOrder.parentTotals.grandTotal).toFixed(2)} CAD in total for the whole checkout.</div>
+                  )}
+                </div>
+              )}
+
               {/* S&S Activewear blanks for apparel orders */}
               <SsOrderPanel
                 order={selectedOrder}
@@ -1576,6 +1634,23 @@ function AdminOrdersContent() {
                       <strong style={{ fontSize: "0.95rem", color: "hsl(var(--primary-hsl))" }}>
                         {selectedOrder.shippingMethod || selectedOrder.shippingAddress?.ShipMethod || "Standard Courier Shipping"}
                       </strong>
+                      {(selectedOrder.shippingClassId || selectedOrder.shippingClassType) && (
+                        <span style={{ display: "block", fontSize: "0.72rem", color: "hsl(var(--muted-hsl))", marginTop: "2px" }}>
+                          {selectedOrder.shippingClassType === "apparel" ? "Apparel shipping class" : selectedOrder.shippingClassType === "custom_print" ? "In-house print shipping class" : selectedOrder.shippingClassType === "sinalite" ? "SinaLite rate" : "Shipping class"}
+                          {selectedOrder.shippingClassId ? ` · ${selectedOrder.shippingClassId}` : ""}
+                          {selectedOrder.shippingDeliveryDays ? ` · ${selectedOrder.shippingDeliveryDays}` : ""}
+                        </span>
+                      )}
+                      {parseFloat(selectedOrder.shippingApparelSurcharge || 0) > 0 && (
+                        <span style={{ display: "block", fontSize: "0.72rem", color: "#475569", marginTop: "2px" }}>
+                          Includes ${parseFloat(selectedOrder.shippingApparelSurcharge).toFixed(2)} for the apparel (print + apparel cart, apparel under $150)
+                        </span>
+                      )}
+                      {selectedOrder.shippingPaidOn && (
+                        <span style={{ display: "block", fontSize: "0.72rem", color: "#B45309", marginTop: "2px" }}>
+                          Shipping was paid on {selectedOrder.shippingPaidOn} (mixed cart); ship this part with the same service.
+                        </span>
+                      )}
                     </div>
 
                     <div style={{ textAlign: "right" }}>
@@ -1727,7 +1802,7 @@ function AdminOrdersContent() {
                   }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <span style={{ fontWeight: 800, fontSize: "0.9rem", color: "hsl(var(--accent-hsl))", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                        SinaLite Live Shipping Rates
+                        {shippingMethodsSource === "apparel" ? "Apparel Shipping Classes" : shippingMethodsSource === "custom_print" ? "In-House Print Shipping Classes" : "SinaLite Live Shipping Rates"}
                       </span>
                       <button
                         type="button"
@@ -1741,13 +1816,15 @@ function AdminOrdersContent() {
                     </div>
 
                     <p style={{ fontSize: "0.78rem", color: "hsl(var(--muted-hsl))", margin: 0, lineHeight: 1.45 }}>
-                      Select a valid SinaLite shipping method to allow clean automated transmission. Customer will <strong>not</strong> receive an email notification or be charged any extra difference; variances are tracked as admin expenses.
+                      {shippingMethodsSource === "sinalite"
+                        ? "Select a valid SinaLite shipping method to allow clean automated transmission."
+                        : "These are the shipping classes set in Admin → Settings."} Customer will <strong>not</strong> receive an email notification or be charged any extra difference; variances are tracked as admin expenses.
                     </p>
 
                     {/* Loading or Error */}
                     {loadingShippingMethods ? (
                       <div style={{ padding: "1.5rem", textAlign: "center", color: "hsl(var(--muted-hsl))", fontSize: "0.85rem", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem" }}>
-                        <Loader2 size={16} className="animate-spin" /> Fetching live shipping methods from SinaLite API...
+                        <Loader2 size={16} className="animate-spin" /> Loading shipping options...
                       </div>
                     ) : shippingMethodsError ? (
                       <div style={{ padding: "0.75rem", backgroundColor: "#FEF2F2", border: "1px solid #FCA5A5", borderRadius: "6px", color: "#B91C1C", fontSize: "0.8rem" }}>
@@ -1783,6 +1860,7 @@ function AdminOrdersContent() {
                                   onChange={() => {
                                     setSelectedNewShippingMethod(method.serviceName);
                                     setSelectedNewShippingPrice(method.price);
+                                    setSelectedNewShippingClassId(method.classId ?? null);
                                   }}
                                   style={{ accentColor: "hsl(var(--accent-hsl))" }}
                                 />
@@ -2135,30 +2213,9 @@ function AdminOrdersContent() {
                 </div>
               </div>
 
-              {/* Pricing Totals */}
-              <div style={{ borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "0.75rem", display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "0.85rem" }}>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span>Subtotal:</span>
-                  <span>${parseFloat(selectedOrder.totals?.subtotal || 0).toFixed(2)} CAD</span>
-                </div>
-                {(selectedOrder.promoCode || parseFloat(selectedOrder.totals?.discount || 0) > 0) && (
-                  <div style={{ display: "flex", justifyContent: "space-between", color: "#16A34A", fontWeight: 700 }}>
-                    <span>Discount ({selectedOrder.promoCode?.code || "Promo Code"}):</span>
-                    <span>-${parseFloat(selectedOrder.totals?.discount || selectedOrder.promoCode?.discountAmount || 0).toFixed(2)} CAD</span>
-                  </div>
-                )}
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span>Shipping:</span>
-                  <span>${parseFloat(selectedOrder.totals?.shipping || 0).toFixed(2)} CAD</span>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span>Tax:</span>
-                  <span>${parseFloat(selectedOrder.totals?.tax || 0).toFixed(2)} CAD</span>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, fontSize: "1rem", color: "hsl(var(--accent-hsl))", borderTop: "1px dashed hsl(var(--border-hsl))", paddingTop: "0.25rem" }}>
-                  <span>Grand Total:</span>
-                  <span>${parseFloat(selectedOrder.totals?.grandTotal || 0).toFixed(2)} CAD</span>
-                </div>
+              {/* Pricing & payment (this part, the whole checkout if split, and payment) */}
+              <div style={{ borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "0.75rem" }}>
+                <OrderPricingBreakdown order={selectedOrder} showItems={false} />
               </div>
             </div>
           )}
@@ -2435,6 +2492,7 @@ function AdminOrdersContent() {
           )}
         </div>
       )}
+      </>)}
     </div>
   );
 }

@@ -6,10 +6,8 @@ import Script from "next/script";
 export const metadata = {
   title: "Apex Workwear | Custom Printing Storefront",
   description: "Configure options, get instant pricing, and check out directly. High-quality print products from your local GTA partner.",
-  metadataBase: new URL("https://apexworkwear.ca"),
-  alternates: {
-    canonical: "/",
-  },
+  metadataBase: new URL("https://www.apexworkwear.ca"), // live host; the bare domain redirects here
+  // No site-wide canonical: each page sets its own (a "/" here made every page point at the homepage).
   openGraph: {
     title: "Apex Workwear | Custom Printing Storefront",
     description: "Get instant pricing on custom business cards, flyers, brochures, yard signs, and more.",
