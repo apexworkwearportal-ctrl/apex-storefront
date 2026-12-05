@@ -12,7 +12,7 @@ export async function POST(req) {
   if (authError) return authError;
 
   try {
-    const { orderId, newShippingMethod, newShippingPrice, updatedAddress } = await req.json();
+    const { orderId, newShippingMethod, newShippingPrice, newShippingClassId, updatedAddress } = await req.json();
 
     if (!orderId || !newShippingMethod) {
       return Response.json({ error: "Missing required order ID or new shipping method" }, { status: 400 });
@@ -69,6 +69,11 @@ export async function POST(req) {
       shippingModifiedByAdmin: true,
       shippingModifiedAt: new Date().toISOString()
     };
+
+    // Apparel / in-house print orders: remember which shipping class from Settings was chosen.
+    if (newShippingClassId !== undefined) {
+      updatePayload.shippingClassId = typeof newShippingClassId === "string" ? newShippingClassId.slice(0, 60) : null;
+    }
 
     await orderRef.update(updatePayload);
 

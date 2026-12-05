@@ -2,6 +2,10 @@ import HomeClient from "@/components/HomeClient";
 import { adminDb } from "@/lib/firebase-admin";
 import { getApparelCardPricing } from "@/lib/apparel-pricing";
 import { getProductImage } from "@/lib/product-image";
+import { cardStartingPrice, withLocalStartingPrices } from "@/lib/starting-price-display";
+import { listStartingPrices, startingPriceStoreMode } from "@/lib/starting-prices";
+
+export const metadata = { alternates: { canonical: "/" } };
 
 // Card price fields for one product. Apparel never uses site/category/product sales:
 // it shows its 1-piece price crossed out by the best volume-tier price.
@@ -13,17 +17,19 @@ function cardPriceFields(p, globalSaleDiscount) {
       salePrice: t.hasTierDeal ? `$${t.bestPrice.toFixed(2)}` : null,
       saleDiscountPercent: t.hasTierDeal ? t.bestDiscountPercent : null,
       saleBadge: t.hasTierDeal ? `Up to ${t.bestDiscountPercent}% off` : null,
-      saleLabel: t.hasTierDeal ? `As low as · ${t.bestTierMinQty}+ pcs` : null,
+      saleLabel: t.hasTierDeal ? "As low as" : null,
     };
   }
-  const rawPrice = parseFloat(p.pricing?.startingPriceOverride || p.pricing?.startingPrice || p.basePrice || p.price || 0);
+  const rawPrice = cardStartingPrice(p);
   const prodDiscount = parseFloat(p.saleDiscountPercent ?? p.pricing?.saleDiscountPercent);
   const effectiveDiscount = (!isNaN(prodDiscount) && prodDiscount > 0 && prodDiscount < 100) ? prodDiscount : globalSaleDiscount;
   const hasSale = !isNaN(effectiveDiscount) && effectiveDiscount > 0 && effectiveDiscount < 100;
-  const salePrice = (rawPrice > 0 && p.pricing?.salePrice !== undefined && p.pricing?.salePrice !== null && parseFloat(p.pricing.salePrice) < rawPrice)
-    ? parseFloat(p.pricing.salePrice)
-    : (rawPrice > 0 && hasSale)
-      ? Math.round(rawPrice * (1 - effectiveDiscount / 100) * 100) / 100
+  // Today's sale first (an ended sale never lingers); the stored sale price only for products
+  // without an automatic starting price.
+  const salePrice = (rawPrice > 0 && hasSale)
+    ? Math.round(rawPrice * (1 - effectiveDiscount / 100) * 100) / 100
+    : (rawPrice > 0 && !p.pricing?.auto && p.pricing?.salePrice !== undefined && p.pricing?.salePrice !== null && parseFloat(p.pricing.salePrice) < rawPrice)
+      ? parseFloat(p.pricing.salePrice)
       : null;
   return {
     price: rawPrice > 0 ? `$${rawPrice.toFixed(2)}` : "",
@@ -114,6 +120,12 @@ async function getFeaturedProducts(homeCategories) {
           allProducts.push({ id: doc.id, isApparel: false, ...data });
         }
       });
+
+      // Development: starting prices worked out on this computer (live Firestore is never written).
+      if (startingPriceStoreMode() === "local") {
+        const local = await listStartingPrices().catch(() => new Map());
+        allProducts = withLocalStartingPrices(allProducts, Object.fromEntries(local));
+      }
 
       apparelSnap.forEach(doc => {
         const data = doc.data();

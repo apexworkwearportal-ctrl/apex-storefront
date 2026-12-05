@@ -1,157 +1,28 @@
+// Admin → Sync → "Calculate Starting Prices": finds every print product's cheapest option
+// combination now (instead of waiting for the daily job) and saves it. Streams NDJSON progress:
+//   { type: "init", total } · { type: "progress", current, total, product } · { type: "complete", summary, results }
+// Body (optional): { productIds: ["1", "10"] } to do only some products.
+// Local development saves to .data/starting-prices.json, never to live Firestore (lib/starting-prices.js).
 import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
-import { getProductDetails, getPrice } from "@/lib/sinalite";
-import { getSitewisePricingSettings, calculateSellingPrice } from "@/lib/markup-engine";
+import { refreshStartingPrice, repriceAll, startingPriceStoreMode } from "@/lib/starting-prices";
 
 export const maxDuration = 300;
-
-/**
- * Detect the type of an option group from its name.
- * Returns: "quantity" | "turnaround" | "default"
- */
-function classifyGroup(groupName) {
-  const lower = groupName.toLowerCase();
-  if (lower.includes("qty") || lower.includes("quantity") || lower.includes("copies") || lower.includes("pieces") || lower.includes("units")) {
-    return "quantity";
-  }
-  if (lower.includes("turnaround") || lower.includes("delivery") || lower.includes("rush") || lower.includes("business day") || lower.includes("days")) {
-    return "turnaround";
-  }
-  return "default";
-}
-
-/**
- * Parse a numeric quantity from an option name like "100", "100 pieces", "1,000 copies", etc.
- * Returns Infinity if no number can be parsed.
- */
-function parseQtyFromName(name) {
-  if (!name) return Infinity;
-  const cleaned = name.replace(/,/g, "");
-  const match = cleaned.match(/\d+/);
-  return match ? parseInt(match[0], 10) : Infinity;
-}
-
-/**
- * Given a list of visible options for a group, pick the best one for "starting from" price:
- *  - quantity:   sort ascending by parsed qty, pick the FIRST (smallest qty = floor price)
- *  - turnaround: pick the LAST option (slowest = cheapest)
- *  - default:    pick the FIRST option
- */
-function pickBestOption(groupName, opts) {
-  if (!opts || opts.length === 0) return null;
-  const type = classifyGroup(groupName);
-
-  if (type === "quantity") {
-    // Sort ascending by numeric quantity in the name, pick smallest
-    const sorted = [...opts].sort((a, b) => parseQtyFromName(a.name) - parseQtyFromName(b.name));
-    return sorted[0];
-  }
-
-  if (type === "turnaround") {
-    // Last option = slowest turnaround = cheapest
-    return opts[opts.length - 1];
-  }
-
-  // Default: first visible option
-  return opts[0];
-}
-
-function pickMinimalOptions(productDetails) {
-  if (!productDetails) return null;
-
-  // Flatten array if wrapped like [[ {...}, {...} ]] or [{...}]
-  let list = [];
-  if (Array.isArray(productDetails)) {
-    if (productDetails.length > 0 && Array.isArray(productDetails[0])) {
-      list = productDetails[0];
-    } else {
-      list = productDetails;
-    }
-  } else if (typeof productDetails === "object") {
-    list =
-      productDetails.optionGroups ||
-      productDetails.options ||
-      productDetails.productOptions ||
-      productDetails.groups ||
-      [];
-  }
-
-  if (!Array.isArray(list) || list.length === 0) return null;
-
-  // If list contains option objects with .group / .hidden properties (SinaLite standard format)
-  const firstItem = list[0];
-  if (firstItem && typeof firstItem === "object" && ("group" in firstItem || "name" in firstItem || "id" in firstItem)) {
-    const grouped = {};
-    for (const opt of list) {
-      if (!opt) continue;
-      // Skip hidden options
-      if (opt.hidden === 1) continue;
-
-      const groupName = opt.group || "Default";
-      if (!grouped[groupName]) grouped[groupName] = [];
-      grouped[groupName].push(opt);
-    }
-
-    const selected = [];
-    for (const groupName of Object.keys(grouped)) {
-      const opts = grouped[groupName];
-      const chosenOpt = pickBestOption(groupName, opts);
-      if (chosenOpt) {
-        const optId = chosenOpt.id ?? chosenOpt.optionId ?? chosenOpt.value;
-        if (optId !== undefined && optId !== null) {
-          selected.push(optId);
-        }
-      }
-    }
-
-    if (selected.length > 0) return selected;
-  }
-
-  // Fallback: If list is an array of group objects { name, options: [...] }
-  const selected = [];
-  for (const group of list) {
-    if (!group) continue;
-    const opts = group.options || group.items || group.values || (Array.isArray(group) ? group : []);
-    if (!Array.isArray(opts) || opts.length === 0) continue;
-    const groupName = group.name || group.group || "";
-    const chosen = pickBestOption(groupName, opts);
-    const id = chosen?.id ?? chosen?.optionId ?? chosen?.value ?? (typeof chosen === "number" || typeof chosen === "string" ? chosen : null);
-    if (id !== undefined && id !== null) selected.push(id);
-  }
-
-  return selected.length > 0 ? selected : null;
-}
-
-function parseRawBaseCost(raw) {
-  if (!raw) return 0;
-  if (typeof raw === "number") return raw;
-  if (typeof raw?.price === "number") return raw.price;
-  if (typeof raw?.price === "string") return parseFloat(raw.price) || 0;
-  if (typeof raw?.amount === "number") return raw.amount;
-  if (typeof raw?.amount === "string") return parseFloat(raw.amount) || 0;
-  if (typeof raw?.storePrice === "number") return raw.storePrice;
-  if (typeof raw?.storePrice === "string") return parseFloat(raw.storePrice) || 0;
-  if (raw?.price && typeof raw.price === "object") {
-    return parseFloat(raw.price.price || raw.price.amount || 0);
-  }
-  return 0;
-}
 
 export async function POST(req) {
   const authError = await requireAdmin(req);
   if (authError) return authError;
   if (!adminDb) return Response.json({ error: "Firebase Admin not initialized" }, { status: 500 });
 
+  let body = {};
+  try { body = await req.json(); } catch { /* no body: every product */ }
+  const onlyIds = Array.isArray(body?.productIds) ? body.productIds.map(String).slice(0, 500) : null;
+
   const encoder = new TextEncoder();
   const stream = new TransformStream();
   const writer = stream.writable.getWriter();
-
-  const sendEvent = async (data) => {
-    try {
-      await writer.write(encoder.encode(JSON.stringify(data) + "\n"));
-    } catch (e) {
-      // client disconnected
-    }
+  const send = async (data) => {
+    try { await writer.write(encoder.encode(JSON.stringify(data) + "\n")); } catch { /* client left */ }
   };
 
   (async () => {
@@ -159,132 +30,51 @@ export async function POST(req) {
     let updated = 0;
     let failed = 0;
     let skipped = 0;
-
     try {
-      const sitewiseSettings = await getSitewisePricingSettings();
-
-      const productsSnap = await adminDb.collection("products")
-        .where("sinalite.enabled", "==", 1)
-        .get();
-
+      const snap = await adminDb.collection("products").get();
       const products = [];
-      productsSnap.forEach(doc => products.push({ id: doc.id, ...doc.data() }));
-
-      await sendEvent({ type: "init", total: products.length });
+      snap.forEach((d) => {
+        const p = d.data();
+        if (onlyIds && !onlyIds.includes(d.id)) return;
+        products.push({ id: d.id, name: p.name || p.sinalite?.name || d.id, isCustom: !!p.isCustom, off: (!p.isCustom && p.sinalite?.enabled === 0) || p.isVisible === false || p.isActive === false });
+      });
+      await send({ type: "init", total: products.length, storeMode: startingPriceStoreMode() });
 
       for (let i = 0; i < products.length; i++) {
-        const product = products[i];
-        const productId = product.id;
-        const productName = product.sinalite?.name || productId;
-        let itemResult = null;
-
-        if (product.pricing?.startingPriceOverride > 0) {
+        const p = products[i];
+        let r;
+        if (p.off && !onlyIds) {
           skipped++;
-          itemResult = { id: productId, name: productName, status: "skipped", reason: "Has manual override" };
+          r = { id: p.id, name: p.name, status: "skipped", reason: "Hidden or disabled" };
         } else {
           try {
-            const details = await getProductDetails(productId);
-            const minOptions = pickMinimalOptions(details);
-
-            if (!minOptions) {
-              failed++;
-              itemResult = { id: productId, name: productName, status: "failed", reason: "Could not determine option set" };
-            } else {
-              const rawPriceData = await getPrice(productId, minOptions);
-              const baseCost = parseRawBaseCost(rawPriceData);
-
-              if (!baseCost || baseCost <= 0) {
-                failed++;
-                itemResult = { id: productId, name: productName, status: "failed", reason: `Invalid base cost: ${JSON.stringify(rawPriceData).substring(0, 100)}` };
-              } else {
-                let categoryDoc = null;
-                let parentCategoryDoc = null;
-                const categoryName = product.categoryOverride || product.sinalite?.category || null;
-                const categoryId = product.categoryId || (categoryName
-                  ? categoryName.toLowerCase().trim().replace(/\s+/g, "-").replace(/[^\w-]+/g, "")
-                  : null);
-
-                if (categoryId) {
-                  try {
-                    const cSnap = await adminDb.collection("categories").doc(categoryId).get();
-                    if (cSnap.exists) {
-                      categoryDoc = cSnap.data();
-                      if (categoryDoc?.parentId) {
-                        const pSnap = await adminDb.collection("categories").doc(categoryDoc.parentId).get();
-                        if (pSnap.exists) parentCategoryDoc = pSnap.data();
-                      }
-                    }
-                  } catch (e) {}
-                }
-
-                const calculated = calculateSellingPrice({
-                  baseCost,
-                  quantity: 1,
-                  product,
-                  category: categoryDoc,
-                  parentCategory: parentCategoryDoc,
-                  sitewiseSettings
-                });
-
-                await adminDb.collection("products").doc(productId).set({
-                  pricing: {
-                    startingPrice: calculated.finalPrice,
-                    rawBaseCost: baseCost,
-                    markupPercent: calculated.markupPercent,
-                    salePrice: calculated.salePrice ?? null,
-                    saleDiscountPercent: calculated.saleDiscountPercent ?? null,
-                    priceLastCalculatedAt: new Date(),
-                    currency: "CAD"
-                  }
-                }, { merge: true });
-
-                updated++;
-                itemResult = {
-                  id: productId,
-                  name: productName,
-                  status: "updated",
-                  baseCost: baseCost.toFixed(2),
-                  markupPercent: calculated.markupPercent,
-                  startingPrice: calculated.finalPrice.toFixed(2)
-                };
-              }
-            }
-          } catch (err) {
+            const a = await refreshStartingPrice(p.id);
+            updated++;
+            r = {
+              id: p.id, name: p.name, status: "updated",
+              baseCost: a.baseCost ? a.baseCost.toFixed(2) : null, markupPercent: a.markupPercent,
+              startingPrice: a.price.toFixed(2), salePrice: a.salePrice != null ? a.salePrice.toFixed(2) : null,
+              reason: Object.values(a.labels || {}).join(" · "),
+            };
+          } catch (e) {
             failed++;
-            itemResult = { id: productId, name: productName, status: "failed", reason: err.message };
+            r = { id: p.id, name: p.name, status: "failed", reason: e.message };
           }
         }
-
-        results.push(itemResult);
-
-        await sendEvent({
-          type: "progress",
-          current: i + 1,
-          total: products.length,
-          product: itemResult
-        });
-
-        await new Promise(r => setTimeout(r, 150));
+        results.push(r);
+        await send({ type: "progress", current: i + 1, total: products.length, product: r });
       }
-
-      await sendEvent({
-        type: "complete",
-        summary: { total: products.length, updated, failed, skipped },
-        results
-      });
+      await repriceAll().catch(() => 0);
+      await send({ type: "complete", summary: { total: products.length, updated, failed, skipped }, results, storeMode: startingPriceStoreMode() });
     } catch (err) {
       console.error("sync-prices error:", err);
-      await sendEvent({ type: "error", error: err.message });
+      await send({ type: "error", error: err.message });
     } finally {
       writer.close();
     }
   })();
 
   return new Response(stream.readable, {
-    headers: {
-      "Content-Type": "application/x-ndjson",
-      "Cache-Control": "no-cache, no-transform",
-      "Connection": "keep-alive"
-    }
+    headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive" },
   });
 }

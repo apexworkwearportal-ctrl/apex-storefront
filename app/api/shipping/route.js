@@ -1,6 +1,7 @@
 import { getShippingEstimate } from "@/lib/sinalite";
 import { adminDb } from "@/lib/firebase-admin";
 import { normalizeCountryCode, normalizeStateCode, formatPostalCode } from "@/lib/location-data";
+import { mixedCartApparelSurcharge } from "@/lib/shipping-rules";
 
 export async function POST(req) {
   try {
@@ -100,6 +101,7 @@ export async function POST(req) {
 
             ratesList.push({
               serviceName: cleanName || serviceName || carrier || "Express Shipping",
+              classType: "sinalite",
               price: parseFloat(price || 0),
               deliveryDays: deliveryDays ? deliveryDays.toString() : "3-5"
             });
@@ -122,6 +124,8 @@ export async function POST(req) {
       let inHouseClasses = [];
       const hasCustomPrint = customPrintItems.length > 0;
       const hasApparel = apparelItems.length > 0;
+      // Which settings the classes came from: Apparel or Custom Print shipping classes.
+      let inHouseClassType = hasCustomPrint ? "custom_print" : "apparel";
 
       if (adminDb) {
         try {
@@ -148,6 +152,7 @@ export async function POST(req) {
             const aClasses = apparelSnap?.exists && Array.isArray(apparelSnap.data().classes) ? apparelSnap.data().classes.filter(c => c.active !== false) : [];
 
             inHouseClasses = cClasses.length > 0 ? cClasses : aClasses;
+            inHouseClassType = cClasses.length > 0 ? "custom_print" : "apparel";
           }
         } catch (dbErr) {
           console.warn("Error loading in-house shipping classes:", dbErr.message);
@@ -156,6 +161,7 @@ export async function POST(req) {
 
       // Default fallbacks if none configured in Firestore
       if (inHouseClasses.length === 0) {
+        inHouseClassType = hasCustomPrint ? "custom_print" : "apparel";
         if (hasCustomPrint) {
           inHouseClasses = [
             { id: "std-custom-print", name: "Standard In-House Print Shipping", basePrice: 14.99, perItemPrice: 2.00, deliveryDays: "4-6 days", active: true },
@@ -175,15 +181,29 @@ export async function POST(req) {
         const calcPrice = base + (addl * Math.max(0, totalInHouseQty - 1));
         return {
           serviceName: cls.name || "In-House Shipping",
+          classId: cls.id || null,
+          classType: inHouseClassType,
           price: parseFloat(calcPrice.toFixed(2)),
           deliveryDays: cls.deliveryDays || "3-5"
         };
       });
     }
 
+    // Print + apparel in one cart: only print shipping is quoted, so a small apparel part
+    // adds a flat amount to each rate (lib/shipping-rules.js).
+    const surcharge = mixedCartApparelSurcharge([...sinaliteItems, ...customPrintItems], apparelItems);
+    if (surcharge > 0) {
+      ratesList = ratesList.map((r) => ({
+        ...r,
+        price: parseFloat((parseFloat(r.price || 0) + surcharge).toFixed(2)),
+        apparelSurcharge: surcharge,
+      }));
+    }
+
     return Response.json(ratesList);
   } catch (error) {
     console.error("Shipping lookup error:", error.message);
-    return Response.json({ error: error.message || "Failed to fetch shipping rates from API." }, { status: 500 });
+    // Never pass the supplier's error text to the customer.
+    return Response.json({ error: "We couldn't get shipping rates right now. Please try again in a moment." }, { status: 500 });
   }
 }

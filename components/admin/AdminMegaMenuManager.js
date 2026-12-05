@@ -5,7 +5,8 @@ import {
   DEFAULT_MEGA_MENU, 
   AVAILABLE_ICONS, 
   getMegaMenuIcon, 
-  buildMegaMenuFromCategories 
+  buildMegaMenuFromCategories,
+  isApparelMenu
 } from "@/lib/mega-menu";
 import { 
   Save, 
@@ -335,7 +336,10 @@ export default function AdminMegaMenuManager({ categories = [], onCategoriesUpda
       <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
         {menuItems.map((item, idx) => {
           const Icon = getMegaMenuIcon(item.iconName || item.icon);
-          const isExpanded = expandedIndex === idx;
+          // Custom Apparel: its dropdown is built automatically from the apparel categories, so
+          // here it can only be moved, shown/hidden or removed.
+          const isApparel = isApparelMenu(item);
+          const isExpanded = !isApparel && expandedIndex === idx;
           const isEnabled = item.enabled !== false;
 
           return (
@@ -357,10 +361,10 @@ export default function AdminMegaMenuManager({ categories = [], onCategoriesUpda
                 justifyContent: "space-between",
                 padding: "1rem 1.25rem",
                 backgroundColor: isExpanded ? "#F8FAFC" : "#FFFFFF",
-                cursor: "pointer",
+                cursor: isApparel ? "default" : "pointer",
                 gap: "1rem"
               }}
-              onClick={() => setExpandedIndex(isExpanded ? null : idx)}
+              onClick={() => { if (!isApparel) setExpandedIndex(isExpanded ? null : idx); }}
               >
                 {/* Left: Reorder & Icon & Title */}
                 <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flex: 1, minWidth: 0 }}>
@@ -418,9 +422,15 @@ export default function AdminMegaMenuManager({ categories = [], onCategoriesUpda
                         </span>
                       )}
                     </div>
-                    <span style={{ fontSize: "0.75rem", color: "#64748B" }}>
-                      ID: <code style={{ backgroundColor: "#F1F5F9", padding: "0.1rem 0.3rem", borderRadius: "4px" }}>{item.id}</code> · {item.subcategories?.length || 0} Subcategories
-                    </span>
+                    {isApparel ? (
+                      <span style={{ fontSize: "0.75rem", color: "#64748B" }}>
+                        Dropdown is automatic: built from the apparel categories (Apparel Taxonomy). Use the arrows to reorder.
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: "0.75rem", color: "#64748B" }}>
+                        ID: <code style={{ backgroundColor: "#F1F5F9", padding: "0.1rem 0.3rem", borderRadius: "4px" }}>{item.id}</code> · {item.subcategories?.length || 0} Subcategories
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -462,12 +472,14 @@ export default function AdminMegaMenuManager({ categories = [], onCategoriesUpda
                     <Trash2 size={14} />
                   </button>
 
-                  <button
-                    onClick={() => setExpandedIndex(isExpanded ? null : idx)}
-                    style={{ background: "none", border: "none", color: "#64748B", cursor: "pointer", padding: "0.25rem" }}
-                  >
-                    {isExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
-                  </button>
+                  {!isApparel && (
+                    <button
+                      onClick={() => setExpandedIndex(isExpanded ? null : idx)}
+                      style={{ background: "none", border: "none", color: "#64748B", cursor: "pointer", padding: "0.25rem" }}
+                    >
+                      {isExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+                    </button>
+                  )}
                 </div>
               </div>
 

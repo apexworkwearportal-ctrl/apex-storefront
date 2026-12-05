@@ -6,7 +6,7 @@ import Footer from "@/components/Footer";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, query, orderBy } from "firebase/firestore";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { 
   Search, 
   SlidersHorizontal, 
@@ -30,6 +30,11 @@ import { motion, AnimatePresence } from "framer-motion";
 import { getApparelCardPricing } from "@/lib/apparel-pricing";
 import { getProductImage } from "@/lib/product-image";
 import { searchProducts } from "@/lib/catalog-search";
+import { APPAREL_AUDIENCES, APPAREL_TAXONOMY, COLOR_FAMILIES, apparelFacets, getApparelAudience, getColorFamily, matchesApparelFilters, parseTaxonomyKey, pathWithin, taxonomyKey, taxonomyLabel } from "@/lib/apparel-taxonomy";
+
+// "?category=" value -> { top, sub, leaf } in the apparel category tree (ids, names and old names work).
+const parseCategoryParam = (value, subValue) => parseTaxonomyKey(value, subValue);
+const categoryKey = (sel) => (sel ? taxonomyKey(sel) : "all");
 
 function formatCategoryName(name) {
   if (!name) return "";
@@ -42,15 +47,26 @@ function formatCategoryName(name) {
 
 function ApparelCatalogContent() {
   const searchParams = useSearchParams();
-  const initialCategory = searchParams.get("category") || "all";
+  const router = useRouter();
+  const pathname = usePathname();
+  // Every filter lives in the URL (?category=, ?audience=, ?color=, ?new=1), so menu links, the
+  // back button and shared links all land on the same view.
+  const selectedCategory = categoryKey(parseCategoryParam(searchParams.get("category") || searchParams.get("dept"), searchParams.get("sub")));
+  const audience = getApparelAudience(searchParams.get("audience"))?.id || null;
+  const color = getColorFamily(searchParams.get("color"))?.id || null;
+  const onlyNew = searchParams.get("new") === "1";
+  const setShopBy = (next) => {
+    const params = new URLSearchParams(searchParams.toString());
+    for (const [k, v] of Object.entries(next)) { if (v) params.set(k, v); else params.delete(k); }
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
 
   const [products, setProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Filter & Sort States
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [sortBy, setSortBy] = useState("priority");
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
@@ -70,15 +86,17 @@ function ApparelCatalogContent() {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 16;
 
-  // Follow ?category= when it changes (e.g. clicking another mega-menu link while on /apparel)
-  useEffect(() => {
-    setSelectedCategory(searchParams.get("category") || "all");
+  // Back to page 1 whenever the filters in the URL change (e.g. another mega-menu link on /apparel).
+  const filterKey = searchParams.toString();
+  const [pageFilterKey, setPageFilterKey] = useState(filterKey);
+  if (pageFilterKey !== filterKey) {
+    setPageFilterKey(filterKey);
     setCurrentPage(1);
-  }, [searchParams]);
+  }
 
   const handleCategoryChange = (cat) => {
-    setSelectedCategory(cat);
-    setCurrentPage(1);
+    // The gender, colour and what's-new filters stay.
+    setShopBy({ dept: null, category: cat === "all" ? null : cat, sub: null });
   };
 
   const handleSearchChange = (val) => {
@@ -106,7 +124,6 @@ function ApparelCatalogContent() {
         }
 
         const items = [];
-        const catMap = new Map();
 
         snap.docs.forEach((d) => {
           const data = d.data();
@@ -117,52 +134,21 @@ function ApparelCatalogContent() {
             ...data,
           };
           items.push(item);
-
-          const cat = data.category || "General Apparel";
-          catMap.set(cat, (catMap.get(cat) || 0) + 1);
         });
 
-        setProducts(items);
-
-        // Defined apparel categories (public read in firestore.rules)
-        let definedCats = [];
-        {
-          try {
-            const appCatSnap = await getDocs(collection(db, "apparel_categories"));
-            appCatSnap.forEach((d) => {
-              const cData = d.data();
-              if (cData.isVisible !== false) {
-                definedCats.push({ id: d.id, ...cData });
-              }
-            });
-            definedCats.sort((a, b) => (Number(a.displayOrder) || 99) - (Number(b.displayOrder) || 99));
-          } catch (e) {
-            console.warn("Could not load apparel_categories:", e);
-          }
+        // S&S Activewear blanks added from Admin → S&S Catalog (served by the server, no costs).
+        try {
+          const ssRes = await fetch("/api/apparel/ss");
+          const ssData = ssRes.ok ? await ssRes.json() : { products: [] };
+          for (const p of ssData.products || []) items.push(p);
+        } catch (e) {
+          console.warn("Could not load S&S apparel:", e.message);
         }
 
-        let cats = [];
-        if (definedCats.length > 0) {
-          cats = definedCats.map((c) => ({
-            id: c.id,
-            name: c.name,
-            count: catMap.get(c.name) || catMap.get(c.id) || 0,
-            saleDiscountPercent: c.saleDiscountPercent || null,
-          }));
-          // Add any remaining categories found in products but not yet in taxonomy
-          catMap.forEach((count, name) => {
-            if (!cats.some(c => c.name.toLowerCase() === name.toLowerCase())) {
-              cats.push({ id: name, name, count });
-            }
-          });
-        } else {
-          cats = Array.from(catMap.entries()).map(([name, count]) => ({
-            name,
-            count,
-          })).sort((a, b) => b.count - a.count);
-        }
-
-        setCategories(cats);
+        // Category placement, gender/age, colours and "new" are worked out once per product.
+        const now = Date.now();
+        for (const item of items) item._f = apparelFacets(item, now);
+        setProducts([...items]);
 
         // Apparel ignores site-wide / category / product sales: its deals come from volume tiers.
       } catch (err) {
@@ -174,28 +160,50 @@ function ApparelCatalogContent() {
     fetchApparel();
   }, []);
 
-  // Resolve ?category= to one apparel category: exact id or name first, then a name that
-  // starts with it as a whole word ("Headwear" -> "Headwear & Caps", "Jackets" -> "Jackets & Outerwear").
-  const normCat = (v) => String(v || "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
-  const selectedNormCat = normCat(selectedCategory);
-  const activeCategory = selectedCategory === "all" ? null : (
-    categories.find((c) => normCat(c.name) === selectedNormCat || normCat(c.id) === selectedNormCat) ||
-    categories.find((c) => normCat(c.name).startsWith(selectedNormCat + " ")) ||
-    null
-  );
-  const activeCategoryKeys = new Set([selectedNormCat, normCat(activeCategory?.name), normCat(activeCategory?.id)].filter(Boolean));
-  const isActiveCategory = (cat) => selectedCategory !== "all" && (activeCategory ? activeCategory === cat : normCat(cat.name) === selectedNormCat);
+  // Category tree with product counts, within the gender / colour / new filters.
+  const shopFilters = { audience, color, isNew: onlyNew };
+  // (No useMemo: the React Compiler memoizes these.)
+  const inShopBy = products.filter((it) => matchesApparelFilters(it._f, shopFilters));
+  const categories = (() => {
+    const count = (path) => inShopBy.filter((it) => it._f.paths.some((p) => pathWithin(p, path))).length;
+    return APPAREL_TAXONOMY.map((top) => ({
+      id: top.id,
+      name: top.name,
+      shopBy: !!top.shopBy,
+      count: count({ top: top.id }),
+      children: top.children.map((sub) => ({
+        id: `${top.id}/${sub.id}`,
+        name: sub.name,
+        count: count({ top: top.id, sub: sub.id }),
+        children: (sub.children || [])
+          .map((leaf) => ({ id: `${top.id}/${sub.id}/${leaf.id}`, name: leaf.name, count: count({ top: top.id, sub: sub.id, leaf: leaf.id }) }))
+          .filter((c) => c.count > 0),
+      })).filter((c) => c.count > 0),
+    })).filter((c) => c.count > 0);
+  })();
 
-  // Filter products based on search and category (exact category only)
-  const categoryFiltered = products.filter((item) => {
-    if (selectedCategory !== "all") {
-      if (!activeCategoryKeys.has(normCat(item.category)) && !activeCategoryKeys.has(normCat(item.categoryId))) {
-        return false;
-      }
-    }
+  // Selected node in the category tree ("all", "top", "top/sub" or "top/sub/leaf").
+  const selectedNode = parseCategoryParam(selectedCategory);
+  // Gender and colour choices, counted within the chosen category and the other filters.
+  const inCategory = products.filter((it) => matchesApparelFilters(it._f, { path: selectedNode, isNew: onlyNew }));
+  const audienceCounts = APPAREL_AUDIENCES.map((a) => ({
+    ...a,
+    count: inCategory.filter((it) => it._f.audiences.includes(a.id) && (!color || it._f.colors.includes(color))).length,
+  })).filter((a) => a.count > 0);
+  const colorCounts = COLOR_FAMILIES.map((c) => ({
+    ...c,
+    count: inCategory.filter((it) => it._f.colors.includes(c.id) && (!audience || it._f.audiences.includes(audience))).length,
+  })).filter((c) => c.count > 0);
+  const audienceInfo = getApparelAudience(audience);
+  const colorInfo = getColorFamily(color);
 
-    return true;
-  });
+  const activeTop = selectedNode ? categories.find((c) => c.id === selectedNode.top) || null : null;
+  const activeSub = selectedNode?.sub ? activeTop?.children.find((c) => c.id === `${selectedNode.top}/${selectedNode.sub}`) || null : null;
+  const activeCategory = selectedNode ? { id: selectedCategory, name: taxonomyLabel(selectedNode) } : null;
+  const isActiveCategory = (cat) => cat.id === selectedCategory || selectedCategory.startsWith(`${cat.id}/`);
+
+  // Filter products (a product can sit in more than one place, e.g. a polo is also activewear)
+  const categoryFiltered = products.filter((item) => matchesApparelFilters(item._f, { ...shopFilters, path: selectedNode }));
   // Search: ranked, every word must match (lib/catalog-search.js)
   const searchedProducts = searchQuery.trim() ? searchProducts(categoryFiltered, searchQuery) : categoryFiltered;
 
@@ -407,14 +415,14 @@ function ApparelCatalogContent() {
               flexShrink: 0
             }}
           >
-            All ({products.length})
+            All ({inShopBy.length})
           </button>
           {categories.map((cat) => {
             const isSelected = isActiveCategory(cat);
             return (
               <button
-                key={cat.name}
-                onClick={() => handleCategoryChange(cat.name)}
+                key={cat.id}
+                onClick={() => handleCategoryChange(cat.id)}
                 style={{
                   padding: "0.35rem 0.75rem",
                   borderRadius: "100px",
@@ -433,6 +441,32 @@ function ApparelCatalogContent() {
             );
           })}
         </div>
+
+        {/* Mobile subcategory pills for the chosen category */}
+        {activeTop && activeTop.children.length > 0 && (
+          <div className="apl-pills apl-mobile-only" style={{ WebkitOverflowScrolling: "touch", marginTop: "-0.5rem" }}>
+            {[{ id: activeTop.id, name: `All ${activeTop.name}`, count: activeTop.count }, ...activeTop.children].map((sub) => {
+              const on = selectedCategory === sub.id || (sub.id !== activeTop.id && selectedCategory.startsWith(`${sub.id}/`));
+              return (
+                <button key={sub.id} onClick={() => handleCategoryChange(sub.id)} style={{ padding: "0.3rem 0.7rem", borderRadius: "100px", fontSize: "0.72rem", fontWeight: on ? 700 : 500, color: on ? "#1E40AF" : "#475569", background: on ? "#DBEAFE" : "#FFFFFF", border: "1px solid #E2E8F0", cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0 }}>
+                  {sub.name} ({sub.count})
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {activeSub && activeSub.children.length > 0 && (
+          <div className="apl-pills apl-mobile-only" style={{ WebkitOverflowScrolling: "touch", marginTop: "-0.5rem" }}>
+            {[{ id: activeSub.id, name: `All ${activeSub.name}`, count: activeSub.count }, ...activeSub.children].map((leaf) => {
+              const on = selectedCategory === leaf.id;
+              return (
+                <button key={leaf.id} onClick={() => handleCategoryChange(leaf.id)} style={{ padding: "0.3rem 0.7rem", borderRadius: "100px", fontSize: "0.72rem", fontWeight: on ? 700 : 500, color: on ? "#1E40AF" : "#475569", background: on ? "#DBEAFE" : "#FFFFFF", border: "1px solid #E2E8F0", cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0 }}>
+                  {leaf.name} ({leaf.count})
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Content Layout (Sidebar + Product Grid) */}
         <div className="apl-layout">
@@ -481,17 +515,21 @@ function ApparelCatalogContent() {
               >
                 <span>All Apparel Styles</span>
                 <span style={{ fontSize: "0.75rem", padding: "0.15rem 0.5rem", borderRadius: "100px", background: selectedCategory === "all" ? "#DBEAFE" : "#F1F5F9", color: selectedCategory === "all" ? "#1E40AF" : "#64748B", fontWeight: 600 }}>
-                  {products.length}
+                  {inShopBy.length}
                 </span>
               </button>
 
-              {categories.map((cat) => {
+              {categories.map((cat, i) => {
                 const isSelected = isActiveCategory(cat);
                 return (
+                  <div key={cat.id}>
+                  {cat.shopBy && !categories[i - 1]?.shopBy && (
+                    <p style={{ margin: "0.75rem 0 0.35rem 0.85rem", fontSize: "0.7rem", fontWeight: 800, color: "#94A3B8", textTransform: "uppercase", letterSpacing: "0.06em" }}>Shop by</p>
+                  )}
                   <button
-                    key={cat.name}
-                    onClick={() => handleCategoryChange(cat.name)}
+                    onClick={() => handleCategoryChange(cat.id)}
                     style={{
+                      width: "100%",
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "space-between",
@@ -512,9 +550,96 @@ function ApparelCatalogContent() {
                       {cat.count}
                     </span>
                   </button>
+                  {isSelected && cat.children.length > 0 && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.15rem", margin: "0.15rem 0 0.35rem 0.75rem", paddingLeft: "0.6rem", borderLeft: "2px solid #E2E8F0" }}>
+                      {cat.children.map((sub) => {
+                        const subOpen = selectedCategory === sub.id || selectedCategory.startsWith(`${sub.id}/`);
+                        const subActive = selectedCategory === sub.id;
+                        return (
+                          <div key={sub.id} style={{ display: "flex", flexDirection: "column" }}>
+                            <button
+                              onClick={() => handleCategoryChange(sub.id)}
+                              style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.4rem 0.6rem", borderRadius: "6px", fontSize: "0.8rem", fontWeight: subOpen ? 700 : 500, color: subOpen ? "#2563EB" : "#475569", background: subActive ? "#EFF6FF" : "transparent", border: "none", cursor: "pointer", textAlign: "left" }}
+                            >
+                              <span>{sub.name}</span>
+                              <span style={{ fontSize: "0.72rem", color: "#94A3B8", fontWeight: 600 }}>{sub.count}</span>
+                            </button>
+                            {subOpen && sub.children.length > 0 && (
+                              <div style={{ display: "flex", flexDirection: "column", gap: "0.1rem", margin: "0.1rem 0 0.25rem 0.6rem", paddingLeft: "0.5rem", borderLeft: "2px solid #EFF6FF" }}>
+                                {sub.children.map((leaf) => {
+                                  const leafActive = selectedCategory === leaf.id;
+                                  return (
+                                    <button
+                                      key={leaf.id}
+                                      onClick={() => handleCategoryChange(leaf.id)}
+                                      style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.32rem 0.55rem", borderRadius: "6px", fontSize: "0.78rem", fontWeight: leafActive ? 700 : 500, color: leafActive ? "#2563EB" : "#64748B", background: leafActive ? "#EFF6FF" : "transparent", border: "none", cursor: "pointer", textAlign: "left" }}
+                                    >
+                                      <span>{leaf.name}</span>
+                                      <span style={{ fontSize: "0.7rem", color: "#94A3B8", fontWeight: 600 }}>{leaf.count}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  </div>
                 );
               })}
             </div>
+
+            {/* Shop by gender & age (S&S tags, or read from the product name) */}
+            {audienceCounts.length > 1 && (
+              <div style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px solid #F1F5F9" }}>
+                <h3 style={{ fontSize: "0.8rem", fontWeight: 800, color: "#0F172A", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.6rem" }}>Gender &amp; Age</h3>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+                  {audienceCounts.map((a) => {
+                    const on = audience === a.id;
+                    return (
+                      <button
+                        key={a.id}
+                        onClick={() => { setShopBy({ audience: on ? null : a.id }); setCurrentPage(1); }}
+                        aria-pressed={on}
+                        style={{ padding: "0.35rem 0.75rem", borderRadius: "100px", fontSize: "0.78rem", fontWeight: on ? 700 : 500, color: on ? "#FFFFFF" : "#475569", background: on ? "#2563EB" : "#F1F5F9", border: "none", cursor: "pointer" }}
+                      >
+                        {a.name} <span style={{ opacity: 0.7, fontWeight: 600 }}>{a.count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Colour (S&S colour families, or read from the colour names) */}
+            {colorCounts.length > 1 && (
+              <div style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px solid #F1F5F9" }}>
+                <h3 style={{ fontSize: "0.8rem", fontWeight: 800, color: "#0F172A", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.6rem" }}>Color</h3>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
+                  {colorCounts.map((c) => {
+                    const on = color === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        onClick={() => setShopBy({ color: on ? null : c.id })}
+                        aria-pressed={on}
+                        aria-label={`${c.name} (${c.count})`}
+                        title={`${c.name} (${c.count})`}
+                        style={{ width: 26, height: 26, borderRadius: "50%", background: c.hex, border: on ? "2px solid #2563EB" : "1px solid #CBD5E1", boxShadow: on ? "0 0 0 2px #FFFFFF inset" : "none", cursor: "pointer", padding: 0 }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* What's new */}
+            <label style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px solid #F1F5F9", display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.82rem", fontWeight: 600, color: "#334155", cursor: "pointer" }}>
+              <input type="checkbox" checked={onlyNew} onChange={(e) => setShopBy({ new: e.target.checked ? "1" : null })} />
+              What&apos;s new only
+            </label>
 
             {/* Decoration card */}
             <div style={{ marginTop: "1.75rem", padding: "1rem", borderRadius: "10px", background: "#F8FAFC", border: "1px solid #E2E8F0" }}>
@@ -552,9 +677,9 @@ function ApparelCatalogContent() {
                 <p style={{ color: "#64748B", fontSize: "0.9rem", maxWidth: "420px", margin: 0 }}>
                   {searchQuery ? `No results matching "${searchQuery}". Try adjusting your filters.` : "There are currently no active products in this category."}
                 </p>
-                {selectedCategory !== "all" && (
+                {(selectedCategory !== "all" || audience || color || onlyNew) && (
                   <button
-                    onClick={() => { setSelectedCategory("all"); setSearchQuery(""); }}
+                    onClick={() => { handleCategoryChange("all"); setShopBy({ dept: null, audience: null, color: null, new: null, category: null, sub: null }); setSearchQuery(""); }}
                     className="btn btn-primary"
                     style={{ marginTop: "0.5rem", padding: "0.65rem 1.25rem", fontSize: "0.85rem" }}
                   >
@@ -567,21 +692,50 @@ function ApparelCatalogContent() {
                 {/* Result count & active filters */}
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.25rem", fontSize: "0.85rem", color: "#64748B" }}>
                   <span>Showing <strong>{sortedProducts.length}</strong> apparel styles</span>
-                  {selectedCategory !== "all" && (
+                  <span style={{ display: "inline-flex", flexWrap: "wrap", gap: "0.4rem", justifyContent: "flex-end" }}>
+                  {audienceInfo && (
                     <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", padding: "0.25rem 0.65rem", borderRadius: "100px", background: "#EFF6FF", color: "#2563EB", fontWeight: 600 }}>
-                      Category: {formatCategoryName(activeCategory?.name || selectedCategory)}
-                      <button onClick={() => setSelectedCategory("all")} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
+                      {audienceInfo.name}
+                      <button aria-label={`Remove ${audienceInfo.name} filter`} onClick={() => setShopBy({ audience: null })} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
                         <X size={12} />
                       </button>
                     </span>
                   )}
+                  {colorInfo && (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", padding: "0.25rem 0.65rem", borderRadius: "100px", background: "#EFF6FF", color: "#2563EB", fontWeight: 600 }}>
+                      <i style={{ width: 10, height: 10, borderRadius: "50%", background: colorInfo.hex, border: "1px solid #CBD5E1" }} />
+                      {colorInfo.name}
+                      <button aria-label={`Remove ${colorInfo.name} filter`} onClick={() => setShopBy({ color: null })} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
+                        <X size={12} />
+                      </button>
+                    </span>
+                  )}
+                  {onlyNew && (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", padding: "0.25rem 0.65rem", borderRadius: "100px", background: "#EFF6FF", color: "#2563EB", fontWeight: 600 }}>
+                      What&apos;s new
+                      <button aria-label="Remove what's new filter" onClick={() => setShopBy({ new: null })} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
+                        <X size={12} />
+                      </button>
+                    </span>
+                  )}
+                  {selectedCategory !== "all" && (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", padding: "0.25rem 0.65rem", borderRadius: "100px", background: "#EFF6FF", color: "#2563EB", fontWeight: 600 }}>
+                      Category: {formatCategoryName(activeCategory?.name || selectedCategory)}
+                      <button onClick={() => handleCategoryChange("all")} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
+                        <X size={12} />
+                      </button>
+                    </span>
+                  )}
+                  </span>
                 </div>
 
                 {/* Product Cards Grid */}
                 <div className="apl-grid">
                   {paginatedProducts.map((product) => {
                     const views = product.garmentViews || product.apparelViews || {};
-                    const frontImg = views.front?.image || getProductImage(product, "/images/apparel-placeholder.png");
+                    // S&S cards show S&S's on-model photo; the product page itself shows the flat garment.
+                    const frontImg = product.heroImage || views.front?.image || getProductImage(product, "/images/apparel-placeholder.png");
+                    const brandLine = [product.brandName || product.brand, product.sku].filter(Boolean).join(" · ");
                     const colorCount = Array.isArray(product.colors) ? product.colors.filter((c) => c && (c.name || c.hex)).length : 0;
                     const swatches = Array.isArray(product.colors) ? product.colors.filter((c) => c && c.hex).slice(0, 6) : [];
                     // Regular 1-piece price, crossed out by the best volume-tier price.
@@ -712,6 +866,11 @@ function ApparelCatalogContent() {
                           {/* Info Body */}
                           <div className="apl-card-body" style={{ padding: "1.15rem", display: "flex", flexDirection: "column", flex: 1, justifyContent: "space-between" }}>
                             <div>
+                              {brandLine && (
+                                <div className="apl-card-brand" style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748B", textTransform: "uppercase", letterSpacing: "0.02em", marginBottom: "0.2rem" }}>
+                                  {brandLine}
+                                </div>
+                              )}
                               <h3 className="apl-card-title" style={{
                                 fontSize: "0.98rem",
                                 fontWeight: 800,
@@ -723,7 +882,7 @@ function ApparelCatalogContent() {
                                 WebkitBoxOrient: "vertical",
                                 overflow: "hidden"
                               }}>
-                                {product.name}
+                                {product.cardTitle || product.name}
                               </h3>
 
                               {swatches.length > 1 && (
@@ -735,11 +894,6 @@ function ApparelCatalogContent() {
                                 </div>
                               )}
 
-                              {product.sku && (
-                                <div className="apl-card-sku" style={{ fontSize: "0.75rem", color: "#94A3B8", marginBottom: "0.5rem" }}>
-                                  SKU: {product.sku}
-                                </div>
-                              )}
 
                               {product.description && (
                                 <p className="apl-card-desc" style={{
@@ -770,7 +924,7 @@ function ApparelCatalogContent() {
                             }}>
                               <div>
                                 <span style={{ fontSize: "0.7rem", color: hasSale ? "#DC2626" : "#64748B", display: "block", textTransform: "uppercase", fontWeight: 700 }}>
-                                  {hasSale ? `As low as · ${tierPricing.bestTierMinQty}+ pcs` : "Starting at"}
+                                  {hasSale ? "As low as" : "Starting at"}
                                 </span>
                                 <div style={{ display: "flex", alignItems: "baseline", gap: "0.35rem", flexWrap: "wrap" }}>
                                   {hasSale && (
@@ -796,7 +950,7 @@ function ApparelCatalogContent() {
                                   padding: "0.25rem 0.5rem",
                                   borderRadius: "6px"
                                 }}>
-                                  Min: {product.minimumOrderQuantity || product.moq || 12} pcs
+                                  {(product.minimumOrderQuantity || product.moq || 12) > 1 ? `Min: ${product.minimumOrderQuantity || product.moq || 12} pcs` : "No minimum"}
                                 </span>
                               </div>
                             </div>
@@ -905,8 +1059,32 @@ function ApparelCatalogContent() {
               </div>
 
               <div style={{ padding: "1rem 1.25rem", overflowY: "auto", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                {audienceCounts.length > 1 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", paddingBottom: "0.75rem", marginBottom: "0.25rem", borderBottom: "1px solid #F1F5F9" }}>
+                    {audienceCounts.map((a) => {
+                      const on = audience === a.id;
+                      return (
+                        <button key={a.id} aria-pressed={on} onClick={() => { setShopBy({ audience: on ? null : a.id }); setCurrentPage(1); }}
+                          style={{ padding: "0.45rem 0.85rem", borderRadius: "100px", fontSize: "0.82rem", fontWeight: on ? 700 : 500, color: on ? "#FFFFFF" : "#475569", background: on ? "#2563EB" : "#F1F5F9", border: "none", cursor: "pointer" }}>
+                          {a.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {colorCounts.length > 1 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", paddingBottom: "0.75rem", marginBottom: "0.25rem", borderBottom: "1px solid #F1F5F9" }}>
+                    {colorCounts.map((c) => {
+                      const on = color === c.id;
+                      return (
+                        <button key={c.id} aria-pressed={on} aria-label={c.name} title={c.name} onClick={() => setShopBy({ color: on ? null : c.id })}
+                          style={{ width: 30, height: 30, borderRadius: "50%", background: c.hex, border: on ? "2px solid #2563EB" : "1px solid #CBD5E1", boxShadow: on ? "0 0 0 2px #FFFFFF inset" : "none", cursor: "pointer", padding: 0 }} />
+                      );
+                    })}
+                  </div>
+                )}
                 <button
-                  onClick={() => { setSelectedCategory("all"); setMobileFilterOpen(false); }}
+                  onClick={() => { handleCategoryChange("all"); setMobileFilterOpen(false); }}
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -924,7 +1102,7 @@ function ApparelCatalogContent() {
                 >
                   <span>All Apparel Styles</span>
                   <span style={{ fontSize: "0.8rem", fontWeight: 700, color: selectedCategory === "all" ? "#2563EB" : "#64748B" }}>
-                    {products.length}
+                    {inShopBy.length}
                   </span>
                 </button>
 
@@ -932,8 +1110,8 @@ function ApparelCatalogContent() {
                   const isSelected = isActiveCategory(cat);
                   return (
                     <button
-                      key={cat.name}
-                      onClick={() => { setSelectedCategory(cat.name); setMobileFilterOpen(false); }}
+                      key={cat.id}
+                      onClick={() => { handleCategoryChange(cat.id); setMobileFilterOpen(false); }}
                       style={{
                         display: "flex",
                         alignItems: "center",

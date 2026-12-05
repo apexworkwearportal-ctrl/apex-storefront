@@ -12,6 +12,8 @@ import HowPriceWasCalculatedModal from "@/components/HowPriceWasCalculatedModal"
 import OptionOverridesEditor from "@/components/admin/OptionOverridesEditor";
 import { sanitizeOverrides } from "@/lib/product-options";
 import { adminFetch } from "@/lib/admin-fetch";
+import AdminProductTabs from "@/components/admin/AdminProductTabs";
+import MerchantListingTab from "@/components/admin/MerchantListingTab";
 
 export default function AdminProductEditPage({ params: paramsPromise }) {
   const params = use(paramsPromise);
@@ -20,6 +22,7 @@ export default function AdminProductEditPage({ params: paramsPromise }) {
   const router = useRouter();
 
   const [product, setProduct] = useState(null);
+  const [pageTab, setPageTab] = useState("details");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -599,7 +602,7 @@ export default function AdminProductEditPage({ params: paramsPromise }) {
           onClick={handleSave}
           className="btn btn-primary"
           disabled={saving}
-          style={{ display: "flex", alignItems: "center", gap: "0.5rem", padding: "0.75rem 1.75rem", fontWeight: 800 }}
+          style={{ display: pageTab === "details" ? "flex" : "none", alignItems: "center", gap: "0.5rem", padding: "0.75rem 1.75rem", fontWeight: 800 }}
         >
           {saving ? <Loader2 size={18} className="animate-spin" style={{ animation: "spin 1s linear infinite" }} /> : <Save size={18} />}
           {saving ? "Saving Changes..." : "Save Product"}
@@ -618,7 +621,10 @@ export default function AdminProductEditPage({ params: paramsPromise }) {
         </div>
       )}
 
-      <form onSubmit={handleSave} className="admin-form-grid">
+      <AdminProductTabs value={pageTab} onChange={setPageTab} />
+      {pageTab === "merchant" && <MerchantListingTab source="print" productId={productId} />}
+
+      <form onSubmit={handleSave} className="admin-form-grid" style={pageTab === "details" ? undefined : { display: "none" }}>
         {/* Left column: Content details */}
         <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
           
@@ -1595,7 +1601,9 @@ export default function AdminProductEditPage({ params: paramsPromise }) {
                 <span style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))", display: "block", marginTop: "0.25rem" }}>
                   {product?.isCustom 
                     ? "Base setup cost added to the paper & click pricing formula."
-                    : `Manually override starting price (cheapest calculations: $${parseFloat(product?.pricing?.startingPrice || 0).toFixed(2)}).`
+                    : product?.pricing?.auto?.price
+                      ? `Automatic starting price: ${Number(product.pricing.auto.price).toFixed(2)} (cheapest option combination, updated daily). It is used on product cards and Google; this field is only a fallback.`
+                      : "Used until the automatic starting price (cheapest option combination, updated daily) has been worked out."
                   }
                 </span>
               </div>

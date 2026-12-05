@@ -38,8 +38,11 @@ import {
   BadgeCheck
 } from "lucide-react";
 
-import { DEFAULT_MEGA_MENU, getMegaMenuIcon, buildMegaMenuFromCategories } from "@/lib/mega-menu";
+import { DEFAULT_MEGA_MENU, getMegaMenuIcon, buildMegaMenuFromCategories, isApparelMenu } from "@/lib/mega-menu";
 import { doc, getDoc } from "firebase/firestore";
+import ApparelMegaPanel, { ApparelMobileMenu } from "@/components/ApparelMegaPanel";
+
+// The Custom Apparel tab gets its own "Shop by" panel (components/ApparelMegaPanel.js).
 
 // Announcement messages
 const ANNOUNCEMENTS = [
@@ -889,6 +892,9 @@ export default function Header() {
                     zIndex: 150,
                     animation: "fadeIn 0.2s ease-in-out"
                   }}>
+                    {isApparelMenu(cat) ? (
+                      <ApparelMegaPanel onNavigate={() => setActiveMegaMenu(null)} />
+                    ) : (
                     <div style={{
                       maxWidth: "1380px",
                       margin: "0 auto",
@@ -992,6 +998,7 @@ export default function Header() {
                         </div>
                       )}
                     </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1094,6 +1101,8 @@ export default function Header() {
                 <Sparkles size={18} /> Design Custom Apparel
               </Link>
 
+              <ApparelMobileMenu onNavigate={() => setMenuOpen(false)} />
+
               {/* 3 Hour Printing Quick Rush Button */}
               <Link
                 href="/products?category=3-hour-printing"
@@ -1135,7 +1144,7 @@ export default function Header() {
                   Product Categories
                 </p>
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", paddingLeft: "0.5rem" }}>
-                  {megaMenu.map(cat => (
+                  {megaMenu.filter(cat => !isApparelMenu(cat)).map(cat => (
                     <Link
                       key={cat.id}
                       href={cat.href || `/products?category=${cat.id}`}

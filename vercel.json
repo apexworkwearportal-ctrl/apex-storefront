@@ -3,6 +3,10 @@
     {
       "path": "/api/sync",
       "schedule": "0 0 * * 0"
+    },
+    {
+      "path": "/api/cron/starting-prices",
+      "schedule": "0 8 * * *"
     }
   ]
 }

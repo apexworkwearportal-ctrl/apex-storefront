@@ -2,6 +2,35 @@ import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
 import { getShippingEstimate } from "@/lib/sinalite";
 import { normalizeCountryCode, normalizeStateCode, formatPostalCode } from "@/lib/location-data";
+import { orderKind } from "@/lib/order-splitter";
+
+// In-house orders ship with the classes from Admin → Settings (read only here).
+const DEFAULT_CLASSES = {
+  apparel: [
+    { id: "std-apparel", name: "Standard Apparel Shipping", basePrice: 9.99, perItemPrice: 1.50, deliveryDays: "5-7 days", active: true },
+    { id: "exp-apparel", name: "Express Apparel Shipping", basePrice: 19.99, perItemPrice: 3.00, deliveryDays: "2-3 days", active: true },
+    { id: "pickup-apparel", name: "Apparel Storefront Pickup", basePrice: 0, perItemPrice: 0, deliveryDays: "1-2 days", active: true },
+  ],
+  custom_print: [
+    { id: "std-custom-print", name: "Standard In-House Print Shipping", basePrice: 14.99, perItemPrice: 2.00, deliveryDays: "4-6 days", active: true },
+    { id: "exp-custom-print", name: "Express In-House Print Shipping", basePrice: 24.99, perItemPrice: 3.50, deliveryDays: "2-3 days", active: true },
+  ],
+};
+
+async function inHouseMethods(ord, kind) {
+  const doc = kind === "apparel" ? "apparelShipping" : "customShipping";
+  const snap = await adminDb.collection("settings").doc(doc).get();
+  const saved = snap.exists && Array.isArray(snap.data().classes) ? snap.data().classes : [];
+  const classes = (saved.length ? saved : DEFAULT_CLASSES[kind]).filter((c) => c.active !== false);
+  const qty = (ord.items || []).reduce((acc, i) => acc + (parseInt(i.quantity) || 1), 0);
+  return classes.map((c) => ({
+    serviceName: c.name || "In-House Shipping",
+    classId: c.id || null,
+    classType: kind,
+    price: parseFloat((parseFloat(c.basePrice || 0) + parseFloat(c.perItemPrice || 0) * Math.max(0, qty - 1)).toFixed(2)),
+    deliveryDays: c.deliveryDays || "3-5",
+  }));
+}
 
 /**
  * POST /api/admin/orders/shipping-methods
@@ -34,6 +63,20 @@ export async function POST(req) {
       return Response.json({
         error: `Order is already transmitted to SinaLite (Ref #${ord.sinaliteOrderId}). Shipping cannot be changed.`
       }, { status: 400 });
+    }
+
+    // Apparel and in-house print orders: the shipping classes from Settings.
+    const kind = orderKind(ord);
+    if (kind === "apparel" || kind === "custom_print") {
+      return Response.json({
+        success: true,
+        orderId,
+        source: kind,
+        currentMethod: ord.shippingMethod || ord.shippingAddress?.ShipMethod || "",
+        currentClassId: ord.shippingClassId || null,
+        originalShippingPrice: parseFloat(ord.totals?.shipping || 0),
+        methods: await inHouseMethods(ord, kind),
+      });
     }
 
     // Filter print items for SinaLite

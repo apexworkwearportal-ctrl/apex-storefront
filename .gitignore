@@ -51,3 +51,5 @@ countrie.txt
 /antigravity-build-prompt.md
 /antigravity-build-promptvf.md
 /EMAIL_TEMPLATES.md
+# Local S&S test storage (lib/ss-store.js)
+.data/
