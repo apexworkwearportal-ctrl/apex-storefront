@@ -5,6 +5,7 @@ import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState, Suspense } from "react";
 import Link from "next/link";
 import SiteRefreshWatcher from "@/components/admin/SiteRefreshWatcher";
+import { areaAllowsPath, areaHome } from "@/lib/admin-areas";
 import { 
   Menu,
   X,
@@ -158,11 +159,18 @@ function AdminNavList({ pathname, navSections }) {
 }
 
 export default function AdminLayout({ children }) {
-  const { user, userData, isAdmin, loading, logout } = useAuth();
+  const { user, userData, isAdmin, staffAreas, loading, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [searchQuery, setSearchQuery] = useState("");
   const [navOpen, setNavOpen] = useState(false);
+  // Limited staff (e.g. "Google Merchant only") see only their area. This is just the look of the
+  // panel: the server refuses everything else for them whatever the browser shows.
+  const isStaff = !isAdmin && staffAreas.length > 0;
+  const staffMayOpen = isStaff && areaAllowsPath(staffAreas, pathname);
+  useEffect(() => {
+    if (!loading && isStaff && !staffMayOpen) router.replace(areaHome(staffAreas));
+  }, [loading, isStaff, staffMayOpen, staffAreas, router]);
 
   // Phones: label every admin table cell with its column name so CSS can show rows as cards.
   useEffect(() => {
@@ -221,7 +229,7 @@ export default function AdminLayout({ children }) {
     );
   }
 
-  if (!isAdmin) {
+  if (!isAdmin && !staffMayOpen) {
     return (
       <div style={{
         minHeight: "100vh",
@@ -310,12 +318,14 @@ export default function AdminLayout({ children }) {
         { label: "SinaLite API Sync", href: "/admin/sync", icon: RefreshCw },
       ]
     }
-  ];
+  ].map((section) => (isStaff
+    ? { ...section, items: section.items.filter((item) => areaAllowsPath(staffAreas, item.href.split("?")[0].split("#")[0])) }
+    : section)).filter((section) => section.items.length);
 
   return (
     <div className={`admin-shell${navOpen ? " nav-open" : ""}`}>
       {/* Saves here reach the cached public site within seconds (lib/site-refresh.js). */}
-      <SiteRefreshWatcher />
+      {isAdmin && <SiteRefreshWatcher />}
       {/* Dark Enterprise Sidebar Navigation (Preserved Navy dark theme) */}
       <aside
         id="admin-sidebar"
@@ -393,7 +403,7 @@ export default function AdminLayout({ children }) {
             </div>
             <div style={{ overflow: "hidden", flex: 1 }}>
               <p style={{ fontWeight: 700, fontSize: "0.8rem", color: "#F8FAFC", margin: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {userData?.name || "Admin Operator"}
+                {userData?.name || (isStaff ? "Limited access" : "Admin Operator")}
               </p>
               <p style={{ color: "#64748B", fontSize: "0.7rem", margin: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 {user.email}
@@ -479,7 +489,7 @@ export default function AdminLayout({ children }) {
               System Operational
             </div>
 
-            <Link
+            {isAdmin && <Link
               href="/admin/products/new"
               className="btn btn-primary"
               style={{
@@ -491,7 +501,7 @@ export default function AdminLayout({ children }) {
               }}
             >
               <Plus size={15} /> <span className="admin-add-label">Add Product</span>
-            </Link>
+            </Link>}
           </div>
         </header>
 

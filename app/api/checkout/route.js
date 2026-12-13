@@ -5,6 +5,7 @@ import { sendOrderConfirmationEmail } from "@/lib/emails";
 import { splitOrderIfNeeded } from "@/lib/order-splitter";
 import { assignOrderCode } from "@/lib/order-finalize";
 import { validatePromo, getVerifiedUid } from "@/lib/promo-validation";
+import { isLocalMachine } from "@/lib/local-preview";
 import { priceCart } from "@/lib/checkout-pricing";
 import { computeShippingRates } from "@/lib/shipping-rates";
 
@@ -101,7 +102,10 @@ async function saveAddressToUserIfNeeded(userId, shippingAddress) {
 
 export async function POST(req) {
   try {
-    const { items: cartItems, shippingAddress, selectedShippingRate, userId, promoCode, isPickup, fulfillmentMethod } = await req.json();
+    const { items: cartItems, shippingAddress, selectedShippingRate, promoCode, isPickup, fulfillmentMethod } = await req.json();
+    // Whose order this is: the signed-in customer (verified ID token), otherwise a guest. A userId
+    // sent in the request is not trusted, so nobody can attach orders or addresses to someone else.
+    const userId = (await getVerifiedUid(req)) || "guest";
 
     const pickupOrder = isPickup || fulfillmentMethod === "pickup";
 
@@ -298,6 +302,12 @@ export async function POST(req) {
     const activeStripe = stripeConfig.stripe || stripe;
 
     if (!stripeConfig.enabled || !activeStripe) {
+      // The stand-in "paid" order below is for testing on this computer only. On the live site, no
+      // Stripe means no checkout: never an order marked paid without a payment.
+      if (!isLocalMachine()) {
+        console.error("Checkout refused: Stripe is not configured or is switched off.");
+        return Response.json({ error: "Checkout is temporarily unavailable. Please try again shortly or contact us." }, { status: 503 });
+      }
       console.warn("Stripe is not configured or disabled in Admin Settings. Creating mock completed order.");
       
       if (!adminDb) {

@@ -1,6 +1,7 @@
 import { getRawGroups, getRollLabelModel } from "@/lib/sinalite-catalog";
 import { buildOptionModel } from "@/lib/product-options";
 import { productOptionModel } from "@/lib/product-page-config";
+import { requireAdmin } from "@/lib/admin-auth";
 
 // Returns the customer-facing option model for a SinaLite product.
 // `optionGroups` / `defaultSelections` keep their previous shape (every group, including
@@ -22,6 +23,8 @@ export async function GET(req, { params }) {
       return Response.json({ kind: "roll-label", rollLabel, optionGroups: {}, groups: [], defaultSelections: rollLabel.defaults, rawGroups: {}, autoModel: { groups: [], optionGroups: {}, defaultSelections: {} } });
     }
     if (new URL(req.url).searchParams.get("raw") === "1") {
+      const authError = await requireAdmin(req);
+      if (authError) return authError;
       const rawGroups = await getRawGroups(id);
       return Response.json({ rawGroups, autoModel: buildOptionModel(rawGroups, {}) });
     }

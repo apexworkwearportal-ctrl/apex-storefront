@@ -4,9 +4,9 @@ import { useEffect, useState, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useCart } from "@/lib/cart-context";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { searchProducts } from "@/lib/catalog-search";
-import { getProductImage } from "@/lib/product-image";
+import { searchResultView } from "@/lib/search-results";
 import { 
   ShoppingCart, 
   User, 
@@ -83,6 +83,25 @@ export default function Header() {
   const searchRef = useRef(null);
   const megaMenuTimeoutRef = useRef(null);
 
+  // The search box shows what the shop page is searching for (?search=… in the address, so going
+  // back from a product brings it back too). Picking another category there clears it.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("search") || "";
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read the address once after mount
+    if (q) setSearchQuery(q);
+    const sync = (e) => setSearchQuery(typeof e.detail === "string" ? e.detail : "");
+    window.addEventListener("apex-search-sync", sync);
+    return () => window.removeEventListener("apex-search-sync", sync);
+  }, []);
+  const changeSearchQuery = (q) => setSearchQuery(q);
+  // Another page (e.g. a category from the menu) starts empty; a shop page that is searching fills it back in.
+  const pathname = usePathname();
+  const [searchPath, setSearchPath] = useState(pathname);
+  if (pathname !== searchPath) {
+    setSearchPath(pathname);
+    setSearchQuery("");
+  }
+
   // Cycle Announcements
   useEffect(() => {
     const timer = setInterval(() => {
@@ -137,21 +156,23 @@ export default function Header() {
   });
   const allMatches = searchQuery.trim() ? searchProducts(categoryFiltered, searchQuery, { categories }) : [];
   const matchingProducts = allMatches.slice(0, 6);
-  const categoryNameFor = (p) => {
-    if (p.isApparel) return p.category || "Custom Apparel";
-    const cat = categories.find(c => c.id === p.categoryId || c.id === p.categoryOverride || c.id === p.category);
-    return cat?.name || p.categoryName || "Print Product";
-  };
 
+  // Full results open in the shop that has them, with its search box filled in: the apparel shop
+  // (/apparel?search=…) when most matches are apparel, otherwise the print shop (/products?search=…).
+  const searchUrlFor = (q, matches) => {
+    const isApparelRoot = ["apparel", "custom-apparel", "apparel-promotional-wear"].includes(selectedSearchCat.toLowerCase());
+    if (selectedSearchCat !== "all" && !isApparelRoot) return `/products?search=${encodeURIComponent(q)}&category=${selectedSearchCat}`;
+    const apparel = matches.filter((p) => p.isApparel).length;
+    const goApparel = isApparelRoot || (apparel > 0 && apparel >= matches.length - apparel);
+    return goApparel ? `/apparel?search=${encodeURIComponent(q)}` : `/products?search=${encodeURIComponent(q)}`;
+  };
   const handleSearchSubmit = (e) => {
     e?.preventDefault();
     if (!searchQuery.trim() && selectedSearchCat === "all") return;
     setIsSearchFocused(false);
-    let url = `/products?search=${encodeURIComponent(searchQuery)}`;
-    if (selectedSearchCat !== "all") {
-      url += `&category=${selectedSearchCat}`;
-    }
-    router.push(url);
+    setMenuOpen(false);
+    if (!searchQuery.trim()) { router.push(`/products?category=${selectedSearchCat}`); return; }
+    router.push(searchUrlFor(searchQuery.trim(), allMatches));
   };
 
   const handleMouseEnterMegaMenu = (catId) => {
@@ -314,7 +335,7 @@ export default function Header() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => {
-                    setSearchQuery(e.target.value);
+                    changeSearchQuery(e.target.value);
                     setIsSearchFocused(true);
                   }}
                   onFocus={() => { loadSearchIndex(); setIsSearchFocused(true); }}
@@ -336,7 +357,7 @@ export default function Header() {
                 {searchQuery && (
                   <button
                     type="button"
-                    onClick={() => setSearchQuery("")}
+                    onClick={() => changeSearchQuery("")}
                     style={{
                       position: "absolute",
                       right: "0.75rem",
@@ -402,8 +423,8 @@ export default function Header() {
                         <button
                           key={tag}
                           onClick={() => {
-                            setSearchQuery(tag);
-                            router.push(`/products?search=${encodeURIComponent(tag)}`);
+                            changeSearchQuery(tag);
+                            router.push(searchUrlFor(tag, searchProducts(products, tag, { categories })));
                             setIsSearchFocused(false);
                           }}
                           style={{
@@ -433,10 +454,10 @@ export default function Header() {
                         <div style={{ padding: "0.6rem 1rem", backgroundColor: "hsl(var(--secondary-hsl) / 0.5)", fontSize: "0.75rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>
                           PRODUCT MATCHES ({allMatches.length})
                         </div>
-                        {matchingProducts.map((p) => (
+                        {matchingProducts.map((p) => { const v = searchResultView(p, searchQuery, categories); return (
                           <Link
                             key={p.id}
-                            href={p.isApparel ? `/apparel/${p.id}` : `/products/${p.id}`}
+                            href={v.href}
                             onClick={() => setIsSearchFocused(false)}
                             style={{
                               display: "flex",
@@ -451,21 +472,21 @@ export default function Header() {
                             className="search-item-hover"
                           >
                             <img
-                              src={getProductImage(p, "/Apex-Workwear-Logo-Horizontal.webp")}
-                              alt={p.name}
+                              src={v.image}
+                              alt={v.title}
                               style={{ width: "40px", height: "40px", objectFit: "contain", borderRadius: "6px", backgroundColor: "#f8fafc", padding: "2px" }}
                             />
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <p style={{ fontWeight: 600, fontSize: "0.875rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                {p.name}
+                                {v.title}
                               </p>
                               <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>
-                                {categoryNameFor(p)}
+                                {v.category}{v.colorName ? ` · ${v.colorName}` : ""}
                               </p>
                             </div>
 
                           </Link>
-                        ))}
+                        ); })}
                         <button
                           onClick={handleSearchSubmit}
                           style={{
@@ -955,7 +976,7 @@ export default function Header() {
                 <input
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => changeSearchQuery(e.target.value)}
                   placeholder="Search products..."
                   style={{
                     flex: 1,

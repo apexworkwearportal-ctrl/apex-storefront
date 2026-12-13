@@ -5,6 +5,7 @@
 // Toolbar in the shop archive's style (/products); the sort menu is the product page's dropdown.
 import { Children, useMemo, useState } from "react";
 import { ArrowUpDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { pageList } from "@/lib/page-list";
 import { SimpleListPicker } from "@/components/product-options/ProductOptions";
 
 export const SORTS = [
@@ -16,14 +17,6 @@ export const SORTS = [
 ];
 const SORT_GROUP = { key: "sort", label: "Sort by", options: SORTS };
 
-function pageList(current, total) {
-  const out = [];
-  for (let i = 1; i <= total; i++) {
-    if (i === 1 || i === total || Math.abs(i - current) <= 1) out.push(i);
-    else if (out[out.length - 1] !== "…") out.push("…");
-  }
-  return out;
-}
 
 // No price sorts last whichever way the list is sorted.
 const byPrice = (dir) => (a, b) => (a.price == null) - (b.price == null) || (a.price == null ? 0 : (a.price - b.price) * dir);

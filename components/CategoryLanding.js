@@ -14,6 +14,7 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import PagedGrid from "@/components/PagedGrid";
 import CategorySidebar from "@/components/CategorySidebar";
+import ApparelBrowser from "@/components/ApparelBrowser";
 import { jsonLdString } from "@/lib/seo-server";
 import { landingJsonLd } from "@/lib/landing-pages";
 
@@ -87,11 +88,38 @@ export default function CategoryLanding({ page }) {
   // Intro under the toolbar (the archive's grey description card).
   const introText = page.summary || page.lead || page.intro || "";
   const introCard = introText ? <div className="cl-intro"><p>{introText}</p></div> : null;
+  const cards = page.products.map((p) => (
+              <div key={p.id} className="card card-hover cl-pcard" style={{ position: "relative" }}>
+                {p.badge && <span className="cl-badge">{p.badge}</span>}
+                <Link href={p.href} className="cl-pcard-img" aria-label={p.name}>
+                  {p.image
+                    // eslint-disable-next-line @next/next/no-img-element
+                    ? <img src={p.image} alt={p.name} loading="lazy" width={400} height={300} />
+                    : <span style={{ display: "block", height: "100%", background: "hsl(var(--secondary-hsl) / .5)" }} />}
+                </Link>
+                <div className="cl-pcard-body" style={{ padding: "1.1rem 1.25rem", display: "flex", flexDirection: "column", flexGrow: 1, gap: "0.4rem" }}>
+                  {p.brand && <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", letterSpacing: "0.03em" }}>{p.brand}</span>}
+                  <Link href={p.href} style={{ textDecoration: "none", color: "inherit" }}>
+                    <h3 style={{ fontSize: "0.95rem", fontWeight: 700, lineHeight: 1.4, margin: 0 }}>{p.name}</h3>
+                  </Link>
+                  {p.blurb && (
+                    <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.8rem", lineHeight: 1.4, margin: 0, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{p.blurb}</p>
+                  )}
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", marginTop: "auto", paddingTop: "0.5rem" }}>
+                    <CardPrice price={p.price} salePrice={p.salePrice} apparel={isApparel} />
+                    <Link href={p.href} className="btn btn-primary cl-pcard-cta" style={{ fontSize: "0.75rem", padding: "0.45rem 0.95rem", borderRadius: "var(--radius-sm)" }}>
+                      {isApparel ? "Customize" : "Configure"}
+                    </Link>
+                  </div>
+                </div>
+              </div>
+));
   const sortKeys = page.products.map((p) => ({ name: p.name, price: p.salePrice || p.price || null, saving: p.price && p.salePrice ? 1 - p.salePrice / p.price : 0 }));
   return (
     <div className="cl-page" style={{ display: "flex", flexDirection: "column", minHeight: "100vh", backgroundColor: "hsl(var(--background-hsl))" }}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(landingJsonLd(page)) }} />
       <style>{`
+        .cl-rest { max-width: 1100px; margin: 0 auto; }
         .cl-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 2.5rem; align-items: start; }
         .cl-side { padding: 1.5rem !important; border: 1px solid hsl(var(--border-hsl)); display: flex; flex-direction: column; gap: .35rem; }
         .cl-side-h { font-size: 1.05rem; font-weight: 800; display: flex; align-items: center; justify-content: space-between; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid hsl(var(--border-hsl)); padding-bottom: .5rem; margin: 0 0 .65rem; color: hsl(var(--primary-hsl)); }
@@ -221,12 +249,21 @@ export default function CategoryLanding({ page }) {
       </section>
 
       <main className="cl-main">
-        <div className="cl-layout">
-          <CategorySidebar page={page} />
+        {/* Apparel: the same shop as /apparel (categories, gender, colour, fabric weight, colour search),
+            showing this category. Until it loads, plain cards (also what search engines read). */}
+        {isApparel && (
+          <section id="products" aria-labelledby="cl-prod-h" style={{ scrollMarginTop: "6rem", marginBottom: "2.75rem" }}>
+            <h2 id="cl-prod-h" className="sr-only">{page.subcategories.length ? `All ${page.name}` : `Custom ${page.name}`}</h2>
+            <ApparelBrowser lockedCategory={page.taxonomyKey} fallback={<div className="cl-grid">{cards}</div>} />
+          </section>
+        )}
+
+        <div className={isApparel ? "cl-rest" : "cl-layout"}>
+          {!isApparel && <CategorySidebar page={page} />}
 
           <div style={{ display: "flex", flexDirection: "column", gap: "2.75rem", minWidth: 0 }}>
 
-            <section id="products" aria-labelledby="cl-prod-h" style={{ scrollMarginTop: "6rem" }}>
+            {!isApparel && <section id="products" aria-labelledby="cl-prod-h" style={{ scrollMarginTop: "6rem" }}>
               <h2 id="cl-prod-h" className="sr-only">{page.subcategories.length ? `All ${page.name}` : isApparel ? `Custom ${page.name}` : page.name}</h2>
               {page.products.length === 0 ? (
                 <div className="card" style={{ textAlign: "center", color: "hsl(var(--muted-hsl))" }}>
@@ -235,35 +272,10 @@ export default function CategoryLanding({ page }) {
                 </div>
               ) : (
                 <PagedGrid perPage={isApparel ? 16 : 12} sortKeys={sortKeys} intro={introCard} searchPlaceholder={`Search ${page.name.toLowerCase()}...`}>
-                  {page.products.map((p) => (
-                    <div key={p.id} className="card card-hover cl-pcard" style={{ position: "relative" }}>
-                      {p.badge && <span className="cl-badge">{p.badge}</span>}
-                      <Link href={p.href} className="cl-pcard-img" aria-label={p.name}>
-                        {p.image
-                          // eslint-disable-next-line @next/next/no-img-element
-                          ? <img src={p.image} alt={p.name} loading="lazy" width={400} height={300} />
-                          : <span style={{ display: "block", height: "100%", background: "hsl(var(--secondary-hsl) / .5)" }} />}
-                      </Link>
-                      <div className="cl-pcard-body" style={{ padding: "1.1rem 1.25rem", display: "flex", flexDirection: "column", flexGrow: 1, gap: "0.4rem" }}>
-                        {p.brand && <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", letterSpacing: "0.03em" }}>{p.brand}</span>}
-                        <Link href={p.href} style={{ textDecoration: "none", color: "inherit" }}>
-                          <h3 style={{ fontSize: "0.95rem", fontWeight: 700, lineHeight: 1.4, margin: 0 }}>{p.name}</h3>
-                        </Link>
-                        {p.blurb && (
-                          <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.8rem", lineHeight: 1.4, margin: 0, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{p.blurb}</p>
-                        )}
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", marginTop: "auto", paddingTop: "0.5rem" }}>
-                          <CardPrice price={p.price} salePrice={p.salePrice} apparel={isApparel} />
-                          <Link href={p.href} className="btn btn-primary cl-pcard-cta" style={{ fontSize: "0.75rem", padding: "0.45rem 0.95rem", borderRadius: "var(--radius-sm)" }}>
-                            {isApparel ? "Customize" : "Configure"}
-                          </Link>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                  {cards}
                 </PagedGrid>
               )}
-            </section>
+            </section>}
 
             {page.subcategories.length > 0 && (
               <section aria-labelledby="cl-sub-h">

@@ -19,7 +19,8 @@ export default function CacheBadge({ builtAt }) {
   }, []);
   const built = new Date(builtAt);
   return (
-    <div style={{ position: "fixed", left: 12, bottom: 12, zIndex: 9999, background: "#0f172a", color: "#fff", font: "12px/1.4 system-ui, sans-serif", padding: "6px 10px", borderRadius: 8, boxShadow: "0 2px 8px rgba(0,0,0,.25)", pointerEvents: "none" }}>
+    // Top centre, over the announcement strip: clear of sticky price bars and buttons at the bottom.
+    <div style={{ position: "fixed", left: "50%", top: 0, transform: "translateX(-50%)", zIndex: 9999, background: "rgba(15,23,42,.85)", color: "#fff", font: "11px/1.4 system-ui, sans-serif", padding: "3px 9px", borderRadius: "0 0 8px 8px", whiteSpace: "nowrap", pointerEvents: "none" }}>
       Cached copy{now ? ` · built ${built.toLocaleTimeString()} (${ago(now - built.getTime())})` : ""}
     </div>
   );

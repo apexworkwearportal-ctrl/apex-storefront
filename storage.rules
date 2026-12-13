@@ -33,7 +33,9 @@ service firebase.storage {
     }
 
     match /uploads/{allPaths=**} {
-      allow read: if true;
+      // A known file can be opened; the folder can't be listed by visitors.
+      allow get: if true;
+      allow list: if isAdmin();
       allow write: if isAdmin() && (request.resource == null || isAllowedFile());
     }
 

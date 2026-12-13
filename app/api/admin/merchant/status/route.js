@@ -6,14 +6,14 @@
 //   POST { action: "linkAll" } → the same for every Google item matched to a product (by SKU,
 //        website feed or page link) that isn't linked yet.
 // Both only change website data (the products' Google Merchant tabs); nothing changes in Google.
-import { requireAdmin } from "@/lib/admin-auth";
+import { requireAccess, requireAdmin } from "@/lib/admin-auth";
 import { getMerchantStatus, resetMerchantStatusCache } from "@/lib/merchant-status";
 import { getListing, saveListing } from "@/lib/merchant-store";
 
 const noStore = { "Cache-Control": "no-store" };
 
 export async function GET(req) {
-  const authError = await requireAdmin(req);
+  const authError = await requireAccess(req, "merchant");
   if (authError) return authError;
   try {
     const refresh = new URL(req.url).searchParams.get("refresh") === "1";

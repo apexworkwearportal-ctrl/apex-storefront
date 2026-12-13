@@ -7,6 +7,7 @@ import { db } from "@/lib/firebase";
 import { doc, getDoc } from "firebase/firestore";
 import { useCart } from "@/lib/cart-context";
 import { useAuth } from "@/lib/auth-context";
+import { adminFetch } from "@/lib/admin-fetch";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ShoppingBag, Loader2, Sparkles, FileText, Calculator, Upload, Trash2, Mail } from "lucide-react";
@@ -343,14 +344,15 @@ export default function ProductDetailPage({ params: paramsPromise }) {
       return;
     }
     // Already priced for exactly this selection (the price the server put in the page).
-    if (priceData?.selectionKey === selectionKey && priceResult.key === selectionKey && priceResult.status === "ok") return;
+    // (An admin asks once more, signed in, to get the cost breakdown the public price leaves out.)
+    if (priceData?.selectionKey === selectionKey && priceResult.key === selectionKey && priceResult.status === "ok" && (!isAdmin || priceData.rawBaseCost !== undefined)) return;
     const controller = new AbortController();
     const keyAtRequest = selectionKey;
 
     const timer = setTimeout(async () => {
       try {
         const optionIds = Object.values(selectedOptions).map(id => parseInt(id, 10));
-        const res = await fetch("/api/price", {
+        const res = await (isAdmin ? adminFetch : fetch)("/api/price", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
@@ -385,7 +387,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
       controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectionKey, product, loadingOptions, allSelected, productId]);
+  }, [selectionKey, product, loadingOptions, allSelected, productId, isAdmin]);
 
   // Availability for SinaLite products: corrects the selection to a priced combination
   // (e.g. after a size change) and returns per-quantity / per-turnaround prices.
@@ -763,7 +765,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
               />
 
               {/* Admin-only: SinaLite cost, markup & customer price (collapsed) */}
-              {isAdmin && !product.isCustom && displayStatus === "ok" && priceData && (
+              {isAdmin && !product.isCustom && displayStatus === "ok" && priceData && priceData.rawBaseCost !== undefined && (
                 <details className="po-details">
                   <summary>🔒 Admin pricing comparison (supplier)</summary>
                   <div className="po-details-body" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "0.75rem 1rem", fontSize: "0.85rem" }}>

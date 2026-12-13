@@ -762,10 +762,19 @@ input[type="number"] {
 .apl-hero-row { display: flex; flex-direction: column; gap: 1.5rem; }
 .apl-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; width: 100%; }
 .apl-container { max-width: 1300px; width: 100%; margin: 0 auto; padding: 1.5rem 1rem 2.5rem; flex: 1; }
-.apl-actions { display: flex; align-items: center; gap: 0.75rem; width: 100%; }
-.apl-filter-btn { flex: 1 1 auto; justify-content: center; }
-.apl-sort { flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
-.apl-sort select { min-width: 0; max-width: 100%; }
+/* Toolbar actions: phones = Filters + Sort side by side under the search; wider = sort on the right */
+.apl-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 0.6rem; width: 100%; }
+.apl-filter-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; min-height: 2.6rem; padding: 0 1rem; border: 1px solid hsl(var(--border-hsl)); border-radius: var(--radius-sm); background: #fff; font-size: 0.9rem; font-weight: 700; color: hsl(var(--foreground-hsl)); cursor: pointer; white-space: nowrap; }
+.apl-sort { display: flex; align-items: center; gap: 0.5rem; min-width: 0; color: hsl(var(--muted-hsl)); }
+.apl-sort .po-group { width: 100%; min-width: 0; }
+.apl-sort .po-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.apl-sort .po-qty-trigger { min-height: 2.6rem; font-size: 0.9rem; }
+.apl-sort .po-qty-row { font-size: 0.9rem; padding: 0.6rem 0.75rem; }
+.apl-sort-icon { display: none; flex-shrink: 0; }
+.apl-sort .po-qty-pop { left: auto; min-width: 230px; }
+.apl-sort .po-simple-label { white-space: nowrap; }
+.apl-sheet-body > button { order: 4; }
+.apl-sheet-h { width: 100%; margin: 0 0 0.15rem; font-size: 0.72rem; font-weight: 800; color: #64748B; text-transform: uppercase; letter-spacing: 0.06em; }
 .apl-pills { display: flex; align-items: center; gap: 0.4rem; overflow-x: auto; padding-bottom: 0.6rem; margin: -0.5rem 0 0.75rem; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .apl-pills::-webkit-scrollbar { display: none; }
 .apl-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; align-items: start; }
@@ -776,6 +785,11 @@ input[type="number"] {
 .apl-swatch { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgb(15 23 42 / 0.18); flex-shrink: 0; }
 .apl-swatch-more { font-size: 0.72rem; font-weight: 700; color: #64748B; margin-left: 0.15rem; }
 .apl-desktop-only { display: none !important; }
+.apl-card-incl { display: block; margin-top: 0.1rem; font-size: 0.72rem; font-weight: 500; color: #64748B; letter-spacing: 0.01em; }
+/* Search + sort card above the product grid (same look as the category pages) */
+.apl-toolbar { padding: 1rem 1.25rem !important; display: flex; flex-wrap: wrap; gap: 0.85rem 1rem; align-items: center; justify-content: space-between; border: 1px solid hsl(var(--border-hsl)); margin-bottom: 1.5rem; }
+/* Inside a category page: that page sets the width and spacing */
+.apl-container.apl-embedded { max-width: none; padding: 0 !important; }
 
 /* Phones: compact two-up cards */
 @media (max-width: 639px) {
@@ -790,8 +804,9 @@ input[type="number"] {
 }
 @media (min-width: 640px) {
   .apl-container { padding: 2.5rem 1.5rem 3rem; }
-  .apl-actions { width: auto; justify-content: flex-end; }
-  .apl-filter-btn, .apl-sort { flex: 0 0 auto; }
+  .apl-actions { display: flex; width: auto; justify-content: flex-end; gap: 0.75rem; }
+  .apl-sort .po-group { width: 220px; }
+  .apl-sort-icon { display: block; }
   .apl-stats { display: flex; width: auto; }
   .apl-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1.25rem; }
   .apl-pagination { margin-top: 3rem; }
@@ -818,9 +833,19 @@ input[type="number"] {
    Apparel product page (apd-*) + visual customizer (avc-*): phone layout
    ========================================================================== */
 .avc-step-short { display: none; }
+.avc-sticky { display: none; }
+@media (max-width: 639px) {
+  .avc-sticky { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 1rem calc(0.65rem + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid hsl(var(--border-hsl)); box-shadow: 0 -6px 20px rgb(0 0 0 / 0.08); }
+  .avc-sticky-price { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+  .avc-sticky-price strong { font-size: 1.3rem; font-weight: 900; color: hsl(var(--foreground-hsl)); transition: opacity 0.15s; }
+  .avc-sticky-price div span { font-size: 0.75rem; font-weight: 600; color: hsl(var(--muted-hsl)); }
+  .avc-sticky-note { font-size: 0.72rem; color: hsl(var(--muted-hsl)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .avc-sticky-btn { flex: none; padding: 0.75rem 1.4rem; font-weight: 800; }
+}
 .apd-crumbs > * { flex-shrink: 0; }
 .apd-crumb-current { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; }
 .apd-crumbs { white-space: nowrap; overflow: hidden; }
+
 
 @media (max-width: 639px) {
   .apd-top { padding: 0.9rem 1rem !important; }
@@ -837,15 +862,24 @@ input[type="number"] {
   .apd-related-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 0.75rem !important; }
   .apd-related-name { font-size: 0.82rem !important; }
 
-  .avc-root { gap: 1.25rem !important; }
-  .avc-steps { flex-direction: column; align-items: stretch !important; gap: 0.7rem; padding: 0.8rem 0.9rem !important; }
-  .avc-steps-nav { justify-content: space-between; gap: 0.4rem !important; }
-  .avc-steps-nav button { font-size: 0.88rem !important; padding: 0.25rem 0 !important; }
+  .avc-root { gap: 1rem !important; }
+  /* Compact steps; the price lives in the sticky bar */
+  .avc-steps { flex-direction: column; align-items: stretch !important; gap: 0.35rem; padding: 0.5rem 0.75rem !important; border-radius: 10px !important; }
+  .avc-steps-nav { justify-content: flex-start; gap: 0.6rem !important; }
+  .avc-steps-nav button { font-size: 0.8rem !important; padding: 0.1rem 0 !important; gap: 0.35rem !important; }
+  .avc-steps-nav button > span:first-child { width: 20px !important; height: 20px !important; font-size: 0.66rem !important; }
+  .avc-step-arrow { font-size: 0.9rem !important; }
+  .avc-total-price, .avc-total-incl { display: none !important; }
+  .avc-total { border-top: 0 !important; padding-top: 0 !important; }
+  .apd-title { font-size: 1.15rem !important; }
+  .avc-intro > div { gap: 0.45rem !important; padding-bottom: 0.9rem !important; }
+  .avc-next-inline { display: none; }
+  .apd-main { padding-bottom: 6.5rem !important; }
   .avc-step-full { display: none; }
   .avc-step-short { display: inline; }
   .avc-total { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.75rem; text-align: left !important; border-top: 1px solid #F1F5F9; padding-top: 0.6rem; }
   .avc-total > div { justify-content: flex-start !important; }
-  .avc-guarantees { grid-template-columns: minmax(0, 1fr) !important; gap: 0.5rem !important; }
+  .avc-guarantees { display: none !important; }
   .avc-swatches { gap: 0.6rem !important; }
   .avc-swatches > button { width: 36px !important; height: 36px !important; }
   .avc-tiers { gap: 0.4rem !important; }

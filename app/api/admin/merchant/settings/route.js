@@ -1,12 +1,12 @@
 // Admin: Google Merchant settings (standard logo for S&S Google prices, handling times,
 // whether print products join the website feed by default).
-import { requireAdmin } from "@/lib/admin-auth";
+import { requireAccess, requireAdmin } from "@/lib/admin-auth";
 import { getMerchantSettings, merchantStoreMode, saveMerchantSettings } from "@/lib/merchant-store";
 
 const noStore = { "Cache-Control": "no-store" };
 
 export async function GET(req) {
-  const authError = await requireAdmin(req);
+  const authError = await requireAccess(req, "merchant");
   if (authError) return authError;
   try {
     return Response.json({ settings: await getMerchantSettings(), storeMode: merchantStoreMode() }, { headers: noStore });

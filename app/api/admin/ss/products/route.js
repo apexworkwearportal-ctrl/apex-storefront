@@ -11,6 +11,7 @@ import { generateSsSeo } from "@/lib/apparel-seo";
 import { chestFromSizeChart, printTemplateKeyFor, sanitizeCalibration } from "@/lib/apparel-print-templates";
 import { ssErrorResponse } from "@/lib/ss-route-helpers";
 import { cleanMethods, methodsFor } from "@/lib/decoration-pricing";
+import { sortSizes } from "@/lib/size-order";
 
 const SEO_FIELDS = { seoTitle: 70, metaDescription: 170, shortDescription: 400, longDescription: 6000, merchantTitle: 150 };
 
@@ -35,7 +36,7 @@ function summary(p, settings) {
     categoryKeys: (pub.categoryPaths || []).map(taxonomyKey),
     categoryAutoLabel: apparelCategoryPaths({ ...p, categoryOverride: null }).map(taxonomyLabel).join(", "),
     colors: (p.colors || []).length,
-    sizes: (p.sizes || []).map((s) => s.name),
+    sizes: sortSizes(p.sizes || []).map((s) => s.name),
     minCost: costs.length ? Math.min(...costs) : null,
     maxCost: costs.length ? Math.max(...costs) : null,
     // What the shop shows ("from", with decoration), not the garment-only price saved at import.
