@@ -9,19 +9,54 @@ import { useCart } from "@/lib/cart-context";
 import { useAuth } from "@/lib/auth-context";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ShoppingBag, Loader2, Sparkles, FileCheck, Eye, FileText, CheckCircle2, Layers, ShieldCheck, Calculator } from "lucide-react";
+import { ArrowLeft, ShoppingBag, Loader2, Sparkles, FileText, Calculator, Upload, Trash2, Mail } from "lucide-react";
 import { motion } from "framer-motion";
-import PrintProofModal from "@/components/PrintProofModal";
+import ArtworkPreview from "@/components/ArtworkPreview";
+import { ProductBreadcrumbs, ProductSsrSummary, useInitialProduct } from "@/components/InitialProduct";
 import HowPriceWasCalculatedModal from "@/components/HowPriceWasCalculatedModal";
 import { buildCustomModel, cheapestCustomSelection, computeCustomPrice as computeCustomPriceFor, normalizeCustomPrintSettings } from "@/lib/custom-product-options";
 import { findGroupKey, selectedQuantity } from "@/lib/product-options";
 import { OptionGroup, QuantityPicker, PriceBlock, StickyPriceBar } from "@/components/product-options/ProductOptions";
 import RollLabelOptions from "@/components/product-options/RollLabelOptions";
-import { rollLabelIssues, rollLabelQuantity, rollLabelSupplierOptions, rollLabelSummary, rollLabelDimensions } from "@/lib/roll-labels";
+import { rollLabelIssues, rollLabelQuantity, rollLabelSupplierOptions, rollLabelSummary } from "@/lib/roll-labels";
 
-/** Stable key for a selection object, used to discard stale responses. */
-function selectionKeyOf(sel, omit = []) {
-  return JSON.stringify(Object.keys(sel || {}).filter((k) => !omit.includes(k)).sort().map((k) => [k, String(sel[k])]));
+import { selectionKeyOf } from "@/lib/selection-key";
+
+const DEFAULT_CUSTOM_PRINT_SETTINGS = {
+  colorClickCharge: 0.045,      // $/click for color
+  grayscaleClickCharge: 0.01,  // $/click for b&w / grayscale
+  markupMultiplier: 3.0        // Multiplier over cost (e.g. 2.0 = 2x)
+};
+
+/**
+ * Starting state from the server (lib/product-page-config.js): the product, its options opened on the
+ * cheapest combination and that combination's price. With it the page renders complete on the server
+ * (and from the cache) and never fetches the first price in the browser. Null: load in the browser.
+ */
+function startingState(config) {
+  if (!config?.product) return null;
+  const product = config.product;
+  if (product.isCustom) {
+    const settings = config.customPrintSettings || DEFAULT_CUSTOM_PRINT_SETTINGS;
+    const customModel = buildCustomModel(product);
+    const cheapest = cheapestCustomSelection(product, settings, customModel);
+    return {
+      product, customPrintSettings: settings, rollLabel: null,
+      optionGroups: customModel.optionGroups, optionModel: customModel.groups,
+      selectedOptions: cheapest ? { ...customModel.defaultSelections, ...cheapest.selection } : customModel.defaultSelections,
+      priceData: null, priceResult: { key: null, status: "loading", error: "" },
+    };
+  }
+  const o = config.options || {};
+  const price = config.initialPrice;
+  return {
+    product, customPrintSettings: DEFAULT_CUSTOM_PRINT_SETTINGS,
+    rollLabel: o.kind === "roll-label" ? o.rollLabel : null,
+    optionGroups: o.optionGroups || {}, optionModel: o.groups || [],
+    selectedOptions: o.defaultSelections || {},
+    priceData: price ? { ...price.data, selectionKey: price.key } : null,
+    priceResult: price ? { key: price.key, status: "ok", error: "" } : { key: null, status: "loading", error: "" },
+  };
 }
 
 function FormattedDescription({ content, style }) {
@@ -56,21 +91,23 @@ export default function ProductDetailPage({ params: paramsPromise }) {
   const { addToCart } = useCart();
   const { user, isAdmin } = useAuth();
 
-  const [product, setProduct] = useState(null);
-  const [loadingProduct, setLoadingProduct] = useState(true);
+  const initialProduct = useInitialProduct(); // from the server layout (SEO summary + page config)
+  const [start] = useState(() => startingState(initialProduct?.config));
+  const [product, setProduct] = useState(start?.product ?? null);
+  const [loadingProduct, setLoadingProduct] = useState(!start);
   const [error, setError] = useState("");
 
   // Configurator states
-  const [optionGroups, setOptionGroups] = useState({});
-  const [loadingOptions, setLoadingOptions] = useState(true);
-  const [selectedOptions, setSelectedOptions] = useState({}); // { [groupName]: optionId }
-  const [priceData, setPriceData] = useState(null);
+  const [optionGroups, setOptionGroups] = useState(start?.optionGroups ?? {});
+  const [loadingOptions, setLoadingOptions] = useState(!start);
+  const [selectedOptions, setSelectedOptions] = useState(start?.selectedOptions ?? {}); // { [groupName]: optionId }
+  const [priceData, setPriceData] = useState(start?.priceData ?? null);
   // Display model: [{ key, label, kind, display, visible, options: [{ id, name, label, recommended }] }]
-  const [optionModel, setOptionModel] = useState([]);
+  const [optionModel, setOptionModel] = useState(start?.optionModel ?? []);
   // Roll labels (typed-in size, see lib/roll-labels.js): their model, else null.
-  const [rollLabel, setRollLabel] = useState(null);
+  const [rollLabel, setRollLabel] = useState(start?.rollLabel ?? null);
   // Result of the last /api/price call, tagged with the selection it was made for.
-  const [priceResult, setPriceResult] = useState({ key: null, status: "loading", error: "" }); // status: ok | unavailable | error
+  const [priceResult, setPriceResult] = useState(start?.priceResult ?? { key: null, status: "loading", error: "" }); // status: ok | unavailable | error
   // Last availability response: { requestKey, available, selection, quantities, turnarounds }
   const [availability, setAvailability] = useState(null);
   const [correctionNote, setCorrectionNote] = useState("");
@@ -79,21 +116,14 @@ export default function ProductDetailPage({ params: paramsPromise }) {
   const [activeImageIdx, setActiveImageIdx] = useState(0);
 
   // Global custom print settings
-  const [customPrintSettings, setCustomPrintSettings] = useState({
-  colorClickCharge: 0.045,      // $/click for color
-  grayscaleClickCharge: 0.01,  // $/click for b&w / grayscale
-  markupMultiplier: 3.0        // Multiplier over cost (e.g. 2.0 = 2x)
-  });
+  const [customPrintSettings, setCustomPrintSettings] = useState(start?.customPrintSettings ?? DEFAULT_CUSTOM_PRINT_SETTINGS);
 
-  // File Upload & Print Proof states
+  // Artwork is optional: upload now, or order without it and send it later.
   const [uploadingFile, setUploadingFile] = useState(false);
-  const [artworkFiles, setArtworkFiles] = useState([]); // Array of { name, url }
-  const [selectedArtworkForProof, setSelectedArtworkForProof] = useState(null);
+  const [artworkFiles, setArtworkFiles] = useState([]); // Array of { name, url, previewUrl (this browser only) }
+  const [artworkLater, setArtworkLater] = useState(false);
   const [uploadError, setUploadError] = useState("");
-  const [proofModalOpen, setProofModalOpen] = useState(false);
-  const [proofApproved, setProofApproved] = useState(false);
   const [calculationModalOpen, setCalculationModalOpen] = useState(false);
-  const [proofDetails, setProofDetails] = useState(null);
 
   // Compute selection validation states
   const totalGroupsCount = Object.keys(optionGroups).length;
@@ -102,75 +132,6 @@ export default function ProductDetailPage({ params: paramsPromise }) {
   const allSelected = rollLabel
     ? Object.keys(rollIssues).length === 0
     : totalGroupsCount > 0 && selectedCount === totalGroupsCount;
-
-  // Derive the currently selected size dimensions for the print proof frame.
-  // Handles both Custom Print products (where ID is often the size string) and
-  // SinaLite API products (where ID is numeric e.g. 48102, and name is "24 x 36").
-  // Automatically detects any group containing "size" or "dimension", falls back to scanning
-  // all selected options, and finally product name.
-  const selectedSizeDimensions = useMemo(() => {
-    if (rollLabel) {
-      const d = rollLabelDimensions(rollLabel, selectedOptions);
-      if (d) return { w: d.w, h: d.h, sizeName: d.shape === "circle" ? `${d.w}" diameter` : `${d.w}" × ${d.h}"` };
-    }
-    let matchedName = "";
-    const dimRegex = /(\d+(?:\.\d+)?)\s*["\u2019\u201d']?\s*[xX\u00d7]\s*(\d+(?:\.\d+)?)/;
-
-    // 1. Look for group named "Size", "Sizes", "Flat Size", "Finished Size", "Dimensions", etc.
-    const sizeGroupEntry = Object.entries(optionGroups).find(([gName]) => {
-      const lower = gName.toLowerCase();
-      return lower === "size" || lower === "sizes" || lower.includes("size") || lower.includes("dimension");
-    });
-
-    if (sizeGroupEntry) {
-      const [gName, opts] = sizeGroupEntry;
-      const selectedVal = selectedOptions[gName];
-      if (selectedVal !== undefined && selectedVal !== null && selectedVal !== "") {
-        const match = (opts || []).find(o => String(o.id) === String(selectedVal) || String(o.name) === String(selectedVal));
-        if (match?.name) {
-          matchedName = match.name;
-        } else if (typeof selectedVal === "string" && dimRegex.test(selectedVal)) {
-          matchedName = selectedVal;
-        }
-      }
-    }
-
-    // 2. If not found in a size group, check all other selected options for any dimension string
-    if (!matchedName || !dimRegex.test(matchedName)) {
-      for (const [gName, opts] of Object.entries(optionGroups)) {
-        const selectedVal = selectedOptions[gName];
-        if (!selectedVal) continue;
-        const match = (opts || []).find(o => String(o.id) === String(selectedVal) || String(o.name) === String(selectedVal));
-        const candidate = match?.name || (typeof selectedVal === "string" ? selectedVal : "");
-        if (dimRegex.test(candidate)) {
-          matchedName = candidate;
-          break;
-        }
-      }
-    }
-
-    // 3. Fallback to product title if it includes a dimension (e.g. "Yard Signs 18x24")
-    const prodTitle = product?.name || product?.sinalite?.name || "";
-    if ((!matchedName || !dimRegex.test(matchedName)) && prodTitle) {
-      if (dimRegex.test(prodTitle)) {
-        matchedName = prodTitle;
-      }
-    }
-
-    // 4. Parse width and height from the matched string
-    if (matchedName) {
-      const m = String(matchedName).match(dimRegex);
-      if (m) {
-        const w = parseFloat(m[1]);
-        const h = parseFloat(m[2]);
-        if (w > 0 && h > 0) {
-          return { w, h, sizeName: `${w}" × ${h}"` };
-        }
-      }
-    }
-
-    return { w: 3.5, h: 2.0, sizeName: `3.5" × 2"` }; // default: business card
-  }, [optionGroups, selectedOptions, product, rollLabel]);
 
   // Compute custom product price with useMemo using the Custom Print Pricing Engine
   // Custom Print Pricing Engine for any selection (math unchanged; also used for per-unit quantity labels).
@@ -184,6 +145,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
   const effectivePriceData = product?.isCustom ? customCalculatedPrice : priceData;
 
   const handleAddToCart = () => {
+    if (uploadingFile) return;
     if (!product || !effectivePriceData || !allSelected) return;
     // SinaLite: only add a price that was confirmed for exactly this selection
     if (!product.isCustom && (priceStatus !== "ok" || priceData?.selectionKey !== selectionKeyOf(selectedOptions))) return;
@@ -191,13 +153,6 @@ export default function ProductDetailPage({ params: paramsPromise }) {
     // Guard: never add a $0.00 item — this combination is unavailable
     const resolvedPrice = parseFloat(effectivePriceData.price || effectivePriceData.price?.price || 0);
     if (resolvedPrice <= 0) return;
-
-    // Print Proof Enforcement
-    if (artworkFiles.length > 0 && !proofApproved) {
-      setSelectedArtworkForProof(artworkFiles[0]);
-      setProofModalOpen(true);
-      return;
-    }
 
     // Build configuration summary string
     const optionSummaries = rollLabel ? [rollLabelSummary(rollLabel, selectedOptions)] : [];
@@ -215,13 +170,6 @@ export default function ProductDetailPage({ params: paramsPromise }) {
     const computedSalePrice = hasSale ? Math.round(resolvedPrice * (1 - resolvedSaleDiscount / 100) * 100) / 100 : null;
     const finalCartPrice = computedSalePrice !== null ? computedSalePrice : resolvedPrice;
 
-    const hasArtworkWarnings = Boolean(
-      proofDetails?.hasWarnings ||
-      proofDetails?.preflight?.hasWarnings ||
-      (proofDetails?.preflight?.issues && proofDetails.preflight.issues.length > 0) ||
-      artworkFiles.some(f => f.hasWarnings)
-    );
-
     const cartItem = {
       productId: product.isCustom ? productId : parseInt(productId),
       name: product.name || product.sinalite?.name,
@@ -229,6 +177,8 @@ export default function ProductDetailPage({ params: paramsPromise }) {
       categoryId: product.categoryId || product.category || null,
       // Roll labels: the option map SinaLite takes for pricing and orders ({ shape, width, length, stock, ... }).
       selectedOptionMap: rollLabel ? rollLabelSupplierOptions(rollLabel, selectedOptions) : selectedOptions,
+      // Roll labels: the choices as made on the page, so checkout can price them again.
+      rollLabelSelection: rollLabel ? { ...selectedOptions } : null,
       selectedOptionIds: rollLabel ? [] : product.isCustom ? Object.values(selectedOptions) : Object.values(selectedOptions).map(id => parseInt(id)),
       optionSummary: optionSummaries.join(" | "),
       price: finalCartPrice,
@@ -236,13 +186,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
       saleDiscountPercent: hasSale ? resolvedSaleDiscount : null,
       unitPrice: effectivePriceData.unitPrice || null,
       quantity: 1, // 1 ordered job bundle
-      artworkFiles: artworkFiles.map(af => ({
-        ...af,
-        hasWarnings: Boolean(af.hasWarnings || hasArtworkWarnings),
-        preflightIssues: af.preflightIssues || proofDetails?.preflight?.issues || []
-      })),
-      proofDetails: proofDetails,
-      hasArtworkWarnings: hasArtworkWarnings,
+      artworkFiles: artworkLater ? [] : artworkFiles.map(({ name, url }) => ({ name, url })),
       fulfillmentOption: product.fulfillmentOption || "shipping_only",
       isCustom: !!product.isCustom,
       isApparel: false
@@ -253,6 +197,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
   };
 
   useEffect(() => {
+    if (start) return; // the server sent everything (startingState)
     const fetchProductAndOptions = async () => {
       setLoadingProduct(true);
       setLoadingOptions(true);
@@ -379,6 +324,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
     };
 
     fetchProductAndOptions();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productId, router]);
 
   const selectionKey = useMemo(() => selectionKeyOf(selectedOptions), [selectedOptions]);
@@ -396,6 +342,8 @@ export default function ProductDetailPage({ params: paramsPromise }) {
     if (!product || product.isCustom || loadingOptions || !allSelected) {
       return;
     }
+    // Already priced for exactly this selection (the price the server put in the page).
+    if (priceData?.selectionKey === selectionKey && priceResult.key === selectionKey && priceResult.status === "ok") return;
     const controller = new AbortController();
     const keyAtRequest = selectionKey;
 
@@ -509,29 +457,6 @@ export default function ProductDetailPage({ params: paramsPromise }) {
     setUploadError("");
 
     try {
-      // Pre-check for image files: inspect width, height and aspect ratio client-side
-      let imageDim = null;
-      if (file.type.startsWith("image/")) {
-        try {
-          imageDim = await new Promise((resolve) => {
-            const url = URL.createObjectURL(file);
-            const img = new Image();
-            img.onload = () => {
-              const res = { width: img.naturalWidth || img.width, height: img.naturalHeight || img.height };
-              URL.revokeObjectURL(url);
-              resolve(res);
-            };
-            img.onerror = () => {
-              URL.revokeObjectURL(url);
-              resolve(null);
-            };
-            img.src = url;
-          });
-        } catch (dimErr) {
-          console.warn("Could not read image dimensions client-side:", dimErr);
-        }
-      }
-
       const formData = new FormData();
       formData.append("file", file);
 
@@ -545,59 +470,34 @@ export default function ProductDetailPage({ params: paramsPromise }) {
         throw new Error(data.error || "Failed to upload file.");
       }
 
-      const newArtwork = {
-        name: file.name,
-        url: data.url,
-        width: imageDim?.width || null,
-        height: imageDim?.height || null
-      };
-
-      setArtworkFiles(prev => [...prev, newArtwork]);
-      setProofApproved(false);
-      setProofDetails(null);
-
-      // Auto-open print proof inspection modal immediately so user sees bleed, DPI, and dimensions
-      setSelectedArtworkForProof(newArtwork);
-      setProofModalOpen(true);
+      setArtworkFiles(prev => [...prev, { name: file.name, url: data.url, previewUrl: URL.createObjectURL(file) }]);
     } catch (err) {
       console.error("Upload error:", err);
       setUploadError(err.message || "File upload failed.");
     } finally {
       setUploadingFile(false);
-      // Reset input value so user can re-upload same filename if they fixed it
+      // Reset so the same file can be chosen again
       e.target.value = "";
     }
   };
 
   const handleRemoveArtwork = (index) => {
+    const gone = artworkFiles[index];
+    if (gone?.previewUrl) URL.revokeObjectURL(gone.previewUrl);
     setArtworkFiles(prev => prev.filter((_, idx) => idx !== index));
-    if (artworkFiles.length <= 1) {
-      setProofApproved(false);
-      setProofDetails(null);
-    }
   };
 
-  const handleProofApproval = (details) => {
-    setProofApproved(true);
-    setProofDetails({
-      ...details,
-      finishedSize: selectedSizeDimensions.sizeName
-    });
-    // Attach warning status to artwork files
-    const hasAnyWarnings = Boolean(details.hasWarnings || details.preflight?.hasWarnings || (details.preflight?.issues && details.preflight.issues.length > 0));
-    setArtworkFiles(prev => prev.map(f => {
-      if (f.url === details.fileUrl || f.name === details.fileName || prev.length === 1) {
-        return {
-          ...f,
-          proofApproved: true,
-          hasWarnings: hasAnyWarnings,
-          preflightIssues: details.preflight?.issues || []
-        };
-      }
-      return f;
-    }));
-    setProofModalOpen(false);
-  };
+  if (loadingProduct && initialProduct) {
+    // Server-rendered summary (name, image, description, Google price, specs) while options load.
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+        <Header />
+        <ProductBreadcrumbs crumbs={initialProduct.crumbs} current={initialProduct.name} />
+        <main style={{ flex: 1 }}><ProductSsrSummary data={initialProduct} loadingText="Loading options and live pricing…" /></main>
+        <Footer />
+      </div>
+    );
+  }
 
   if (loadingProduct) {
     return (
@@ -702,11 +602,9 @@ export default function ProductDetailPage({ params: paramsPromise }) {
       <Header />
 
       <main className="container po-has-sticky" style={{ flex: 1, padding: "2rem 1.5rem 5rem" }}>
-        {/* Breadcrumb */}
+        {/* Breadcrumb: Home › Print › department › category › product (category landing pages) */}
         <div style={{ marginBottom: "1.5rem" }}>
-          <Link href="/products" style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", color: "hsl(var(--muted-hsl))", fontSize: "0.85rem", fontWeight: 600 }}>
-            <ArrowLeft size={16} /> Back to Products
-          </Link>
+          <ProductBreadcrumbs crumbs={initialProduct?.crumbs} current={productName} strip={false} />
         </div>
 
         <div className="product-detail-grid">
@@ -895,138 +793,86 @@ export default function ProductDetailPage({ params: paramsPromise }) {
 
             {/* Step 2: artwork */}
             <section id="artwork-step" className="po-step" aria-labelledby="po-step-artwork" style={{ scrollMarginTop: "6rem" }}>
-              <h2 id="po-step-artwork" className="po-step-title"><span className="po-step-num">2</span> Upload your artwork</h2>
-            <div style={{
-              border: "1px solid hsl(var(--border-hsl))",
-              borderRadius: "var(--radius-md)",
-              padding: "1.25rem",
-              backgroundColor: "white",
-              display: "flex",
-              flexDirection: "column",
-              gap: "1rem"
-            }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-                <p style={{ fontSize: "0.85rem", color: "hsl(var(--muted-hsl))", margin: 0 }}>
-                  PDF, AI, PSD, or high-res TIFF/JPEG (300 DPI recommended). We&apos;ll show you a proof before you order.
-                </p>
-                {proofApproved && (
-                  <span style={{
-                    fontSize: "0.75rem",
-                    fontWeight: 700,
-                    color: proofDetails?.hasWarnings ? "#92400E" : "hsl(var(--success-hsl))",
-                    backgroundColor: proofDetails?.hasWarnings ? "#FEF3C7" : "hsl(var(--success-hsl) / 0.1)",
-                    border: proofDetails?.hasWarnings ? "1px solid #FCD34D" : "none",
-                    padding: "0.25rem 0.5rem",
-                    borderRadius: "var(--radius-sm)",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.25rem"
-                  }}>
-                    <FileCheck size={14} /> {proofDetails?.hasWarnings ? "Proof Approved (With Advisory)" : "Proof Approved"}
-                  </span>
-                )}
+              <h2 id="po-step-artwork" className="po-step-title"><span className="po-step-num">2</span> Add your artwork</h2>
+
+              <div className="po-cards po-cards-artwork" role="radiogroup" aria-label="Artwork">
+                {[
+                  { later: false, icon: <Upload size={20} />, title: "Upload my artwork", text: "I have a file ready to go." },
+                  { later: true, icon: <Mail size={20} />, title: "Place order without artwork", text: "I\u2019ll send my design later." },
+                ].map((choice) => {
+                  const selected = artworkLater === choice.later;
+                  return (
+                    <button
+                      key={choice.title}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className="po-card"
+                      disabled={uploadingFile}
+                      onClick={() => setArtworkLater(choice.later)}
+                      style={selected ? { borderColor: "hsl(var(--accent-hsl))", boxShadow: "0 0 0 1px hsl(var(--accent-hsl))" } : undefined}
+                    >
+                      <span style={{ display: "inline-flex", flexShrink: 0, color: selected ? "hsl(var(--accent-hsl))" : "hsl(var(--muted-hsl))" }}>{choice.icon}</span>
+                      <span style={{ display: "flex", flexDirection: "column", gap: "0.1rem", minWidth: 0 }}>
+                        <span style={{ fontWeight: 700, fontSize: "0.92rem" }}>{choice.title}</span>
+                        <span style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))" }}>{choice.text}</span>
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* Uploaded files list */}
-              {artworkFiles.length > 0 && (
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+              {artworkLater ? (
+                <div role="status" style={{ border: "1px solid hsl(var(--border-hsl))", borderRadius: "var(--radius-md)", padding: "1.1rem 1.25rem", backgroundColor: "white", fontSize: "0.9rem", lineHeight: 1.55 }}>
+                  <strong>No artwork yet? No problem.</strong> Place your order today and email your design to{" "}
+                  <a href="mailto:support@apexworkwear.ca" style={{ color: "hsl(var(--accent-hsl))", fontWeight: 600 }}>support@apexworkwear.ca</a>{" "}
+                  when it&apos;s ready. We&apos;ll start production once we have it.
+                </div>
+              ) : (
+                <div style={{ border: "1px solid hsl(var(--border-hsl))", borderRadius: "var(--radius-md)", padding: "1.25rem", backgroundColor: "white", display: "flex", flexDirection: "column", gap: "1rem" }}>
                   {artworkFiles.map((f, idx) => (
-                    <div key={idx} style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: "0.5rem",
-                      padding: "0.5rem 0.75rem",
-                      backgroundColor: f.hasWarnings ? "#FFFBEB" : "hsl(var(--secondary-hsl) / 0.3)",
-                      border: f.hasWarnings ? "1px solid #FDE68A" : "none",
-                      borderRadius: "var(--radius-sm)",
-                      fontSize: "0.85rem"
-                    }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", overflow: "hidden", minWidth: 0 }}>
-                        <span style={{ fontWeight: 600, textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
-                          {f.name}
-                        </span>
-                        {f.hasWarnings && (
-                          <span style={{ fontSize: "0.68rem", color: "#B45309", fontWeight: 700, backgroundColor: "#FEF3C7", padding: "0.1rem 0.35rem", borderRadius: "3px", border: "1px solid #FCD34D" }}>
-                            ⚠️ Warning
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexShrink: 0 }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedArtworkForProof(f);
-                            setProofModalOpen(true);
-                          }}
-                          className="btn btn-outline"
-                          style={{ padding: "0.25rem 0.5rem", fontSize: "0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }}
-                        >
-                          <Eye size={12} /> Inspect Proof
-                        </button>
+                    <div key={f.url + idx} style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
+                      <ArtworkPreview src={f.previewUrl || f.url} name={f.name} />
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", fontSize: "0.85rem" }}>
+                        <span style={{ fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</span>
                         <button
                           type="button"
                           onClick={() => handleRemoveArtwork(idx)}
-                          style={{
-                            background: "none",
-                            border: "none",
-                            color: "hsl(var(--destructive-hsl))",
-                            cursor: "pointer",
-                            fontSize: "0.75rem",
-                            fontWeight: 700
-                          }}
+                          aria-label={`Remove ${f.name}`}
+                          style={{ background: "none", border: "none", padding: "0.35rem", color: "hsl(var(--destructive-hsl))", cursor: "pointer", fontSize: "0.8rem", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: "0.3rem", flexShrink: 0 }}
                         >
-                          Remove
+                          <Trash2 size={14} /> Remove
                         </button>
                       </div>
                     </div>
                   ))}
+
+                  <label className="btn btn-outline" style={{ position: "relative", width: "100%", padding: "0.75rem", display: "flex", justifyContent: "center", alignItems: "center", gap: "0.5rem", fontWeight: 700, cursor: uploadingFile ? "wait" : "pointer" }}>
+                    {uploadingFile
+                      ? <><Loader2 className="animate-spin" size={16} /> Uploading…</>
+                      : <><Upload size={16} /> {artworkFiles.length > 0 ? "Add another file" : "Choose a file"}</>}
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp"
+                      onChange={handleFileUpload}
+                      disabled={uploadingFile}
+                      aria-label="Upload artwork file"
+                      style={{ position: "absolute", inset: 0, opacity: 0, width: "100%", cursor: "inherit" }}
+                    />
+                  </label>
+                  <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", margin: 0, textAlign: "center" }}>PDF, JPG, PNG or WEBP, up to 10 MB</p>
+
+                  {uploadError && (
+                    <p role="alert" style={{ fontSize: "0.85rem", color: "hsl(var(--destructive-hsl))", margin: 0 }}>{uploadError}</p>
+                  )}
                 </div>
               )}
-
-              {/* Upload input button */}
-              <div style={{ position: "relative" }}>
-                <input
-                  type="file"
-                  accept=".pdf,.ai,.psd,.eps,.tiff,.tif,.jpg,.jpeg,.png"
-                  onChange={handleFileUpload}
-                  disabled={uploadingFile}
-                  aria-label="Upload artwork file"
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    opacity: 0,
-                    cursor: uploadingFile ? "not-allowed" : "pointer"
-                  }}
-                />
-                <button
-                  type="button"
-                  disabled={uploadingFile}
-                  className="btn btn-outline"
-                  style={{ width: "100%", padding: "0.75rem", display: "flex", justifyContent: "center", alignItems: "center", gap: "0.5rem", fontWeight: 700 }}
-                >
-                  {uploadingFile ? (
-                    <>
-                      <Loader2 className="animate-spin" size={16} /> Uploading artwork…
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles size={16} /> {artworkFiles.length > 0 ? "Add another file" : "Choose a file"}
-                    </>
-                  )}
-                </button>
-              </div>
-
-              {uploadError && (
-                <p style={{ fontSize: "0.8rem", color: "hsl(var(--destructive-hsl))" }}>{uploadError}</p>
-              )}
-            </div>
 
             {/* Add to Cart CTA */}
             <button
               type="button"
               onClick={handleAddToCart}
-              disabled={displayStatus !== "ok"}
+              disabled={displayStatus !== "ok" || uploadingFile}
               className="btn btn-primary"
               style={{
                 width: "100%",
@@ -1043,7 +889,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
             >
               <ShoppingBag size={20} />
               {displayStatus === "ok"
-                ? "Add to cart"
+                ? (uploadingFile ? "Uploading your file…" : artworkLater ? "Add to cart without artwork" : "Add to cart")
                 : displayStatus === "unavailable" || displayStatus === "error"
                   ? "Option combination unavailable"
                   : "Updating price…"}
@@ -1107,75 +953,6 @@ export default function ProductDetailPage({ params: paramsPromise }) {
                 </div>
               </div>
 
-              {/* Technical Specifications & Commercial Quality */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-                <div className="card" style={{
-                  padding: "1.75rem",
-                  backgroundColor: "hsl(var(--card-hsl))",
-                  border: "1px solid hsl(var(--border-hsl))",
-                  borderRadius: "var(--radius-lg)",
-                  boxShadow: "var(--shadow-sm)"
-                }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", marginBottom: "1.25rem" }}>
-                    <Layers size={18} style={{ color: "hsl(var(--accent-hsl))" }} />
-                    <h4 style={{ fontSize: "1rem", fontWeight: 800, margin: 0 }}>
-                      Artwork & File Setup Guidelines
-                    </h4>
-                  </div>
-
-                  <ul style={{
-                    listStyle: "none",
-                    padding: 0,
-                    margin: 0,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "0.85rem",
-                    fontSize: "0.88rem",
-                    color: "hsl(var(--foreground-hsl) / 0.85)"
-                  }}>
-                    <li style={{ display: "flex", alignItems: "flex-start", gap: "0.6rem" }}>
-                      <CheckCircle2 size={16} style={{ color: "hsl(var(--success-hsl))", flexShrink: 0, marginTop: "3px" }} />
-                      <span><strong>Resolution:</strong> 300 DPI minimum at 100% finished size.</span>
-                    </li>
-                    <li style={{ display: "flex", alignItems: "flex-start", gap: "0.6rem" }}>
-                      <CheckCircle2 size={16} style={{ color: "hsl(var(--success-hsl))", flexShrink: 0, marginTop: "3px" }} />
-                      <span><strong>Bleed Margin:</strong> 0.025&quot; (1/8&quot;) on all trimmed edges to avoid unprinted borders.</span>
-                    </li>
-                    <li style={{ display: "flex", alignItems: "flex-start", gap: "0.6rem" }}>
-                      <CheckCircle2 size={16} style={{ color: "hsl(var(--success-hsl))", flexShrink: 0, marginTop: "3px" }} />
-                      <span><strong>Color Mode:</strong> CMYK color space. RGB files will automatically convert to print CMYK.</span>
-                    </li>
-                    <li style={{ display: "flex", alignItems: "flex-start", gap: "0.6rem" }}>
-                      <CheckCircle2 size={16} style={{ color: "hsl(var(--success-hsl))", flexShrink: 0, marginTop: "3px" }} />
-                      <span><strong>Accepted Formats:</strong> Print-ready PDF (recommended), AI, EPS, PSD, or uncompressed TIFF.</span>
-                    </li>
-                    <li style={{ display: "flex", alignItems: "flex-start", gap: "0.6rem" }}>
-                      <CheckCircle2 size={16} style={{ color: "hsl(var(--success-hsl))", flexShrink: 0, marginTop: "3px" }} />
-                      <span><strong>Safety Zone:</strong> Keep critical text and logos at least 0.025&quot; away from the trim line.</span>
-                    </li>
-                  </ul>
-                </div>
-
-                <div className="card" style={{
-                  padding: "1.5rem",
-                  backgroundColor: "hsl(var(--secondary-hsl) / 0.3)",
-                  border: "1px solid hsl(var(--border-hsl))",
-                  borderRadius: "var(--radius-lg)",
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: "1rem"
-                }}>
-                  <ShieldCheck size={26} style={{ color: "hsl(var(--accent-hsl))", flexShrink: 0, marginTop: "2px" }} />
-                  <div>
-                    <h5 style={{ fontSize: "0.95rem", fontWeight: 800, margin: "0 0 0.25rem" }}>
-                      Commercial Quality & Preflight Guarantee
-                    </h5>
-                    <p style={{ fontSize: "0.82rem", color: "hsl(var(--muted-hsl))", margin: 0, lineHeight: 1.55 }}>
-                      All submitted print files are preflight-checked for dimensions, resolution, and color profiles prior to production.
-                    </p>
-                  </div>
-                </div>
-              </div>
             </div>
             </div>
           </details>
@@ -1189,26 +966,6 @@ export default function ProductDetailPage({ params: paramsPromise }) {
         salePrice={displaySalePrice}
         onContinue={scrollToArtwork}
       />
-
-      {/* Proof Inspection Modal */}
-      <PrintProofModal
-        isOpen={proofModalOpen}
-        onClose={() => setProofModalOpen(false)}
-        artworkFile={selectedArtworkForProof || artworkFiles[0] || null}
-        fileUrl={(selectedArtworkForProof || artworkFiles[0])?.url}
-        fileName={(selectedArtworkForProof || artworkFiles[0])?.name || "artwork"}
-        productName={productName}
-        productSpecs={{
-          ...selectedOptions,
-          Size: selectedSizeDimensions.sizeName
-        }}
-        finishedWidthIn={selectedSizeDimensions.w}
-        finishedHeightIn={selectedSizeDimensions.h}
-        onApprove={handleProofApproval}
-        onApproveProof={handleProofApproval}
-      />
-
-      
 
       <Footer />
     </div>

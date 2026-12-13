@@ -1,7 +1,7 @@
 // Admin: imported S&S products.
 //   GET              -> list (with S&S cost range for the admin)
 //   PATCH { id, isVisible?, category?, minimumOrderQuantity?, embroiderySetupFee?, nameOverride?,
-//           tierMode?, customTiers?, seo?, printOverrides? }
+//           tierMode?, customTiers?, seo?, printOverrides?, decorationMethods? ({dtf,screen,embroidery} or null) }
 //   DELETE ?id=ss-39 -> remove from the website (S&S is not affected)
 import { requireAdmin } from "@/lib/admin-auth";
 import { deleteSsProduct, getSsProduct, getSsSettings, listSsProducts, updateSsProduct, ssStoreMode } from "@/lib/ss-store";
@@ -10,6 +10,7 @@ import { apparelCategoryPaths, normalizeTaxonomyPath, taxonomyCategoryName, taxo
 import { generateSsSeo } from "@/lib/apparel-seo";
 import { chestFromSizeChart, printTemplateKeyFor, sanitizeCalibration } from "@/lib/apparel-print-templates";
 import { ssErrorResponse } from "@/lib/ss-route-helpers";
+import { cleanMethods, methodsFor } from "@/lib/decoration-pricing";
 
 const SEO_FIELDS = { seoTitle: 70, metaDescription: 170, shortDescription: 400, longDescription: 6000, merchantTitle: 150 };
 
@@ -37,7 +38,11 @@ function summary(p, settings) {
     sizes: (p.sizes || []).map((s) => s.name),
     minCost: costs.length ? Math.min(...costs) : null,
     maxCost: costs.length ? Math.max(...costs) : null,
-    startingPrice: p.pricing?.startingPrice || 0,
+    // What the shop shows ("from", with decoration), not the garment-only price saved at import.
+    startingPrice: pub.basePrice || 0,
+    // Own ticks (null = category default) and the methods that apply.
+    decorationMethods: cleanMethods(p.decorationMethods),
+    effectiveMethods: methodsFor(p, pub.categoryPaths, settings?.decorationCategoryMethods),
     // Own minimum (null = global default) and the minimum that applies.
     minimumOrderQuantity: p.minimumOrderQuantity ?? null,
     effectiveMinimum: pub.minimumOrderQuantity,
@@ -46,7 +51,7 @@ function summary(p, settings) {
     customTiers: cleanTiers(p.customTiers),
     effectiveTiers: pub.tieredPricing,
     seo: p.seo || {},
-    seoGenerated: generateSsSeo({ ...p, minimumOrderQuantity: pub.minimumOrderQuantity }),
+    seoGenerated: generateSsSeo({ ...p, resolvedMethods: pub.decorationMethods, minimumOrderQuantity: pub.minimumOrderQuantity }),
     printOverrides: p.printOverrides || null,
     printCalibration: pub.garmentViews ? { front: pub.garmentViews.front.calibration, back: pub.garmentViews.back.calibration } : null,
     printTemplateKey: printTemplateKeyFor(pub.categoryPaths?.[0]),
@@ -85,6 +90,14 @@ export async function PATCH(req) {
     const n = Number(body.embroiderySetupFee);
     if (!Number.isFinite(n) || n < 0 || n > 1000) return Response.json({ error: "Embroidery setup fee must be between 0 and 1000." }, { status: 400 });
     patch.embroiderySetupFee = Math.round(n * 100) / 100;
+  }
+  if (body?.decorationMethods !== undefined) {
+    if (body.decorationMethods === null) patch.decorationMethods = null;
+    else {
+      const m = cleanMethods(body.decorationMethods);
+      if (!m) return Response.json({ error: "Tick at least one decoration method." }, { status: 400 });
+      patch.decorationMethods = m;
+    }
   }
   if (typeof body?.nameOverride === "string") patch.nameOverride = body.nameOverride.trim().slice(0, 160);
   if (typeof body?.category === "string") {

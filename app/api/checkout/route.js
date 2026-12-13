@@ -5,6 +5,8 @@ import { sendOrderConfirmationEmail } from "@/lib/emails";
 import { splitOrderIfNeeded } from "@/lib/order-splitter";
 import { assignOrderCode } from "@/lib/order-finalize";
 import { validatePromo, getVerifiedUid } from "@/lib/promo-validation";
+import { priceCart } from "@/lib/checkout-pricing";
+import { computeShippingRates } from "@/lib/shipping-rates";
 
 async function recordPromoUsage(order) {
   if (!order.promoCode || !order.promoCode.code || !adminDb) return;
@@ -99,15 +101,51 @@ async function saveAddressToUserIfNeeded(userId, shippingAddress) {
 
 export async function POST(req) {
   try {
-    const { items, shippingAddress, selectedShippingRate, userId, promoCode, isPickup, fulfillmentMethod } = await req.json();
+    const { items: cartItems, shippingAddress, selectedShippingRate, userId, promoCode, isPickup, fulfillmentMethod } = await req.json();
 
     const pickupOrder = isPickup || fulfillmentMethod === "pickup";
-    const effectiveShippingRate = pickupOrder 
-      ? { serviceName: "Store Pickup (Free)", price: 0 }
-      : selectedShippingRate;
 
-    if (!items || items.length === 0 || !shippingAddress || !effectiveShippingRate) {
+    if (!Array.isArray(cartItems) || cartItems.length === 0 || cartItems.length > 50 || !shippingAddress || (!pickupOrder && !selectedShippingRate)) {
       return Response.json({ error: "Missing required checkout fields" }, { status: 400 });
+    }
+
+    // 0. Prices are worked out here, never taken from the browser (lib/checkout-pricing.js). If an
+    //    item's price is not what the cart shows, nothing is charged: the cart gets today's prices
+    //    and the customer checks out again, so they always pay exactly the price they saw.
+    const priced = await priceCart(cartItems);
+    if (priced.problems.length) {
+      const p = priced.problems[0];
+      return Response.json({ error: `${p.name}: ${p.message}`, code: "cart_item_problem", problems: priced.problems }, { status: 409 });
+    }
+    if (priced.changed.length) {
+      return Response.json({
+        error: priced.changed.length === 1
+          ? `The price of ${priced.changed[0].name} has been updated. Please review your cart and check out again.`
+          : "Some prices in your cart have been updated. Please review your cart and check out again.",
+        code: "cart_prices_changed",
+        changes: priced.changed,
+      }, { status: 409 });
+    }
+    const items = priced.items;
+
+    // Shipping: the chosen rate is worked out again here (same code as /api/shipping).
+    let effectiveShippingRate = { serviceName: "Store Pickup (Free)", price: 0 };
+    if (!pickupOrder) {
+      const shippingResult = await computeShippingRates(items, shippingAddress);
+      if (shippingResult.error) return Response.json({ error: shippingResult.error, code: "shipping_changed" }, { status: 409 });
+      const wantName = String(selectedShippingRate?.serviceName || "");
+      const wantClass = selectedShippingRate?.classId || null;
+      const serverRate = shippingResult.rates.find((r) => r.serviceName === wantName && (r.classId || null) === wantClass);
+      const shownPrice = parseFloat(selectedShippingRate?.price);
+      if (!serverRate || !Number.isFinite(shownPrice) || Math.abs(serverRate.price - shownPrice) > 0.01) {
+        return Response.json({
+          error: serverRate
+            ? `Shipping for ${wantName} is now ${serverRate.price.toFixed(2)}. Please calculate shipping again and check out.`
+            : "Shipping options have changed. Please calculate shipping again and check out.",
+          code: "shipping_changed",
+        }, { status: 409 });
+      }
+      effectiveShippingRate = serverRate;
     }
 
     // Auto-save shipping address into user document if logged in (for non-pickup orders)
@@ -141,7 +179,7 @@ export async function POST(req) {
     }
 
     // 2. Calculate Totals
-    const subtotal = items.reduce((acc, item) => acc + (parseFloat(item.price) * parseInt(item.quantity)), 0);
+    const subtotal = Math.round(items.reduce((acc, item) => acc + item.serverTotal, 0) * 100) / 100;
     const discountAmount = verifiedPromo ? verifiedPromo.discountAmount : 0;
     const discountedSubtotal = Math.max(0, subtotal - discountAmount);
 
@@ -162,11 +200,9 @@ export async function POST(req) {
         const cleanArtworkFiles = (i.artworkFiles || []).map(af => ({
           ...af,
           url: (typeof af.url === "string" && !af.url.startsWith("data:image/")) ? af.url : (af.thumbnail || ""),
-          hasWarnings: Boolean(af.hasWarnings || i.hasArtworkWarnings || i.proofDetails?.hasWarnings),
-          preflightIssues: af.preflightIssues || i.proofDetails?.preflight?.issues || []
-        }));
+        })).filter(af => af.url);
         const rawArtworkUrl = i.artworkUrl || (cleanArtworkFiles[0] ? cleanArtworkFiles[0].url : null);
-        const cleanArtworkUrl = (typeof rawArtworkUrl === "string" && !rawArtworkUrl.startsWith("data:image/")) ? rawArtworkUrl : (cleanImages[0] || null);
+        const cleanArtworkUrl = (typeof rawArtworkUrl === "string" && !rawArtworkUrl.startsWith("data:image/")) ? rawArtworkUrl : null; // null = ordered without artwork
 
         return {
           productId: i.productId,
@@ -177,13 +213,12 @@ export async function POST(req) {
           categoryId: i.categoryId || null,
           optionSummary: i.optionSummary || "",
           selectedOptionMap: i.selectedOptionMap || null,
+          rollLabelSelection: i.rollLabelSelection || null,
           price: parseFloat(i.price || 0),
           quantity: parseInt(i.quantity || 1),
           embroiderySetupFee: parseFloat(i.embroiderySetupFee || 0),
           isEmbroidery: Boolean(i.isEmbroidery),
           artworkFiles: cleanArtworkFiles,
-          proofDetails: i.proofDetails || null,
-          hasArtworkWarnings: Boolean(i.hasArtworkWarnings || i.proofDetails?.hasWarnings || cleanArtworkFiles.some(af => af.hasWarnings)),
           artworkUrl: cleanArtworkUrl,
           mockupLayers: i.mockupLayers || null,
           garmentViews: i.garmentViews || i.apparelViews || null,
@@ -196,6 +231,18 @@ export async function POST(req) {
             ? Object.fromEntries(Object.entries(i.sizeBreakdown).map(([s, q]) => [String(s).slice(0, 20), parseInt(q, 10) || 0]).filter(([, q]) => q > 0))
             : null,
           printMethod: i.printMethod || null,
+          // S&S decoration: method, ink colours (screen print), setup fee and per-location details
+          // (colours / estimated stitches only; no per-piece prices).
+          decorationMethod: ["dtf", "screen", "embroidery"].includes(i.decorationMethod) ? i.decorationMethod : null,
+          inkColors: i.decorationMethod === "screen" ? Math.min(Math.max(parseInt(i.inkColors, 10) || 1, 1), 4) : null,
+          setupFee: Number.isFinite(Number(i.setupFee)) && Number(i.setupFee) > 0 ? Math.round(Number(i.setupFee) * 100) / 100 : 0,
+          decorationDetails: Array.isArray(i.decorationDetails)
+            ? i.decorationDetails.slice(0, 6).map((d) => ({
+                side: String(d?.side || "").slice(0, 20),
+                colors: d?.colors ? Math.min(Math.max(parseInt(d.colors, 10) || 1, 1), 4) : null,
+                stitches: d?.stitches ? Math.min(Math.max(parseInt(d.stitches, 10) || 0, 0), 200000) : null,
+              }))
+            : null,
           printLocationLabel: i.printLocation?.label || null,
           colorHex: (i.color && typeof i.color === "object" && typeof i.color.hex === "string" ? i.color.hex.slice(0, 20) : null),
           fit: typeof i.fit === "string" ? i.fit.slice(0, 80) : null,
@@ -216,16 +263,16 @@ export async function POST(req) {
         ShipState: shippingAddress.ShipState,
         ShipZip: shippingAddress.ShipZip,
         ShipCountry: shippingAddress.ShipCountry,
-        ShipMethod: selectedShippingRate?.serviceName || effectiveShippingRate.serviceName,
+        ShipMethod: effectiveShippingRate.serviceName,
       },
       // Which shipping the customer picked: a SinaLite rate, or one of the in-house classes from
       // Admin → Settings (apparel / custom print shipping classes). Labels only; amounts are in totals.
       shippingMethod: String(effectiveShippingRate.serviceName || "").slice(0, 120) || null,
-      shippingClassId: pickupOrder ? null : (typeof selectedShippingRate?.classId === "string" ? selectedShippingRate.classId.slice(0, 60) : null),
-      shippingClassType: pickupOrder ? "pickup" : (["apparel", "custom_print", "sinalite"].includes(selectedShippingRate?.classType) ? selectedShippingRate.classType : null),
+      shippingClassId: pickupOrder ? null : (typeof effectiveShippingRate.classId === "string" ? effectiveShippingRate.classId.slice(0, 60) : null),
+      shippingClassType: pickupOrder ? "pickup" : (["apparel", "custom_print", "sinalite"].includes(effectiveShippingRate.classType) ? effectiveShippingRate.classType : null),
       // Part of the shipping price that covers the apparel in a print + apparel cart (admin only).
-      shippingApparelSurcharge: pickupOrder ? 0 : Math.max(0, Math.min(parseFloat(selectedShippingRate?.apparelSurcharge) || 0, 50)),
-      shippingDeliveryDays: pickupOrder ? null : (selectedShippingRate?.deliveryDays ? String(selectedShippingRate.deliveryDays).slice(0, 40) : null),
+      shippingApparelSurcharge: pickupOrder ? 0 : Math.max(0, Math.min(parseFloat(effectiveShippingRate.apparelSurcharge) || 0, 50)),
+      shippingDeliveryDays: pickupOrder ? null : (effectiveShippingRate.deliveryDays ? String(effectiveShippingRate.deliveryDays).slice(0, 40) : null),
       promoCode: verifiedPromo ? {
         id: verifiedPromo.id || null,
         code: verifiedPromo.code,

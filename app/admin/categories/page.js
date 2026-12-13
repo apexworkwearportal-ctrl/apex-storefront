@@ -40,6 +40,10 @@ function AdminCategoriesContent() {
   // Editing form states
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  // Category landing page (/print/<slug>): intro shown under the heading, and search snippet overrides.
+  const [introText, setIntroText] = useState("");
+  const [seoTitle, setSeoTitle] = useState("");
+  const [seoDescription, setSeoDescription] = useState("");
   const [heroImage, setHeroImage] = useState("");
   const [displayOrder, setDisplayOrder] = useState(0);
   const [showOnHome, setShowOnHome] = useState(true);
@@ -141,6 +145,9 @@ function AdminCategoriesContent() {
     setEditingId(cat.id);
     setName(cat.name || "");
     setDescription(cat.description || "");
+    setIntroText(cat.introText || "");
+    setSeoTitle(cat.seoTitle || "");
+    setSeoDescription(cat.seoDescription || "");
     setHeroImage(cat.heroImage || "");
     setDisplayOrder(cat.displayOrder || 0);
     setShowOnHome(cat.showOnHome !== false);
@@ -202,6 +209,9 @@ function AdminCategoriesContent() {
       await updateDoc(catRef, {
         name,
         description,
+        introText: introText.trim().slice(0, 3000),
+        seoTitle: seoTitle.trim().slice(0, 70),
+        seoDescription: seoDescription.trim().slice(0, 170),
         heroImage,
         displayOrder: parseInt(displayOrder) || 0,
         showOnHome: Boolean(showOnHome),
@@ -825,6 +835,22 @@ function AdminCategoriesContent() {
                       <div>
                         <label className="label">Category Description</label>
                         <textarea className="input" value={description} onChange={(e) => setDescription(e.target.value)} rows={4} placeholder="Enter a promotional description..." />
+                      </div>
+
+                      <div style={{ border: "1px solid #E2E8F0", borderRadius: 10, padding: "0.85rem", display: "flex", flexDirection: "column", gap: "0.6rem" }}>
+                        <div>
+                          <strong style={{ fontSize: "0.9rem" }}>Landing page &amp; Google</strong>
+                          <p style={{ margin: "0.2rem 0 0", fontSize: "0.78rem", color: "#64748B" }}>
+                            Shown on this category&apos;s page (/print/…). A page is indexed by Google once it has 4+ products or an intro.
+                            The FAQs above also appear on the page, with FAQ structured data. Leave the others empty to use the defaults.
+                          </p>
+                        </div>
+                        <label className="label" style={{ marginBottom: 0 }}>Intro text (under the heading)</label>
+                        <textarea className="input" value={introText} onChange={(e) => setIntroText(e.target.value)} rows={4} maxLength={3000} placeholder="A short, helpful introduction to this category: what it is, who it's for, stocks and turnaround." />
+                        <label className="label" style={{ marginBottom: 0 }}>Search title ({seoTitle.length}/70)</label>
+                        <input className="input" value={seoTitle} onChange={(e) => setSeoTitle(e.target.value)} maxLength={70} placeholder={`${name || "Category"} | Custom Printing in Canada | Apex Workwear`} />
+                        <label className="label" style={{ marginBottom: 0 }}>Search description ({seoDescription.length}/160)</label>
+                        <textarea className="input" value={seoDescription} onChange={(e) => setSeoDescription(e.target.value)} rows={2} maxLength={170} placeholder="Uses the category description when empty." />
                       </div>
                       <div style={{ display: "flex", gap: "1rem", marginTop: "0.5rem" }}>
                         <button type="submit" className="btn btn-primary" style={{ padding: "0.5rem 1.5rem" }} disabled={saving}>

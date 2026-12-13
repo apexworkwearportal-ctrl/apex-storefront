@@ -5,15 +5,16 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { useCart } from "@/lib/cart-context";
 import { useAuth } from "@/lib/auth-context";
+import { itemsWithoutArtwork } from "@/lib/artwork";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Trash2, Upload, AlertCircle, ShoppingCart, Loader2, ArrowRight, MapPin, DollarSign, FileText, Ticket, Tag, Check, X, CheckCircle2 } from "lucide-react";
+import { Trash2, Upload, ShoppingCart, Loader2, ArrowRight, MapPin, DollarSign, FileText, Ticket, Tag, Check, X, CheckCircle2 } from "lucide-react";
 import { motion } from "framer-motion";
 
 import { COUNTRIES, CANADIAN_PROVINCES, US_STATES, normalizeCountryCode, normalizeStateCode } from "@/lib/location-data";
 
 export default function CartPage() {
-  const { cart, updateQuantity, removeFromCart, cartCount } = useCart();
+  const { cart, updateQuantity, updateItemPrices, removeFromCart, cartCount } = useCart();
   const { user, userData } = useAuth();
   const router = useRouter();
 
@@ -303,11 +304,6 @@ export default function CartPage() {
       return;
     }
 
-    if (cart.some(item => !item.artworkFiles || item.artworkFiles.length === 0)) {
-      setCheckoutError("Please upload at least one artwork file (PDF/Image) for all items before checking out.");
-      return;
-    }
-
     if (!firstName || !lastName || !phone || !email) {
       setCheckoutError("Please enter your name, phone number, and email address.");
       return;
@@ -390,6 +386,13 @@ export default function CartPage() {
       }
 
       if (!res.ok) {
+        // Nothing was charged. Show today's prices / ask for shipping again, then the customer
+        // checks out again and pays exactly what they see.
+        if (data.code === "cart_prices_changed") updateItemPrices(data.changes);
+        if (data.code === "shipping_changed") {
+          setShippingRates([]);
+          setSelectedRate(null);
+        }
         throw new Error(data.error || "Failed to initialize checkout.");
       }
 
@@ -537,33 +540,37 @@ export default function CartPage() {
                       }}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
                           <span style={{ fontSize: "0.825rem", fontWeight: 700, display: "flex", alignItems: "center", gap: "0.25rem" }}>
-                            <FileText size={15} /> Artwork Files (PDF/Images)
+                            <FileText size={15} /> Your artwork
                           </span>
                           
                           <div style={{ position: "relative" }}>
                             <input
                               type="file"
-                              accept=".pdf,image/png,image/jpeg,image/jpg"
+                              accept=".pdf,.jpg,.jpeg,.png,.webp"
+                              aria-label={`Upload artwork for ${item.name}`}
                               disabled={uploadingItemIds[item.id]}
                               onChange={(e) => handleUploadArtwork(item.id, e.target.files[0])}
                               style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer" }}
                             />
                             <button className="btn btn-outline" style={{ padding: "0.35rem 0.75rem", fontSize: "0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }} disabled={uploadingItemIds[item.id]}>
                               {uploadingItemIds[item.id] ? <Loader2 size={12} className="animate-spin" style={{ animation: "spin 1s linear infinite" }} /> : <Upload size={12} />}
-                              Upload PDF
+                              {item.artworkFiles?.length ? "Add another file" : "Upload artwork"}
                             </button>
                           </div>
                         </div>
 
                         {/* Uploaded files list */}
                         {(!item.artworkFiles || item.artworkFiles.length === 0) ? (
-                          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "hsl(var(--destructive-hsl))", fontSize: "0.8rem", fontWeight: 500, backgroundColor: "hsl(var(--destructive-hsl) / 0.05)", padding: "0.5rem", borderRadius: "4px" }}>
-                            <AlertCircle size={14} style={{ flexShrink: 0 }} /> Artwork file required for print processing.
+                          <div style={{ fontSize: "0.82rem", lineHeight: 1.5, color: "hsl(var(--muted-hsl))", backgroundColor: "hsl(var(--secondary-hsl) / 0.4)", padding: "0.6rem 0.75rem", borderRadius: "6px" }}>
+                            No artwork yet? No problem. Upload it here, or place your order now and send it to us later.
                           </div>
                         ) : (
                           <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
                             {item.artworkFiles.map((file, idx) => (
                               <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", backgroundColor: "hsl(var(--secondary-hsl) / 0.3)", padding: "0.4rem 0.75rem", borderRadius: "4px", fontSize: "0.8rem", gap: "0.5rem" }}>
+                                {/\.(jpe?g|png|webp)($|\?)/i.test(file.url || "") && (
+                                  <img src={file.url} alt="" style={{ width: "44px", height: "44px", objectFit: "contain", backgroundColor: "#fff", borderRadius: "4px", flexShrink: 0 }} />
+                                )}
                                 <a href={file.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline", color: "hsl(var(--accent-hsl))", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
                                   {file.name || `artwork-${idx + 1}`}
                                 </a>
@@ -1005,6 +1012,13 @@ export default function CartPage() {
               {checkoutError && (
                 <div className="card" style={{ borderColor: "hsl(var(--destructive-hsl))", backgroundColor: "hsl(var(--destructive-hsl) / 0.05)", padding: "0.75rem 1rem", marginTop: "1rem", color: "hsl(var(--destructive-hsl))", fontSize: "0.85rem", fontWeight: 500 }}>
                   {checkoutError}
+                </div>
+              )}
+
+              {itemsWithoutArtwork(cart).length > 0 && (
+                <div role="status" style={{ marginTop: "1.25rem", padding: "0.85rem 1rem", border: "1px solid hsl(var(--border-hsl))", borderRadius: "8px", backgroundColor: "hsl(var(--secondary-hsl) / 0.4)", fontSize: "0.85rem", lineHeight: 1.5 }}>
+                  <strong>You&apos;re ordering without artwork{itemsWithoutArtwork(cart).length < cart.length ? " for some items" : ""}.</strong>{" "}
+                  That&apos;s fine. Email your design to support@apexworkwear.ca after you order, and we&apos;ll start production once we have it.
                 </div>
               )}
 

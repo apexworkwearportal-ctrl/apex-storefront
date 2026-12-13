@@ -1,6 +1,7 @@
 import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
 import { resolvePromoCustomer, emailPromoToCustomer } from "@/lib/promo-customers";
+import { buildCustomerPromoEmail } from "@/lib/emails";
 
 // POST { id, message? } → (re)send a customer-specific promo code to its customer.
 export async function POST(req) {
@@ -9,7 +10,7 @@ export async function POST(req) {
 
   try {
     if (!adminDb) return Response.json({ error: "Database not initialized" }, { status: 500 });
-    const { id, message = "" } = await req.json();
+    const { id, message = "", preview = false } = await req.json();
     if (!id) return Response.json({ error: "Promo code ID is required" }, { status: 400 });
 
     const ref = adminDb.collection("promoCodes").doc(String(id));
@@ -22,6 +23,11 @@ export async function POST(req) {
 
     const customer = await resolvePromoCustomer(promo.customerUid);
     if (!customer) return Response.json({ error: "The customer account no longer exists." }, { status: 400 });
+
+    if (preview) {
+      const e = buildCustomerPromoEmail({ promo, customerName: customer.name, message: String(message || "").slice(0, 2000) });
+      return Response.json({ preview: true, email: { to: customer.email || "", subject: e.subject, html: e.html, text: e.text } });
+    }
 
     const email = await emailPromoToCustomer(ref, promo, customer, message);
     if (!email.sent) return Response.json({ error: email.error, email }, { status: 502 });

@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
 import PromoCustomerPicker from "@/components/admin/PromoCustomerPicker";
+import { NotifyCustomerDialog, postAdmin } from "@/components/admin/EmailFlow";
 
 export default function AdminPromosPage() {
   const [promos, setPromos] = useState([]);
@@ -74,6 +75,7 @@ export default function AdminPromosPage() {
   const [sendEmail, setSendEmail] = useState(true);
   const [emailMessage, setEmailMessage] = useState("");
   const [emailingId, setEmailingId] = useState(null);
+  const [promoEmailFor, setPromoEmailFor] = useState(null);
 
   // Copied state
   const [copiedCode, setCopiedCode] = useState("");
@@ -259,27 +261,10 @@ export default function AdminPromosPage() {
     }
   };
 
-  const handleEmailPromo = async (promo) => {
+  // Email a customer-specific code: preview of the exact email → Send.
+  const handleEmailPromo = (promo) => {
     if (!promo.customerUid) return;
-    const to = promo.customerEmail || "the customer";
-    if (!confirm(`Email code ${promo.code} to ${to}?`)) return;
-    setEmailingId(promo.id);
-    try {
-      const res = await adminFetch("/api/admin/promos/email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: promo.id }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Email could not be sent");
-      setPromos(prev => prev.map(p => p.id === promo.id ? { ...p, ...data.email.fields } : p));
-      setSuccessMsg(`Code ${promo.code} emailed to ${data.email.to}.`);
-      setTimeout(() => setSuccessMsg(""), 5000);
-    } catch (err) {
-      alert(err.message || "Email could not be sent");
-    } finally {
-      setEmailingId(null);
-    }
+    setPromoEmailFor(promo);
   };
 
   const handleToggleStatus = async (promo) => {
@@ -1237,6 +1222,23 @@ export default function AdminPromosPage() {
             </form>
           </div>
         </div>
+      )}
+      {promoEmailFor && (
+        <NotifyCustomerDialog
+          startAt="preview"
+          loadPreview={async () => (await postAdmin("/api/admin/promos/email", { id: promoEmailFor.id, preview: true })).email}
+          send={async () => {
+            setEmailingId(promoEmailFor.id);
+            try {
+              const data = await postAdmin("/api/admin/promos/email", { id: promoEmailFor.id });
+              setPromos(prev => prev.map(p => p.id === promoEmailFor.id ? { ...p, ...(data.email?.fields || {}) } : p));
+              return { to: data.email?.to, mock: data.email?.mock, local: data.email?.local };
+            } finally {
+              setEmailingId(null);
+            }
+          }}
+          onClose={() => setPromoEmailFor(null)}
+        />
       )}
     </div>
   );

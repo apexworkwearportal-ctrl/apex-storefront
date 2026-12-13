@@ -1,6 +1,7 @@
 import { requireAdmin } from "@/lib/admin-auth";
 import { placeOrder } from "@/lib/sinalite";
 import { adminDb } from "@/lib/firebase-admin";
+import { printFilesOf } from "@/lib/artwork";
 import { normalizeCountryCode, normalizeStateCode, formatPostalCode, getSinaliteBillingInfo } from "@/lib/location-data";
 
 function formatSinaliteOrderPayload(ord) {
@@ -17,27 +18,8 @@ function formatSinaliteOrderPayload(ord) {
         optionsObj = { ...item.options };
       }
 
-      const files = [];
-      if (Array.isArray(item.artworkFiles) && item.artworkFiles.length > 0) {
-        item.artworkFiles.forEach((f, fIdx) => {
-          if (f.url) {
-            files.push({
-              type: f.side || (fIdx === 0 ? "front" : "back"),
-              url: f.url
-            });
-          }
-        });
-      } else if (item.artworkUrl) {
-        files.push({
-          type: "front",
-          url: item.artworkUrl
-        });
-      } else if (item.image) {
-        files.push({
-          type: "front",
-          url: item.image
-        });
-      }
+      // Only real artwork: never the product photo (orders can be placed without artwork).
+      const files = printFilesOf(item);
 
       return {
         productId: parseInt(item.productId),
@@ -89,7 +71,7 @@ export async function POST(req) {
   if (authError) return authError;
 
   try {
-    const { orderId } = await req.json();
+    const { orderId, allowMissingArtwork } = await req.json();
     if (!orderId) {
       return Response.json({ error: "Missing order ID" }, { status: 400 });
     }
@@ -108,6 +90,12 @@ export async function POST(req) {
 
     if (items.length === 0) {
       return Response.json({ error: "No print products eligible for SinaLite submission found in this order." }, { status: 400 });
+    }
+
+    // Ordered without artwork: the admin must confirm before it goes to print with no file.
+    const missing = items.filter((i) => i.files.length === 0).length;
+    if (missing > 0 && allowMissingArtwork !== true) {
+      return Response.json({ error: `${missing} print item${missing === 1 ? " has" : "s have"} no artwork file yet.`, code: "artwork_missing" }, { status: 409 });
     }
 
     console.log(`Submitting order ${orderId} to SinaLite with payload:`, JSON.stringify({ items, shippingInfo, billingInfo, notes }));

@@ -734,7 +734,7 @@ function ApparelCatalogContent() {
                   {paginatedProducts.map((product) => {
                     const views = product.garmentViews || product.apparelViews || {};
                     // S&S cards show S&S's on-model photo; the product page itself shows the flat garment.
-                    const frontImg = product.heroImage || views.front?.image || getProductImage(product, "/images/apparel-placeholder.png");
+                    const frontImg = product.cardImage || product.heroImage || views.front?.image || getProductImage(product, "/images/apparel-placeholder.png");
                     const brandLine = [product.brandName || product.brand, product.sku].filter(Boolean).join(" · ");
                     const colorCount = Array.isArray(product.colors) ? product.colors.filter((c) => c && (c.name || c.hex)).length : 0;
                     const swatches = Array.isArray(product.colors) ? product.colors.filter((c) => c && c.hex).slice(0, 6) : [];

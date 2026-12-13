@@ -5,6 +5,7 @@ import { DEFAULT_SS_SETTINGS, SS_SHIPPING_METHODS, getSsSettings, saveSsSettings
 import { cleanPrintPricing, cleanTiers } from "@/lib/ss-catalog";
 import { PRINT_TEMPLATE_GROUPS, sanitizeCalibration } from "@/lib/apparel-print-templates";
 import { ssErrorResponse } from "@/lib/ss-route-helpers";
+import { cleanCategoryMethods, cleanEmbroidery, cleanScreenPrint } from "@/lib/decoration-pricing";
 
 const str = (v, max = 120) => String(v ?? "").trim().slice(0, max);
 
@@ -43,6 +44,20 @@ export async function POST(req) {
         residential: shipTo.residential === true,
       };
       next.emailConfirmation = str(s.emailConfirmation, 200);
+      const billTo = s.billTo || {};
+      next.billTo = {
+        company: str(billTo.company),
+        attn: str(billTo.attn),
+        address: str(billTo.address, 200),
+        city: str(billTo.city),
+        state: str(billTo.state, 3).toUpperCase(),
+        zip: str(billTo.zip, 10).toUpperCase(),
+        country: str(billTo.country, 2).toUpperCase() || "CA",
+      };
+      // How S&S is paid: a card / bank account saved on this S&S website login.
+      next.paymentEmail = str(s.paymentEmail, 200);
+      next.paymentProfileId = parseInt(s.paymentProfileId, 10) > 0 ? parseInt(s.paymentProfileId, 10) : null;
+      next.paymentProfileName = next.paymentProfileId ? str(s.paymentProfileName, 120) : "";
       next.defaultMinimumQty = Math.min(Math.max(parseInt(s.defaultMinimumQty, 10) || 1, 1), 10000);
       if (!next.shipTo.address || !next.shipTo.city || !next.shipTo.state || !next.shipTo.zip) {
         return Response.json({ error: "The ship-to address needs a street, city, province and postal code." }, { status: 400 });
@@ -51,6 +66,9 @@ export async function POST(req) {
 
     if (s.tiers !== undefined) next.tiers = cleanTiers(s.tiers);
     if (s.printPricing !== undefined) next.printPricing = cleanPrintPricing(s.printPricing);
+    if (s.screenPrint !== undefined) next.screenPrint = cleanScreenPrint(s.screenPrint);
+    if (s.embroidery !== undefined) next.embroidery = cleanEmbroidery(s.embroidery);
+    if (s.decorationCategoryMethods !== undefined) next.decorationCategoryMethods = cleanCategoryMethods(s.decorationCategoryMethods);
 
     if (s.printTemplates !== undefined) {
       const templates = {};

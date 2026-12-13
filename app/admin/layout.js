@@ -4,6 +4,7 @@ import { useAuth } from "@/lib/auth-context";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState, Suspense } from "react";
 import Link from "next/link";
+import SiteRefreshWatcher from "@/components/admin/SiteRefreshWatcher";
 import { 
   Menu,
   X,
@@ -313,6 +314,8 @@ export default function AdminLayout({ children }) {
 
   return (
     <div className={`admin-shell${navOpen ? " nav-open" : ""}`}>
+      {/* Saves here reach the cached public site within seconds (lib/site-refresh.js). */}
+      <SiteRefreshWatcher />
       {/* Dark Enterprise Sidebar Navigation (Preserved Navy dark theme) */}
       <aside
         id="admin-sidebar"

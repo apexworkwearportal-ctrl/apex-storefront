@@ -2,6 +2,7 @@ import "./globals.css";
 import { AuthProvider } from "@/lib/auth-context";
 import { CartProvider } from "@/lib/cart-context";
 import Script from "next/script";
+import CacheBadge from "@/components/CacheBadge";
 
 export const metadata = {
   title: "Apex Workwear | Custom Printing Storefront",
@@ -60,6 +61,7 @@ export default function RootLayout({ children }) {
             {children}
           </CartProvider>
         </AuthProvider>
+        {process.env.APEX_LOCAL_PREVIEW === "1" && <CacheBadge builtAt={new Date().toISOString()} />}
       </body>
     </html>
   );

@@ -14,6 +14,7 @@ import { searchProducts } from "@/lib/catalog-search";
 import { getProductImage } from "@/lib/product-image";
 import { getApparelCardPricing } from "@/lib/apparel-pricing";
 import { buildCategoryIndex, categoryWithDescendants, productInCategory } from "@/lib/category-match";
+import { isShownPrintProduct, displayCategoryName } from "@/lib/print-visibility";
 
 // Helper to format category names nicely (Title Case, remove trailing hyphens)
 function formatCategoryName(name) {
@@ -105,7 +106,7 @@ function CatalogContent() {
         const catSnap = await getDocs(query(collection(db, "categories"), orderBy("displayOrder", "asc")));
         const catList = [];
         catSnap.forEach(doc => {
-          catList.push({ id: doc.id, ...doc.data() });
+          catList.push({ id: doc.id, ...doc.data(), name: displayCategoryName(doc.data().name) });
         });
         setCategories(catList);
 
@@ -122,7 +123,7 @@ function CatalogContent() {
         const prodList = [];
         prodSnap.forEach(doc => {
           const data = doc.data();
-          if (data.isVisible !== false) {
+          if (isShownPrintProduct(data)) {
             prodList.push({ id: doc.id, isApparel: false, ...data });
           }
         });
@@ -143,7 +144,7 @@ function CatalogContent() {
         });
 
         // Development: starting prices worked out on this computer (never written to live Firestore).
-        if (process.env.NODE_ENV !== "production") {
+        if (process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_APEX_LOCAL_PREVIEW === "1") {
           const local = await fetch("/api/starting-prices/local").then((r) => (r.ok ? r.json() : null)).catch(() => null);
           setProducts(withLocalStartingPrices(prodList, local?.prices));
         } else {

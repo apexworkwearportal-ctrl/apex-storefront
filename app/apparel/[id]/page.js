@@ -27,6 +27,7 @@ import ApparelVisualCustomizer from "@/components/ApparelVisualCustomizer";
 import { getApparelCardPricing } from "@/lib/apparel-pricing";
 import { getProductImage } from "@/lib/product-image";
 import { useAuth } from "@/lib/auth-context";
+import { ProductBreadcrumbs, ProductSsrSummary, useInitialProduct } from "@/components/InitialProduct";
 
 export default function ApparelDetailPage({ params: paramsPromise, searchParams: searchParamsPromise }) {
   const params = use(paramsPromise);
@@ -41,6 +42,7 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
 
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
+  const initialProduct = useInitialProduct(); // from the server layout (SEO summary)
   const [error, setError] = useState("");
   const [relatedProducts, setRelatedProducts] = useState([]);
   const [headerColor, setHeaderColor] = useState(initialColorName);
@@ -168,6 +170,17 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
   };
 
   if (loading) {
+    // Server-rendered summary (name, images, description, Google price, specs) while the studio loads.
+    if (initialProduct) {
+      return (
+        <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "#F8FAFC" }}>
+          <Header />
+          <ProductBreadcrumbs crumbs={initialProduct.crumbs} current={initialProduct.name} fallback={{ name: "Apparel", href: "/apparel" }} />
+          <main style={{ flex: 1 }}><ProductSsrSummary data={initialProduct} loadingText="Loading the design studio…" /></main>
+          <Footer />
+        </div>
+      );
+    }
     return (
       <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "#F8FAFC" }}>
         <Header />
@@ -236,15 +249,12 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
           <nav aria-label="Breadcrumb" className="apd-crumbs" style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.85rem", color: "#64748B", marginBottom: "0.75rem" }}>
             <Link href="/" style={{ color: "#64748B", textDecoration: "none" }}>Home</Link>
             <ChevronRight size={14} />
-            <Link href="/apparel" className="apd-crumb-mid" style={{ color: "#64748B", textDecoration: "none" }}>Apparel & Embroidery</Link>
-            {product.category && (
-              <>
-                <ChevronRight size={14} />
-                <Link href={`/apparel?category=${encodeURIComponent(product.category)}`} style={{ color: "#64748B", textDecoration: "none" }}>
-                  {product.category}
-                </Link>
-              </>
-            )}
+            {(initialProduct?.crumbs?.length ? initialProduct.crumbs : [{ name: "Apparel", href: "/apparel" }]).map((c, i, all) => (
+              <span key={c.href} className={i < all.length - 1 ? "apd-crumb-mid" : undefined} style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
+                {i > 0 && <ChevronRight size={14} />}
+                <Link href={c.href} style={{ color: "#64748B", textDecoration: "none" }}>{c.name}</Link>
+              </span>
+            ))}
             <ChevronRight size={14} />
             <span className="apd-crumb-current" style={{ color: "#0F172A", fontWeight: 700 }}>{title}</span>
           </nav>
@@ -276,14 +286,18 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
               {singlePrice ? (
                 <div style={{ textAlign: "right" }}>
                   <span style={{ fontSize: "0.72rem", color: "#64748B", textTransform: "uppercase", fontWeight: 700, display: "block" }}>
-                    1 piece, front print included
+                    {singleOffer?.method === "embroidery"
+                      ? `Per piece at ${singleOffer.minQty} pcs, embroidered logo`
+                      : singleOffer?.method === "screen"
+                        ? `Per piece at ${singleOffer.minQty} pcs, 1-colour print`
+                        : "1 piece, front print included"}
                   </span>
                   <span style={{ fontSize: "1.75rem", fontWeight: 900, color: "#0F172A" }} data-google-price={singlePrice.toFixed(2)}>
                     ${singlePrice.toFixed(2)}
                   </span>
                   <span style={{ fontSize: "0.8rem", color: "#94A3B8" }}> CAD</span>
                   {hasSale && (
-                    <span style={{ fontSize: "0.75rem", color: "#DC2626", fontWeight: 800, display: "block" }}>
+                    <span style={{ fontSize: "0.75rem", color: "#15803D", fontWeight: 800, display: "block" }}>
                       Save up to {headerSavePct}% at {headerSaveQty}+ pcs
                     </span>
                   )}

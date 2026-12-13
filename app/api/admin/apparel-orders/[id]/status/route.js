@@ -9,6 +9,7 @@ import { adminDb } from "@/lib/firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { sendEmailWithFallback } from "@/lib/emails";
 import { apparelStatus, buildApparelStatusEmail, isApparelStatus } from "@/lib/apparel-orders";
+import { isLocalPreview } from "@/lib/local-preview";
 
 export async function POST(req, { params }) {
   const authError = await requireAdmin(req);
@@ -34,7 +35,9 @@ export async function POST(req, { params }) {
 
   const at = new Date();
   const by = admin?.email || admin?.uid || "admin";
-  await ref.update({ status, updatedAt: at });
+  // Local preview: the live order is not changed (and the email is only logged).
+  const local = isLocalPreview();
+  if (!local) await ref.update({ status, updatedAt: at });
 
   let emailResult = null;
   if (body?.notify) {
@@ -54,7 +57,7 @@ export async function POST(req, { params }) {
   const entry = { status, at, by, notify: Boolean(body?.notify), emailed: Boolean(emailResult?.sent), ...(emailResult && !emailResult.sent ? { emailError: emailResult.error.slice(0, 300) } : {}) };
   const patch = { statusHistory: FieldValue.arrayUnion(entry) };
   if (emailResult?.sent) patch.customerNotifiedOf = { status, at, to: email.to, mock: emailResult.mock || false };
-  await ref.update(patch);
+  if (!local) await ref.update(patch);
 
-  return Response.json({ success: true, status, label: apparelStatus(status).label, statusSaved: true, email: emailResult });
+  return Response.json({ success: true, status, label: apparelStatus(status).label, statusSaved: true, local, email: emailResult });
 }

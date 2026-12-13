@@ -1,6 +1,6 @@
-import { getPricingContext, getProductModel, getRawGroups, getRollLabelModel } from "@/lib/sinalite-catalog";
-import { getStartingPrice } from "@/lib/starting-prices";
+import { getRawGroups, getRollLabelModel } from "@/lib/sinalite-catalog";
 import { buildOptionModel } from "@/lib/product-options";
+import { productOptionModel } from "@/lib/product-page-config";
 
 // Returns the customer-facing option model for a SinaLite product.
 // `optionGroups` / `defaultSelections` keep their previous shape (every group, including
@@ -25,15 +25,8 @@ export async function GET(req, { params }) {
       const rawGroups = await getRawGroups(id);
       return Response.json({ rawGroups, autoModel: buildOptionModel(rawGroups, {}) });
     }
-    const model = await getProductModel(id);
-    // Open on the cheapest combination: the one the "starting from" price was worked out from.
-    try {
-      const ctx = await getPricingContext(id);
-      const auto = await getStartingPrice(id, ctx.product || {});
-      if (auto?.kind === "sinalite" && auto.selection) applyCheapestDefaults(model, auto.selection);
-    } catch (e) {
-      console.warn("[options] starting-price defaults skipped:", e.message);
-    }
+    // Opens on the cheapest combination: the one the "starting from" price was worked out from.
+    const model = await productOptionModel(id);
     return Response.json(model);
   } catch (error) {
     console.error(`Failed to load options for product ${id}:`, error.message);
@@ -41,13 +34,3 @@ export async function GET(req, { params }) {
   }
 }
 
-/** Use the saved cheapest selection as the defaults, only where every option still exists. */
-function applyCheapestDefaults(model, selection) {
-  const ok = model.groups.every((g) => !g.options.length || g.options.some((o) => o.id === String(selection[g.key])));
-  if (!ok) return;
-  for (const g of model.groups) {
-    if (!g.options.length) continue;
-    g.defaultOptionId = String(selection[g.key]);
-    model.defaultSelections[g.key] = g.defaultOptionId;
-  }
-}

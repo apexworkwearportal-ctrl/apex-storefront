@@ -3,7 +3,11 @@ import { adminDb } from "@/lib/firebase-admin";
 import { getApparelCardPricing } from "@/lib/apparel-pricing";
 import { getProductImage } from "@/lib/product-image";
 import { cardStartingPrice, withLocalStartingPrices } from "@/lib/starting-price-display";
-import { listStartingPrices, startingPriceStoreMode } from "@/lib/starting-prices";
+import { getStartingPrice, listStartingPrices, shownStartingPrice, startingPriceStoreMode } from "@/lib/starting-prices";
+import { isShownPrintProduct, displayCategoryName, withCleanText } from "@/lib/print-visibility";
+import { getSsSettings, listSsProducts } from "@/lib/ss-store";
+import { toPublicSsProduct } from "@/lib/ss-catalog";
+import { apparelFacets, pathWithin, taxonomyKey } from "@/lib/apparel-taxonomy";
 
 export const metadata = { alternates: { canonical: "/" } };
 
@@ -38,7 +42,23 @@ function cardPriceFields(p, globalSaleDiscount) {
   };
 }
 
-export const revalidate = 3600; // Revalidate static homepage cache hourly
+// Cached until the site refresh clears it (lib/site-refresh.js): never by time, so a price shown here
+// is always the current one.
+export const revalidate = false;
+
+/** Print cards: the same starting price as the product page and category cards (shownStartingPrice). */
+async function withShownPrintPrices(items) {
+  return Promise.all(items.map(async (it) => {
+    const m = String(it?.href || "").match(/^\/products\/([^/?#]+)/);
+    if (!m) return it;
+    const id = decodeURIComponent(m[1]);
+    const auto = await getStartingPrice(id);
+    const p = auto ? await shownStartingPrice(id, auto) : null;
+    if (!(p?.price > 0)) return { ...it, price: "", salePrice: null, saleDiscountPercent: null };
+    const sale = p.salePrice > 0 && p.salePrice < p.price ? p.salePrice : null;
+    return { ...it, price: `${p.price.toFixed(2)}`, salePrice: sale ? `${sale.toFixed(2)}` : null, saleDiscountPercent: sale ? p.saleDiscountPercent : null };
+  }));
+}
 
 async function getCategories() {
   const fallbackCategories = [
@@ -63,7 +83,7 @@ async function getCategories() {
     }
     const list = [];
     snap.forEach(doc => {
-      list.push({ id: doc.id, ...doc.data() });
+      list.push(withCleanText({ id: doc.id, ...doc.data(), name: displayCategoryName(doc.data().name) }));
     });
     return list;
   } catch (error) {
@@ -79,7 +99,7 @@ async function getFeaturedProducts(homeCategories) {
       const featDoc = await adminDb.collection("settings").doc("homepageFeatured").get();
       if (featDoc.exists && Array.isArray(featDoc.data()?.items) && featDoc.data().items.length > 0) {
         const items = featDoc.data().items;
-        return Promise.all(items.map(async (item) => {
+        return withShownPrintPrices(await Promise.all(items.map(async (item) => {
           const m = String(item?.href || "").match(/^\/apparel\/([^/?#]+)/);
           if (!m) return item;
           try {
@@ -90,7 +110,7 @@ async function getFeaturedProducts(homeCategories) {
           } catch {
             return item;
           }
-        }));
+        })));
       }
     } catch (e) {
       console.warn("Could not load homepageFeatured settings:", e);
@@ -116,7 +136,7 @@ async function getFeaturedProducts(homeCategories) {
       
       prodSnap.forEach(doc => {
         const data = doc.data();
-        if (data.isVisible !== false) {
+        if (isShownPrintProduct(data)) {
           allProducts.push({ id: doc.id, isApparel: false, ...data });
         }
       });
@@ -206,7 +226,71 @@ async function getFeaturedProducts(homeCategories) {
     }
   }
 
-  return featured;
+  return withShownPrintPrices(featured);
+}
+
+// Apparel tiles on the home page, in this order; a tile shows only when it has products.
+const HOME_APPAREL_TILES = [
+  { name: "T-Shirts", path: { top: "tops", sub: "t-shirts" }, desc: "Cotton, blend and performance tees" },
+  { name: "Hoodies & Sweatshirts", path: { top: "tops", sub: "sweatshirts-fleece" }, desc: "Pullover hoodies, crewnecks and zips" },
+  { name: "Polos", path: { top: "tops", sub: "polos-knits" }, desc: "Embroidered polos for teams and staff" },
+  { name: "Hats & Headwear", path: { top: "headwear" }, desc: "Trucker caps, snapbacks and beanies" },
+  { name: "Jackets & Outerwear", path: { top: "outerwear" }, desc: "Work jackets, soft shells and coats" },
+  { name: "Hi-Vis & Safety", path: { top: "personal-protection", sub: "hi-vis" }, desc: "High-visibility workwear for crews" },
+];
+
+/** Apparel for the home page: { tiles, products } (shop cards, prices as on /apparel). */
+async function getApparelHome() {
+  const items = [];
+  try {
+    const [list, settings] = await Promise.all([listSsProducts(), getSsSettings()]);
+    for (const p of list) if (p.isVisible !== false) items.push(toPublicSsProduct(p, settings));
+  } catch (e) {
+    console.warn("[home] S&S apparel unavailable:", e.message);
+  }
+  if (adminDb) {
+    try {
+      const snap = await adminDb.collection("apparel_products").get();
+      snap.forEach((d) => { if (d.data().isVisible !== false) items.push(JSON.parse(JSON.stringify({ id: d.id, ...d.data() }, (k, x) => (x && typeof x === "object" && typeof x.toDate === "function" ? x.toDate().toISOString() : x)))); });
+    } catch (e) {
+      console.warn("[home] apparel products unavailable:", e.message);
+    }
+  }
+  const cards = items.map((p) => {
+    const views = p.garmentViews || p.apparelViews || {};
+    const t = getApparelCardPricing(p);
+    return {
+      id: p.id,
+      name: p.cardTitle || p.name || "Custom apparel",
+      brand: [p.brandName || p.brand, p.sku].filter(Boolean).join(" · "),
+      image: p.cardImage || p.heroImage || views.front?.image || getProductImage(p) || "",
+      href: `/apparel/${encodeURIComponent(p.id)}`,
+      price: t.regularPrice > 0 ? t.regularPrice : null,
+      bestPrice: t.hasTierDeal ? t.bestPrice : null,
+      bestDiscountPercent: t.hasTierDeal ? t.bestDiscountPercent : null,
+      colors: Array.isArray(p.colors) ? p.colors.filter((c) => c && c.hex).slice(0, 5).map((c) => c.hex) : [],
+      colorCount: Array.isArray(p.colors) ? p.colors.length : 0,
+      paths: apparelFacets(p).paths,
+    };
+  }).filter((c) => c.image && c.price);
+
+  // Each tile shows a different product picture where it can.
+  const usedImages = new Set();
+  const tiles = HOME_APPAREL_TILES.map((t) => {
+    const inTile = cards.filter((c) => c.paths.some((p) => pathWithin(p, t.path)));
+    const image = (inTile.find((c) => !usedImages.has(c.image)) || inTile[0])?.image || "";
+    usedImages.add(image);
+    return { name: t.name, desc: t.desc, href: `/apparel?category=${encodeURIComponent(taxonomyKey(t.path))}`, count: inTile.length, image };
+  }).filter((t) => t.count > 0);
+
+  // One product from each tile first (variety), then the rest; at most 8.
+  const picked = [];
+  for (const t of HOME_APPAREL_TILES) {
+    const c = cards.find((x) => !picked.includes(x) && x.paths.some((p) => pathWithin(p, t.path)));
+    if (c) picked.push(c);
+  }
+  for (const c of cards) if (picked.length < 8 && !picked.includes(c)) picked.push(c);
+  return { tiles, products: picked.slice(0, 8).map(({ paths, ...c }) => c) };
 }
 
 export default async function Home() {
@@ -221,7 +305,7 @@ export default async function Home() {
       return orderA - orderB;
     });
 
-  const featuredProducts = await getFeaturedProducts(homeCategories);
+  const [featuredProducts, apparel] = await Promise.all([getFeaturedProducts(homeCategories), getApparelHome()]);
 
-  return <HomeClient categories={homeCategories} featuredProducts={featuredProducts} />;
+  return <HomeClient categories={homeCategories} featuredProducts={featuredProducts} apparel={apparel} />;
 }

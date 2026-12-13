@@ -14,6 +14,9 @@ export async function GET(req, { params }) {
     const singlePieceOffer = {
       logo: merchantSettings.standardLogo,
       prices: Object.fromEntries(Object.entries(single).map(([c, v]) => [c, v.price])),
+      // DTF: 1 piece. Screen print / embroidery only: per piece at the method's minimum.
+      method: Object.values(single)[0]?.method || "dtf",
+      minQty: Object.values(single)[0]?.minQty || 1,
     };
     return Response.json({ product: { ...toPublicSsProduct(product, settings), singlePieceOffer } }, { headers: { "Cache-Control": "public, max-age=60" } });
   } catch (err) {
