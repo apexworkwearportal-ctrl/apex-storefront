@@ -2,6 +2,7 @@
 // POST { productId, colorName, sizeQuantities: {S: 5}, logos: [{widthIn, heightIn}], printMethod }
 import { getSsProduct, getSsSettings } from "@/lib/ss-store";
 import { quoteSsItem } from "@/lib/ss-catalog";
+import { ssStockProblem } from "@/lib/ss-api";
 
 export async function POST(req) {
   let body;
@@ -9,6 +10,8 @@ export async function POST(req) {
   try {
     const [product, settings] = await Promise.all([getSsProduct(body?.productId), getSsSettings()]);
     if (!product || product.isVisible === false) return Response.json({ error: "Product not found." }, { status: 404 });
+    const short = await ssStockProblem(product, body?.colorName, body?.sizeQuantities);
+    if (short) return Response.json({ error: short, code: "out_of_stock" }, { status: 409 });
     const quote = quoteSsItem(product, body, settings);
     return Response.json(quote, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {

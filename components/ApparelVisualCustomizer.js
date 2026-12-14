@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { sortSizes } from "@/lib/size-order";
 import { 
   Shirt, 
   Ruler, 
@@ -27,7 +28,11 @@ import {
   Download,
   Plus,
   Check,
-  AlertTriangle
+  AlertTriangle,
+  Printer,
+  Paintbrush,
+  Spool,
+  Tag
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import ApparelSizeChartModal from "./ApparelSizeChartModal";
@@ -62,12 +67,103 @@ const DEFAULT_PRINT_LOCATIONS = [
   { id: "front_back", label: "Front + Back", priceUpcharge: 5.00, sides: ["front", "back"] },
 ];
 
+const DECO_COPY = {
+  dtf: { title: "DTF Print", Icon: Palette, note: "Full-colour print of any design, no setup fee." },
+  screen: { title: "Screen Print", Icon: Paintbrush, note: "Best value for bulk orders with 1–4 ink colours." },
+  embroidery: { title: "Embroidery", Icon: Spool, note: "Stitched logo with a premium finish, priced by logo size." },
+};
+
+/** Decoration method choice for S&S products, with each method's minimum and setup fee. */
+function DecorationPicker({ methods, rules, value, onChange, inkColors, onInkColors }) {
+  const ruleText = (m) => {
+    const r = rules?.[m] || {};
+    if (m === "screen") return `Minimum ${r.minQty || 25} pieces · $${Number(r.setupPerScreen ?? 40).toFixed(0)} setup per screen (one screen per ink colour)`;
+    if (m === "embroidery") return `Minimum ${r.minQty || 10} pieces · $${Number(r.setupPerDesign ?? 50).toFixed(0)} setup per design`;
+    return r.minQty > 1 ? `Minimum ${r.minQty} pieces` : "No minimum order";
+  };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
+      <span style={{ fontSize: "1rem", fontWeight: 800, color: "#0F172A" }}>Decoration*</span>
+      <div role="radiogroup" aria-label="Decoration method" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+        {methods.map((m) => {
+          const on = value === m;
+          const Icon = DECO_COPY[m]?.Icon || Layers;
+          return (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChange(m)}
+              style={{
+                display: "inline-flex", alignItems: "center", gap: "0.4rem",
+                padding: "0.5rem 0.85rem", borderRadius: 8, cursor: "pointer",
+                fontSize: "0.85rem", fontWeight: 700, whiteSpace: "nowrap",
+                border: on ? "2px solid #2563EB" : "1px solid #CBD5E1",
+                background: on ? "#EFF6FF" : "#FFFFFF", color: on ? "#1D4ED8" : "#334155",
+              }}
+            >
+              <Icon size={16} aria-hidden="true" />
+              {DECO_COPY[m]?.title || m}
+            </button>
+          );
+        })}
+      </div>
+      <p style={{ margin: 0, fontSize: "0.78rem", color: "#475569", lineHeight: 1.45 }}>
+        {DECO_COPY[value]?.note}{" "}
+        <span style={{ color: "#64748B", fontWeight: 600 }}>{ruleText(value)}.</span>
+      </p>
+      {value === "screen" && (
+        <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
+          <span id="ink-colours-label" style={{ fontSize: "0.85rem", fontWeight: 700, color: "#0F172A" }}>Ink colours in your logo</span>
+          <div role="radiogroup" aria-labelledby="ink-colours-label" style={{ display: "flex", gap: "0.35rem" }}>
+            {Array.from({ length: Math.max(1, Math.min(4, rules?.screen?.maxColors || 4)) }, (_, i) => i + 1).map((n) => {
+              const on = inkColors === n;
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  aria-label={`${n} ink colour${n > 1 ? "s" : ""}`}
+                  onClick={() => onInkColors(n)}
+                  style={{
+                    minWidth: 40, height: 36, padding: "0 0.6rem", borderRadius: 8, cursor: "pointer",
+                    fontSize: "0.9rem", fontWeight: 800,
+                    border: on ? "2px solid #2563EB" : "1px solid #CBD5E1",
+                    background: on ? "#EFF6FF" : "#FFFFFF", color: on ? "#1D4ED8" : "#334155",
+                  }}
+                >
+                  {n}
+                </button>
+              );
+            })}
+          </div>
+          <span style={{ fontSize: "0.75rem", color: "#64748B" }}>
+            Setup ${(Number(rules?.screen?.setupPerScreen ?? 40) * inkColors).toFixed(0)} ({inkColors} screen{inkColors > 1 ? "s" : ""}) per print location
+          </span>
+        </div>
+      )}
+      {value === "embroidery" && (
+        <p style={{ margin: 0, fontSize: "0.75rem", color: "#64748B" }}>
+          The price follows your logo size: about {Number(rules?.embroidery?.stitchesPerSqIn || 1200).toLocaleString()} stitches per square inch.
+          {rules?.embroidery?.contactFromQty ? ` For ${rules.embroidery.contactFromQty}+ pieces, contact us for a quote.` : ""}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function ApparelVisualCustomizer({
   product,
   onAddToCart,
   initialQuantities = null,
   initialColorName = "",
+  initialMethod = "",
   onColorChange = null,
+  intro = null,
+  belowPhoto = null,
+  priceHint = null,
   isAdmin: propIsAdmin = undefined
 }) {
   const { isAdmin: authIsAdmin } = useAuth();
@@ -85,7 +181,7 @@ export default function ApparelVisualCustomizer({
   // Sizing & Fit Setup
   const fitDescription = product.fit || "Semi-fitted";
   const availableSizes = useMemo(() => {
-    if (product.sizes && product.sizes.length > 0) return product.sizes;
+    if (product.sizes && product.sizes.length > 0) return sortSizes(product.sizes);
     return DEFAULT_SIZES;
   }, [product.sizes]);
 
@@ -120,7 +216,15 @@ export default function ApparelVisualCustomizer({
   const sizeAvailableIn = (color, sizeName) =>
     !isSsProduct || !Array.isArray(color?.availableSizes) || color.availableSizes.includes(sizeName);
 
-  const moq = Math.max(1, parseInt(product.minimumOrderQuantity || 12));
+  // S&S decoration: DTF, screen printing and/or embroidery, as the product offers (lib/decoration-pricing.js).
+  // The server checks the choice and prices it; minimums and setup fees differ per method.
+  const ssMethods = isSsProduct && Array.isArray(product.decorationMethods) && product.decorationMethods.length ? product.decorationMethods : ["dtf"];
+  const decoRules = product.decorationRules || {};
+  const [decoMethod, setDecoMethod] = useState(() => (ssMethods.includes(initialMethod) ? initialMethod : ssMethods[0]));
+  const [inkColors, setInkColors] = useState(1); // screen printing: ink colours per logo (1-4)
+  const moq = isSsProduct
+    ? Math.max(1, parseInt(decoRules[decoMethod]?.minQty || product.minimumOrderQuantity || 1))
+    : Math.max(1, parseInt(product.minimumOrderQuantity || 12));
   const basePrice = parseFloat(product.pricing?.basePrice || product.pricing?.startingPrice || product.basePrice || 28);
 
   // Selection states
@@ -133,47 +237,41 @@ export default function ApparelVisualCustomizer({
     if (initialQuantities) return initialQuantities;
     const initialMap = {};
     const firstColor = (initialColorName && availableColors.find((c) => String(c.name).toLowerCase() === String(initialColorName).toLowerCase())) || availableColors[0];
+    const sizesInColor = availableSizes.filter((s) => sizeAvailableIn(firstColor, s.name)).length;
     availableSizes.filter((s) => sizeAvailableIn(firstColor, s.name)).forEach((s, idx) => {
       // Pre-fill first couple sizes to reach MOQ for pleasant initial state
-      if (idx === 0) initialMap[s.name] = Math.ceil(moq / 2);
+      if (idx === 0) initialMap[s.name] = sizesInColor === 1 ? moq : Math.ceil(moq / 2);
       else if (idx === 1) initialMap[s.name] = Math.floor(moq / 2);
       else initialMap[s.name] = 0;
     });
     return initialMap;
   });
 
-  const [selectedPrintLocationId, setSelectedPrintLocationId] = useState(availablePrintLocations[0]?.id || "front");
-
-  const selectedPrintLocation = useMemo(() => {
-    return availablePrintLocations.find(p => p.id === selectedPrintLocationId) || availablePrintLocations[0];
-  }, [availablePrintLocations, selectedPrintLocationId]);
-
-  // Active decoration sides based on selected print location (e.g. ['front', 'back'])
-  const activeSides = useMemo(() => {
-    if (selectedPrintLocation?.sides && selectedPrintLocation.sides.length > 0) {
-      return selectedPrintLocation.sides;
-    }
-    if (selectedPrintLocationId.includes("back") && selectedPrintLocationId.includes("front")) {
-      return ["front", "back"];
-    }
-    if (selectedPrintLocationId.includes("back")) return ["back"];
-    return ["front"];
-  }, [selectedPrintLocation, selectedPrintLocationId]);
+  // Sides with a photo (front / back): viewable in step 1, and both open for a logo in step 2.
+  const availableViewSides = useMemo(() => {
+    const set = new Set();
+    ["front", "back"].forEach(k => {
+      if (views[k]?.image || selectedColor?.views?.[k]?.image) {
+        set.add(k);
+      }
+    });
+    if (set.size === 0) set.add("front");
+    return Array.from(set);
+  }, [views, selectedColor]);
 
   const [selectedSide, setSelectedSide] = useState("front");
-  // Step 1 (browsing): the customer can look at the front or back at any time.
-  // Step 2 (place logo & review): only the sides of the chosen print location.
-  const currentEditingSide = step === 1
-    ? (selectedSide === "back" ? "back" : "front")
-    : (activeSides.includes(selectedSide) ? selectedSide : (activeSides[0] || "front"));
+  const currentEditingSide = availableViewSides.includes(selectedSide) ? selectedSide : availableViewSides[0];
   const setCurrentEditingSide = setSelectedSide;
 
   // Embroidery Setup Fee & Status
-  const embroiderySetupFee = parseFloat(product.embroiderySetupFee || 0);
-  const isEmbroidery = !isNaN(embroiderySetupFee) && embroiderySetupFee > 0;
+  // (S&S: setup fees come from the quote; the product's own fee is only used by the server.)
+  const embroiderySetupFee = isSsProduct ? 0 : parseFloat(product.embroiderySetupFee || 0);
+  const isEmbroidery = isSsProduct ? decoMethod === "embroidery" : (!isNaN(embroiderySetupFee) && embroiderySetupFee > 0);
 
   // Print method and internal production notes
-  const [printMethod, setPrintMethod] = useState(isEmbroidery ? "embroidery" : "screenprint"); // screenprint, embroidery, dtf, vinyl
+  const printMethod = isSsProduct
+    ? ({ dtf: "dtf", screen: "screenprint", embroidery: "embroidery" }[decoMethod] || "dtf")
+    : (isEmbroidery ? "embroidery" : "screenprint"); // screenprint, embroidery, dtf, vinyl
   const [internalNotes, setInternalNotes] = useState("");
 
   // Live calibrations per side (override product.views[side].calibration if calibrated in-studio)
@@ -195,6 +293,13 @@ export default function ApparelVisualCustomizer({
     front: [],
     back: []
   });
+
+  // The print location follows the artwork: a logo on one side prints that side only, logos on
+  // the front and the back print both sides (and are priced that way). No logo yet = front.
+  const sidesWithLogos = ["front", "back"].filter((side) => (logosBySide[side] || []).length > 0);
+  const activeSides = sidesWithLogos.length ? sidesWithLogos : ["front"];
+  const selectedPrintLocationId = activeSides.length === 2 ? "front_back" : activeSides[0];
+  const selectedPrintLocation = availablePrintLocations.find((p) => p.id === selectedPrintLocationId) || availablePrintLocations[0];
 
   const [selectedLogoId, setSelectedLogoId] = useState(null);
   const [uploadingLogoSide, setUploadingLogoSide] = useState(null);
@@ -236,18 +341,7 @@ export default function ApparelVisualCustomizer({
   const currentCalibration = isColorCalibrated ? selectedColorView.calibration : mainCalibration;
   const currentAspect = imgAspectBySide[`${selectedColor?.name || 'def'}-${currentEditingSide}`] || imgAspectBySide[currentEditingSide] || 1.1;
 
-  // Step 1 view switcher: every side that has a photo, whatever print location is chosen.
-  const availableViewSides = useMemo(() => {
-    const set = new Set();
-    ["front", "back"].forEach(k => {
-      if (views[k]?.image || selectedColor?.views?.[k]?.image) {
-        set.add(k);
-      }
-    });
-    if (set.size === 0) set.add("front");
-    return Array.from(set);
-  }, [views, selectedColor]);
-
+  const hasAnyLogo = activeSides.some((side) => (logosBySide[side] || []).length > 0);
   const currentLogos = useMemo(() => logosBySide[currentEditingSide] || [], [logosBySide, currentEditingSide]);
   const selectedLogo = currentLogos.find(l => l.id === selectedLogoId) || currentLogos[0] || null;
 
@@ -261,6 +355,30 @@ export default function ApparelVisualCustomizer({
   }, [sizeQuantities]);
 
   const meetsMoq = totalQuantity >= moq;
+
+  // Switching to a method with a higher minimum tops up the first chosen size to reach it.
+  // A top-up the customer hasn't changed since is undone first, so DTF (1) → screen print (25)
+  // → embroidery goes to embroidery's own minimum (10), and back to DTF returns to 1.
+  const autoTopUpRef = useRef(null);
+  const chooseDecoMethod = (m) => {
+    setDecoMethod(m);
+    const min = Math.max(1, parseInt(decoRules[m]?.minQty || 1));
+    const auto = autoTopUpRef.current;
+    autoTopUpRef.current = null;
+    const base = auto && auto.after === sizeQuantities ? auto.before : sizeQuantities;
+    const baseTotal = Object.values(base).reduce((sum, q) => sum + (parseInt(q) || 0), 0);
+    if (baseTotal >= min) {
+      if (base !== sizeQuantities) setSizeQuantities(base);
+      return;
+    }
+    const names = Object.keys(base);
+    const target = names.find((n) => (parseInt(base[n]) || 0) > 0)
+      || availableSizes.map((x) => x.name).find((n) => sizeAvailableIn(selectedColor, n)) || names[0];
+    if (!target) return;
+    const next = { ...base, [target]: (parseInt(base[target]) || 0) + (min - baseTotal) };
+    autoTopUpRef.current = { before: base, after: next };
+    setSizeQuantities(next);
+  };
 
   // Let the page header follow the chosen colour (its "1 piece" price differs by colour).
   const selectedColorName = selectedColor?.name || "";
@@ -301,15 +419,16 @@ export default function ApparelVisualCustomizer({
   const ssQuoteBody = useMemo(() => {
     if (!isSsProduct) return "";
     const sizes = Object.fromEntries(Object.entries(sizeQuantities).filter(([, q]) => (parseInt(q) || 0) > 0));
-    const logos = activeSides.flatMap((side) => (logosBySide[side] || []).map((l) => ({ side, widthIn: l.widthIn || 6, heightIn: l.heightIn || 5 })));
+    const logos = activeSides.flatMap((side) => (logosBySide[side] || []).map((l) => ({ side, widthIn: l.widthIn || 6, heightIn: l.heightIn || 5, colors: inkColors })));
     return JSON.stringify({
       productId: product.id,
       colorName: selectedColor?.name,
       sizeQuantities: sizes,
       logos,
-      printMethod: isEmbroidery ? "embroidery" : printMethod,
+      method: decoMethod,
+      ...(decoMethod === "screen" ? { inkColors } : {}),
     });
-  }, [isSsProduct, product.id, selectedColor, sizeQuantities, activeSides, logosBySide, isEmbroidery, printMethod]);
+  }, [isSsProduct, product.id, selectedColor, sizeQuantities, activeSides, logosBySide, decoMethod, inkColors]);
   const [ssQuote, setSsQuote] = useState({ key: "", data: null, error: "" });
   useEffect(() => {
     if (!isSsProduct || !ssQuoteBody) return undefined;
@@ -331,6 +450,47 @@ export default function ApparelVisualCustomizer({
     return () => { clearTimeout(timer); controller.abort(); };
   }, [isSsProduct, ssQuoteBody]);
   const ssQuoteCurrent = isSsProduct && ssQuote.key === ssQuoteBody ? ssQuote : null;
+
+  // One side has artwork: what a logo on the other side would add per piece (shown in green on that
+  // side's tab and heading). S&S: the server prices the same order with a matching logo added there.
+  const otherSide = sidesWithLogos.length === 1 && availableViewSides.length > 1
+    ? availableViewSides.find((side) => side !== sidesWithLogos[0]) || null
+    : null;
+  const ssSecondSideBody = useMemo(() => {
+    if (!isSsProduct || !otherSide || !ssQuoteBody) return "";
+    const body = JSON.parse(ssQuoteBody);
+    const like = body.logos[0] || { widthIn: 6, heightIn: 5, colors: inkColors };
+    return JSON.stringify({ ...body, logos: [...body.logos, { ...like, side: otherSide }] });
+  }, [isSsProduct, otherSide, ssQuoteBody, inkColors]);
+  const [ssSecondSide, setSsSecondSide] = useState({ key: "", unit: 0 });
+  useEffect(() => {
+    if (!ssSecondSideBody) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/apparel/ss/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: ssSecondSideBody, signal: controller.signal });
+        const data = await res.json();
+        setSsSecondSide({ key: ssSecondSideBody, unit: res.ok ? Number(data.averageUnitPrice) || 0 : 0 });
+      } catch (err) {
+        if (err.name !== "AbortError") setSsSecondSide({ key: ssSecondSideBody, unit: 0 });
+      }
+    }, 400);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [ssSecondSideBody]);
+  const secondSideExtra = (() => {
+    if (!otherSide) return 0;
+    if (isSsProduct) {
+      const now = Number(ssQuoteCurrent?.data?.averageUnitPrice) || 0;
+      const two = ssSecondSide.key === ssSecondSideBody ? ssSecondSide.unit : 0;
+      return now > 0 && two > now ? Math.round((two - now) * 100) / 100 : 0;
+    }
+    const both = availablePrintLocations.find((p) => p.id === "front_back");
+    const extra = parseFloat(both?.priceUpcharge || 0) - parseFloat(selectedPrintLocation?.priceUpcharge || 0);
+    return extra > 0 ? Math.round(extra * 100) / 100 : 0;
+  })();
+  const secondSideTag = (side) => (side === otherSide && secondSideExtra > 0
+    ? <span className="avc-extra">+${secondSideExtra.toFixed(2)}</span>
+    : null);
 
   // Compute weighted price including size upcharges, location upcharges, tier/sale discount, and embroidery setup fee
   const pricingSummary = useMemo(() => {
@@ -354,6 +514,9 @@ export default function ApparelVisualCustomizer({
         garmentsSubtotal: q?.garmentsSubtotal || 0,
         embroiderySetupFee: q?.embroiderySetupFee || 0,
         isEmbroidery,
+        setupFee: q?.setupFee || 0,
+        setupLabel: q?.setupLabel || "",
+        decoration: q?.decoration || null,
         grandTotal: q?.grandTotal || 0,
         unitPriceBySize: q?.unitPriceBySize || {},
         oversize: q?.oversize || [],
@@ -404,6 +567,16 @@ export default function ApparelVisualCustomizer({
       grandTotal
     };
   }, [basePrice, selectedPrintLocation, sizeQuantities, availableSizes, totalQuantity, hasSale, saleDiscountPercent, tierDiscountPercent, activeTier, effectiveDiscountPercent, hasDiscount, embroiderySetupFee, isEmbroidery, isSsProduct, ssQuoteCurrent]);
+  // Step bar price: the live quote, else the last one, else the page's starting price (first load).
+  const shownPending = isSsProduct && pricingSummary.ssPending;
+  const shownUnitPrice = shownPending
+    ? (Number(ssQuote.data?.averageUnitPrice) || Number(priceHint?.startPrice) || 0)
+    : pricingSummary.effectiveUnitPrice;
+  // What the price covers, for the sides that have artwork (front + back once both have a logo).
+  const twoSided = activeSides.length === 2;
+  const includedText = (isSsProduct ? decoMethod === "embroidery" : isEmbroidery)
+    ? (twoSided ? "2-sided embroidery included" : "embroidery included")
+    : `${twoSided ? "2-sided printing" : "printing"} included${isSsProduct && decoMethod === "dtf" ? ", no setup fee" : ""}`;
   const ssPriceBlocked = isSsProduct && (pricingSummary.ssPending || Boolean(pricingSummary.ssError) || pricingSummary.grandTotal <= 0);
 
   // S&S: choosing a colour clears quantities for sizes that colour isn't made in.
@@ -415,6 +588,36 @@ export default function ApparelVisualCustomizer({
   };
 
   // Quantity input handler
+  // Live S&S stock per colour and size (/api/apparel/ss/[id]/stock), loaded after the page so the
+  // cached page never shows old stock. null while loading or if S&S can't be reached (nothing blocked).
+  const [ssStock, setSsStock] = useState(null);
+  useEffect(() => {
+    if (!isSsProduct || !product.id) return undefined;
+    const controller = new AbortController();
+    fetch(`/api/apparel/ss/${encodeURIComponent(product.id)}/stock`, { signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.stock) setSsStock(d.stock); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [isSsProduct, product.id]);
+  const stockOf = (colorName, sizeName) => {
+    const n = ssStock?.[colorName]?.[sizeName];
+    return Number.isFinite(n) ? n : null;
+  };
+  // Sizes that are out of stock in the chosen colour can't keep a quantity.
+  useEffect(() => {
+    if (!ssStock) return;
+    setSizeQuantities((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const [size, q] of Object.entries(prev)) {
+        if (q > 0 && stockOf(selectedColor?.name, size) === 0) { next[size] = 0; changed = true; }
+      }
+      return changed ? next : prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ssStock, selectedColor?.name]);
+
   const handleQuantityChange = (sizeName, value) => {
     const intVal = Math.max(0, parseInt(value) || 0);
     setSizeQuantities(prev => ({
@@ -949,6 +1152,12 @@ export default function ApparelVisualCustomizer({
         totalPrice: pricingSummary.grandTotal,
         embroiderySetupFee: pricingSummary.embroiderySetupFee || 0,
         isEmbroidery: Boolean(pricingSummary.isEmbroidery),
+        // S&S decoration choice (the server re-prices it from these).
+        decorationMethod: isSsProduct ? decoMethod : undefined,
+        inkColors: isSsProduct && decoMethod === "screen" ? inkColors : undefined,
+        setupFee: isSsProduct ? (pricingSummary.setupFee || 0) : undefined,
+        setupLabel: isSsProduct ? (pricingSummary.setupLabel || "") : undefined,
+        decorationDetails: isSsProduct ? (pricingSummary.decoration || null) : undefined,
         
         // Dedicated Apparel Breakdown
         supplier: isSsProduct ? "ss" : undefined,
@@ -958,7 +1167,7 @@ export default function ApparelVisualCustomizer({
         color: selectedColor,
         sizeBreakdown: sizeQuantities,
         printLocation: selectedPrintLocation,
-        printMethod: isEmbroidery ? "embroidery" : (printMethod === "dtg" ? "dtf" : printMethod),
+        printMethod: isEmbroidery ? "embroidery" : printMethod,
         internalNotes: internalNotes,
         optionSummary: optionSummaryText,
         
@@ -978,7 +1187,7 @@ export default function ApparelVisualCustomizer({
   };
 
   return (
-    <div className="avc-root" style={{ display: "flex", flexDirection: "column", gap: "2rem" }}>
+    <div className="avc-root" style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
       
       {/* Multi-Step Header Indicator */}
       <div className="avc-steps" style={{
@@ -989,7 +1198,7 @@ export default function ApparelVisualCustomizer({
         paddingBottom: "1rem",
         backgroundColor: "#FFFFFF",
         borderRadius: "12px",
-        padding: "1.25rem 1.75rem",
+        padding: "0.7rem 1.25rem",
         boxShadow: "0 1px 3px rgba(0,0,0,0.04)"
       }}>
         <div className="avc-steps-nav" style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
@@ -1063,35 +1272,36 @@ export default function ApparelVisualCustomizer({
 
         {/* Live Total Badge */}
         <div className="avc-total" style={{ textAlign: "right" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.35rem" }}>
-            <span style={{ fontSize: "0.75rem", color: "#64748B", textTransform: "uppercase", fontWeight: 700 }}>
-              {totalQuantity} {totalQuantity === 1 ? "Unit" : "Units"} • Total
-            </span>
+          {/* Live price per piece for the current choice (the order total is in the cart). While a new
+              quote loads, the last price (or the page's starting price) stays, faded. */}
+          <div className="avc-total-price" style={{ display: "flex", alignItems: "baseline", justifyContent: "flex-end", gap: "0.4rem", flexWrap: "wrap" }}>
             {pricingSummary.hasDiscount && (
-              <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "#DC2626", backgroundColor: "#FEE2E2", padding: "0.1rem 0.35rem", borderRadius: "3px" }}>
+              <span style={{ fontSize: "0.7rem", fontWeight: 800, color: "#15803D", backgroundColor: "#DCFCE7", padding: "0.1rem 0.4rem", borderRadius: "4px", alignSelf: "center" }}>
                 -{pricingSummary.effectiveDiscountPercent}%
               </span>
             )}
-          </div>
-          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "flex-end", gap: "0.4rem" }}>
-            {pricingSummary.hasDiscount && (
+            {pricingSummary.hasDiscount && pricingSummary.regularUnitPrice > pricingSummary.effectiveUnitPrice && (
               <span style={{ fontSize: "0.95rem", textDecoration: "line-through", color: "#94A3B8", fontWeight: 700 }}>
-                ${pricingSummary.regularGrandTotal.toFixed(2)}
+                ${pricingSummary.regularUnitPrice.toFixed(2)}
               </span>
             )}
-            <span style={{ fontSize: "1.3rem", fontWeight: 900, color: pricingSummary.hasDiscount ? "#DC2626" : "#2563EB" }}>
-              {isSsProduct && pricingSummary.ssPending ? "…" : `$${pricingSummary.grandTotal.toFixed(2)}`}
+            <span style={{ fontSize: "1.75rem", fontWeight: 800, color: "#0F172A", lineHeight: 1.1, opacity: shownPending ? 0.45 : 1, transition: "opacity 0.15s" }}>
+              {shownUnitPrice > 0 ? `$${shownUnitPrice.toFixed(2)}` : "…"}
             </span>
-            <span style={{ fontSize: "0.75rem", color: "#64748B" }}>CAD</span>
+            <span style={{ fontSize: "0.8rem", color: "#64748B", fontWeight: 600 }}>CAD / piece</span>
           </div>
+          <span className="avc-total-incl" style={{ fontSize: "0.78rem", color: "#64748B", display: "block", marginTop: "0.1rem" }}>
+            {totalQuantity <= 1 ? "1 piece" : `At ${totalQuantity} pieces`}, {includedText}
+          </span>
+          {priceHint?.savePct > 0 && (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", marginTop: "0.2rem", fontSize: "0.78rem", fontWeight: 700, color: "#15803D" }}>
+              <Tag size={13} aria-hidden="true" />
+              Save up to {priceHint.savePct}% at {priceHint.saveQty}+ pcs
+            </span>
+          )}
           {isSsProduct && pricingSummary.ssError && (
             <span role="alert" style={{ fontSize: "0.7rem", color: "#DC2626", fontWeight: 700, display: "block" }}>
               {pricingSummary.ssError}
-            </span>
-          )}
-          {isSsProduct && !pricingSummary.ssPending && !pricingSummary.ssError && totalQuantity > 0 && (
-            <span style={{ fontSize: "0.7rem", color: "#64748B", fontWeight: 600, display: "block" }}>
-              ${pricingSummary.effectiveUnitPrice.toFixed(2)} avg. per garment, printing included
             </span>
           )}
           {isSsProduct && pricingSummary.surchargePerGarment > 0 && (
@@ -1099,9 +1309,19 @@ export default function ApparelVisualCustomizer({
               Incl. ${pricingSummary.surchargePerGarment.toFixed(2)} per garment for oversize artwork
             </span>
           )}
-          {pricingSummary.isEmbroidery && (
+          {!isSsProduct && pricingSummary.isEmbroidery && (
             <span style={{ fontSize: "0.68rem", color: "#7C3AED", fontWeight: 700, display: "block" }}>
               Incl. ${pricingSummary.embroiderySetupFee.toFixed(2)} embroidery setup fee
+            </span>
+          )}
+          {isSsProduct && pricingSummary.setupFee > 0 && (
+            <span style={{ fontSize: "0.68rem", color: "#7C3AED", fontWeight: 700, display: "block" }}>
+              Incl. ${pricingSummary.setupFee.toFixed(2)} one-time setup ({pricingSummary.setupLabel})
+            </span>
+          )}
+          {isSsProduct && decoMethod === "embroidery" && pricingSummary.decoration?.length > 0 && (
+            <span style={{ fontSize: "0.68rem", color: "#64748B", fontWeight: 600, display: "block" }}>
+              Est. {pricingSummary.decoration.map((d) => `${d.stitches.toLocaleString()} stitches ${d.side}`).join(" · ")}
             </span>
           )}
         </div>
@@ -1114,10 +1334,13 @@ export default function ApparelVisualCustomizer({
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: 10 }}
           style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.1fr) minmax(0, 1fr)", gap: "2.5rem" }}
-          className="apparel-step-grid"
+          className={`apparel-step-grid${intro ? " has-intro" : ""}`}
         >
+          {/* Product name, description and price, beside the photo (above it on phones) */}
+          {intro && <div className="avc-intro">{intro}</div>}
+
           {/* Left Column: Visual Showcase */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+          <div className="avc-showcase" style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
             <div style={{
               position: "relative",
               width: "100%",
@@ -1191,7 +1414,7 @@ export default function ApparelVisualCustomizer({
               <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", padding: "0.75rem", backgroundColor: isEmbroidery ? "rgba(124, 58, 237, 0.05)" : "#F8FAFC", borderRadius: "10px", border: isEmbroidery ? "1px solid rgba(124, 58, 237, 0.25)" : "1px solid #E2E8F0" }}>
                 <ShieldCheck size={18} style={{ color: isEmbroidery ? "#7C3AED" : "#10B981", flexShrink: 0 }} />
                 <span style={{ fontWeight: isEmbroidery ? 700 : 500, color: isEmbroidery ? "#6D28D9" : "inherit" }}>
-                  {isEmbroidery ? "Commercial Grade High-Density Embroidery" : "Commercial Grade High-Density DTF Print"}
+                  {isEmbroidery ? "Commercial Grade High-Density Embroidery" : isSsProduct && decoMethod === "screen" ? "Commercial Grade Screen Printing" : "Commercial Grade High-Density DTF Print"}
                 </span>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", padding: "0.75rem", backgroundColor: "#F8FAFC", borderRadius: "10px", border: "1px solid #E2E8F0" }}>
@@ -1199,13 +1422,26 @@ export default function ApparelVisualCustomizer({
                 <span>Digital Proof Verification Included With Every Order</span>
               </div>
             </div>
+            {belowPhoto && <div className="avc-below-wide">{belowPhoto}</div>}
           </div>
 
           {/* Right Column: Customization Controls */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "1.75rem" }}>
+          <div className="avc-controls" style={{ display: "flex", flexDirection: "column", gap: "1.75rem" }}>
             
+            {/* Decoration method (S&S): DTF / screen printing / embroidery */}
+            {isSsProduct && (
+              <DecorationPicker
+                methods={ssMethods}
+                rules={decoRules}
+                value={decoMethod}
+                onChange={chooseDecoMethod}
+                inkColors={inkColors}
+                onInkColors={setInkColors}
+              />
+            )}
+
             {/* Embroidery Product Setup Banner */}
-            {isEmbroidery && (
+            {!isSsProduct && isEmbroidery && (
               <div style={{
                 display: "flex",
                 alignItems: "center",
@@ -1450,7 +1686,10 @@ export default function ApparelVisualCustomizer({
               }}>
                 {availableSizes.map((sizeObj, idx) => {
                   const qty = sizeQuantities[sizeObj.name] || "";
-                  const sizeUnavailable = !sizeAvailableIn(selectedColor, sizeObj.name);
+                  const sizeStock = isSsProduct ? stockOf(selectedColor?.name, sizeObj.name) : null;
+                  const sizeUnavailable = !sizeAvailableIn(selectedColor, sizeObj.name) || sizeStock === 0;
+                  const tooMany = sizeStock !== null && qty > sizeStock;
+                  const lowStock = sizeStock !== null && sizeStock > 0 && sizeStock < 50;
                   const ssUnit = isSsProduct && qty > 0 ? pricingSummary.unitPriceBySize?.[sizeObj.name] : null;
 
                   return (
@@ -1459,7 +1698,7 @@ export default function ApparelVisualCustomizer({
                       className="avc-size-cell"
                       style={{
                         position: "relative",
-                        border: "1.5px solid #CBD5E1",
+                        border: tooMany ? "1.5px solid #F87171" : "1.5px solid #CBD5E1",
                         borderRadius: "10px",
                         padding: "0.5rem 0.75rem",
                         backgroundColor: "#FFFFFF",
@@ -1475,7 +1714,9 @@ export default function ApparelVisualCustomizer({
                           {sizeObj.name}
                         </span>
                         {sizeUnavailable ? (
-                          <span style={{ fontSize: "0.65rem", fontWeight: 600, color: "#94A3B8" }}>Not in this colour</span>
+                          <span style={{ fontSize: "0.65rem", fontWeight: 600, color: "#94A3B8" }}>{sizeStock === 0 ? "Out of stock" : "Not in this colour"}</span>
+                        ) : tooMany || lowStock ? (
+                          <span style={{ fontSize: "0.65rem", fontWeight: 700, color: tooMany ? "#B91C1C" : "#B45309" }}>Only {sizeStock} left</span>
                         ) : ssUnit ? (
                           <span style={{ fontSize: "0.65rem", fontWeight: 700, color: "#475569" }}>${ssUnit.toFixed(2)} ea</span>
                         ) : null}
@@ -1485,6 +1726,7 @@ export default function ApparelVisualCustomizer({
                       <input
                         type="number"
                         min="0"
+                        max={sizeStock ?? undefined}
                         inputMode="numeric"
                         aria-label={`Quantity for size ${sizeObj.name}`}
                         className="avc-size-input"
@@ -1543,46 +1785,10 @@ export default function ApparelVisualCustomizer({
               )}
             </div>
 
-            {/* 3. Print Location Selection */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
-              <span style={{ fontSize: "1rem", fontWeight: 800, color: "#0F172A" }}>
-                Print Location / Decoration Sides*
-              </span>
+            {belowPhoto && <div className="avc-below-phone">{belowPhoto}</div>}
 
-              <div className="avc-locs" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "0.75rem" }}>
-                {availablePrintLocations.map((loc) => {
-                  const isSelected = selectedPrintLocationId === loc.id;
-
-                  return (
-                    <button
-                      key={loc.id}
-                      type="button"
-                      onClick={() => setSelectedPrintLocationId(loc.id)}
-                      style={{
-                        padding: "0.85rem 1rem",
-                        borderRadius: "10px",
-                        border: isSelected ? "2px solid #2563EB" : "1.5px solid #CBD5E1",
-                        backgroundColor: isSelected ? "rgba(37, 99, 235, 0.04)" : "#FFFFFF",
-                        cursor: "pointer",
-                        textAlign: "left",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        transition: "all 0.15s ease"
-                      }}
-                    >
-                      <span style={{ fontWeight: 800, fontSize: "0.85rem", color: isSelected ? "#1E40AF" : "#0F172A" }}>
-                        {loc.label}
-                      </span>
-                      {isSelected && <span style={{ color: "#2563EB", fontWeight: 800 }}>✓</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Proceed to Step 2 Action Button */}
-            <div style={{ marginTop: "0.5rem" }}>
+            {/* Proceed to Step 2 Action Button (phones use the sticky bar's Continue) */}
+            <div className="avc-next-inline" style={{ marginTop: "0.5rem" }}>
               <button
                 type="button"
                 onClick={() => setStep(2)}
@@ -1625,7 +1831,7 @@ export default function ApparelVisualCustomizer({
             {/* Side Tabs for active print locations & Live Garment Color Switcher */}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "2px solid #E2E8F0", paddingBottom: "0.5rem", flexWrap: "wrap", gap: "0.5rem" }}>
               <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                {activeSides.map((sideKey) => {
+                {availableViewSides.map((sideKey) => {
                   const isCurrent = currentEditingSide === sideKey;
                   const sideLogosCount = (logosBySide[sideKey] || []).length;
                   const sideLabel = sideKey.charAt(0).toUpperCase() + sideKey.slice(1) + " View";
@@ -1651,6 +1857,7 @@ export default function ApparelVisualCustomizer({
                       }}
                     >
                       <span>{sideLabel}</span>
+                      {secondSideTag(sideKey)}
                       {sideLogosCount > 0 && (
                         <span style={{ width: "8px", height: "8px", borderRadius: "50%", backgroundColor: isCurrent ? "#FFFFFF" : "#10B981" }} />
                       )}
@@ -1986,6 +2193,7 @@ export default function ApparelVisualCustomizer({
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
                 <h3 style={{ fontSize: "1rem", fontWeight: 800, margin: 0, color: "#0F172A" }}>
                   {currentEditingSide.charAt(0).toUpperCase() + currentEditingSide.slice(1)} Artwork
+                  {secondSideTag(currentEditingSide) && <> {secondSideTag(currentEditingSide)}<span className="avc-extra-note"> per piece</span></>}
                 </h3>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                   {maxAllowedLogoSizeIn && (
@@ -2447,6 +2655,12 @@ export default function ApparelVisualCustomizer({
               </div>
             </div>
 
+            {!hasAnyLogo && (
+              <div role="status" style={{ padding: "0.85rem 1rem", border: "1px solid #E2E8F0", borderRadius: "10px", backgroundColor: "#F8FAFC", color: "#475569", fontSize: "0.85rem", lineHeight: 1.5 }}>
+                <strong style={{ color: "#0F172A" }}>No logo yet? No problem.</strong> Place your order without artwork and email it to support@apexworkwear.ca when it&apos;s ready. We&apos;ll start production once we have it.
+              </div>
+            )}
+
             {/* Navigation & Add to Cart Actions */}
             <div className="avc-actions" style={{ display: "flex", gap: "1rem" }}>
               <button
@@ -2478,12 +2692,12 @@ export default function ApparelVisualCustomizer({
                 {submittingToCart ? (
                   <>
                     <Loader2 size={18} className="animate-spin" />
-                    <span>Rendering Proofs...</span>
+                    <span>Adding to cart…</span>
                   </>
                 ) : (
                   <>
                     <ShoppingBag size={18} />
-                    <span>{isSsProduct && pricingSummary.ssPending ? "Updating price…" : `Add ${totalQuantity} Garments to Cart ($${pricingSummary.grandTotal.toFixed(2)})`}</span>
+                    <span>{isSsProduct && pricingSummary.ssPending ? "Updating price…" : `Add ${totalQuantity} Garments to Cart${hasAnyLogo ? "" : " without Artwork"} ($${pricingSummary.grandTotal.toFixed(2)})`}</span>
                   </>
                 )}
               </button>
@@ -2501,12 +2715,49 @@ export default function ApparelVisualCustomizer({
         sizeChart={product.sizeChart}
       />
 
+
+      {/* Phones: price + next step always in reach, like the print products */}
+      <div className="avc-sticky" role="region" aria-label="Price summary">
+        <div className="avc-sticky-price">
+          <div>
+            <strong style={{ opacity: shownPending ? 0.45 : 1 }}>{shownUnitPrice > 0 ? `$${shownUnitPrice.toFixed(2)}` : "…"}</strong>
+            <span> CAD / piece</span>
+          </div>
+          <span className="avc-sticky-note">{totalQuantity <= 1 ? "1 piece" : `${totalQuantity} pieces`} · {includedText}</span>
+        </div>
+        {step === 1 ? (
+          <button type="button" className="btn btn-primary avc-sticky-btn" disabled={!meetsMoq}
+            onClick={() => { setStep(2); document.getElementById("customize")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
+            Continue
+          </button>
+        ) : (
+          <button type="button" className="btn btn-primary avc-sticky-btn" disabled={submittingToCart || ssPriceBlocked} onClick={handleFinalAddToCart}>
+            {submittingToCart ? "Adding…" : "Add to cart"}
+          </button>
+        )}
+      </div>
+
       <style>{`
+        .avc-extra { display: inline-block; margin-left: 0.35rem; padding: 0.05rem 0.45rem; border-radius: 999px; background: #DCFCE7; color: #15803D; font-size: 0.75rem; font-weight: 800; vertical-align: middle; }
+        .avc-extra-note { font-size: 0.75rem; font-weight: 600; color: #15803D; }
+        .apparel-step-grid.has-intro {
+          grid-template-areas: "show intro" "show controls";
+          grid-template-rows: auto 1fr;
+          row-gap: 1.5rem !important;
+        }
+        .apparel-step-grid.has-intro .avc-intro { grid-area: intro; }
+        .apparel-step-grid.has-intro .avc-showcase { grid-area: show; align-self: start; }
+        .apparel-step-grid.has-intro .avc-controls { grid-area: controls; }
         @media (max-width: 860px) {
           .apparel-step-grid {
             grid-template-columns: minmax(0, 1fr) !important;
             gap: 2rem !important;
           }
+          .apparel-step-grid.has-intro { grid-template-areas: "show" "intro" "controls"; grid-template-rows: auto; row-gap: 1.25rem !important; }
+          .avc-below-wide { display: none; }
+        }
+        @media (min-width: 861px) {
+          .avc-below-phone { display: none; }
         }
       `}</style>
     </div>

@@ -4,6 +4,7 @@ import { useEffect, Suspense } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { useCart } from "@/lib/cart-context";
+import { trackPurchase } from "@/lib/analytics";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { CheckCircle2, ShoppingBag, ArrowRight } from "lucide-react";
@@ -18,11 +19,24 @@ function SuccessContent() {
   // Clear cart and confirm order on success mount
   useEffect(() => {
     clearCart();
-    if (orderId || sessionId) {
+    if (!orderId && !sessionId) return undefined;
+    // Confirm the order; once the server says it's paid, send the Google purchase event (once).
+    // While Stripe is still settling (202), check again a few times.
+    let tries = 0;
+    let timer = null;
+    let stopped = false;
+    const confirm = () => {
       fetch(`/api/checkout/confirm?orderId=${orderId || ""}&session_id=${sessionId || ""}`)
-        .then(res => res.json())
-        .catch(err => console.error("Auto confirm error:", err));
-    }
+        .then((res) => res.json().then((d) => ({ status: res.status, d })))
+        .then(({ status, d }) => {
+          if (stopped) return;
+          if (d?.success && Array.isArray(d.orders)) trackPurchase(orderId || sessionId, d.orders);
+          else if (status === 202 && ++tries < 6) timer = setTimeout(confirm, 3000);
+        })
+        .catch((err) => console.error("Auto confirm error:", err));
+    };
+    confirm();
+    return () => { stopped = true; clearTimeout(timer); };
   }, [orderId, sessionId]);
 
   return (

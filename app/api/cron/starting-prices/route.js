@@ -1,11 +1,15 @@
-// Daily job (Vercel Cron, see vercel.json): keeps every print product's "starting from" price
-// current. Reprices all products from their saved supplier cost (no SinaLite calls), then searches
-// SinaLite again for the products whose cheapest combination is about a week old, within a time
-// budget, so each run stays short. See lib/starting-prices.js.
+// Daily job (Vercel Cron, see vercel.json), the once-a-day SinaLite check:
+//   1. clears the cached SinaLite prices and option lists (lib/site-refresh.js);
+//   2. prices every product's saved cheapest combination again and saves changed supplier costs;
+//   3. reprices all products and searches SinaLite again for those whose cheapest combination is
+//      about a week old, within a time budget (lib/starting-prices.js);
+//   4. clears the cached pages and rebuilds every one of them, so customers only ever get pages
+//      with today's prices, already built.
 import crypto from "crypto";
-import fs from "fs/promises";
-import path from "path";
-import { runStartingPriceJob } from "@/lib/starting-prices";
+import { after } from "next/server";
+import { recheckSavedCosts, runStartingPriceJob } from "@/lib/starting-prices";
+import { expireSite, pagesToWarm, siteOrigin, warmPages } from "@/lib/site-refresh";
+import { devTokenOk } from "@/lib/local-preview"; // the job on this computer (dev or local preview)
 
 export const maxDuration = 300;
 
@@ -19,26 +23,26 @@ function secretOk(req) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-/** Development only: the token in .data/dev-job-token (git-ignored) runs the job on localhost. */
-async function devTokenOk(req) {
-  if (process.env.NODE_ENV === "production") return false;
-  const provided = req.headers.get("x-dev-job-token") || "";
-  if (!provided) return false;
-  const expected = (await fs.readFile(path.join(process.cwd(), ".data", "dev-job-token"), "utf8").catch(() => "")).trim();
-  if (expected.length < 32) return false;
-  const a = Buffer.from(provided);
-  const b = Buffer.from(expected);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
 
 export async function GET(req) {
   if (!secretOk(req) && !(await devTokenOk(req))) return Response.json({ error: "Unauthorized" }, { status: 401 });
   try {
     // ?ids=1,10 limits a run to those products (testing / one-off refresh).
     const ids = (new URL(req.url).searchParams.get("ids") || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 50);
-    const r = await runStartingPriceJob({ budgetMs: 220_000, onlyIds: ids.length ? ids : null });
-    console.log(`[starting-prices] searched ${r.searched.length}, failed ${r.failed.length}, repriced ${r.repriced}, remaining ${r.remaining} (${r.ms} ms, ${r.storeMode})`);
-    return Response.json({ ok: true, storeMode: r.storeMode, searched: ids.length ? r.searched : r.searched.length, failed: r.failed, repriced: r.repriced, remaining: r.remaining, ms: r.ms });
+    if (!ids.length) expireSite({ sinalite: true });
+    const recheck = ids.length ? null : await recheckSavedCosts();
+    const r = await runStartingPriceJob({ budgetMs: 150_000, onlyIds: ids.length ? ids : null });
+    // Saved selections / prices may have changed: rebuild every page now.
+    expireSite({ everything: true });
+    const origin = siteOrigin(req);
+    after(async () => {
+      const t = Date.now();
+      const w = await warmPages(origin, await pagesToWarm({ allProducts: true }));
+      const bad = w.filter((x) => x.status !== 200);
+      console.log(`[site refresh] daily: rebuilt ${w.length - bad.length}/${w.length} pages in ${Date.now() - t} ms${bad.length ? `; failed: ${bad.map((x) => x.path).join(", ")}` : ""}`);
+    });
+    console.log(`[starting-prices] rechecked ${recheck?.checked ?? 0} (changed ${recheck?.changed.length ?? 0}), searched ${r.searched.length}, failed ${r.failed.length}, repriced ${r.repriced}, remaining ${r.remaining} (${r.ms} ms, ${r.storeMode})`);
+    return Response.json({ ok: true, storeMode: r.storeMode, recheck, searched: ids.length ? r.searched : r.searched.length, failed: r.failed, repriced: r.repriced, remaining: r.remaining, ms: r.ms });
   } catch (e) {
     console.error("[starting-prices] job failed:", e.message);
     return Response.json({ error: e.message }, { status: 500 });

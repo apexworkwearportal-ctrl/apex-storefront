@@ -1,10 +1,10 @@
 // Admin: what the Google Merchant feed sends right now, item by item, with problems and the
 // products it leaves out (and why).
-import { requireAdmin } from "@/lib/admin-auth";
+import { requireAccess } from "@/lib/admin-auth";
 import { collectMerchantFeed, itemProblems } from "@/lib/merchant-feed";
 
 export async function GET(req) {
-  const authError = await requireAdmin(req);
+  const authError = await requireAccess(req, "merchant");
   if (authError) return authError;
   try {
     const { items, skipped } = await collectMerchantFeed();

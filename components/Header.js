@@ -3,12 +3,10 @@
 import { useEffect, useState, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useCart } from "@/lib/cart-context";
-import { db } from "@/lib/firebase";
-import { collection, getDocs, query, orderBy } from "firebase/firestore";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { searchProducts } from "@/lib/catalog-search";
-import { getProductImage } from "@/lib/product-image";
+import { searchResultView } from "@/lib/search-results";
 import { 
   ShoppingCart, 
   User, 
@@ -38,9 +36,17 @@ import {
   BadgeCheck
 } from "lucide-react";
 
-import { DEFAULT_MEGA_MENU, getMegaMenuIcon, buildMegaMenuFromCategories, isApparelMenu } from "@/lib/mega-menu";
-import { doc, getDoc } from "firebase/firestore";
+import { DEFAULT_MEGA_MENU, getMegaMenuIcon, buildMegaMenuFromCategories, isApparelMenu, withPrintMenuChanges } from "@/lib/mega-menu";
 import ApparelMegaPanel, { ApparelMobileMenu } from "@/components/ApparelMegaPanel";
+import PrintMegaCards from "@/components/PrintMegaCards";
+import { displayCategoryName } from "@/lib/print-visibility";
+
+// Shorter menu labels, used only on narrower desktop screens so the menu stays on one line.
+const NAV_SHORT_NAMES = {
+  "Custom Apparel": "Apparel",
+  "Postcards & Print Advertising": "Postcards & Ads",
+  "Labels & Packaging": "Labels",
+};
 
 // The Custom Apparel tab gets its own "Shop by" panel (components/ApparelMegaPanel.js).
 
@@ -60,7 +66,7 @@ export default function Header() {
   // State
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
-  const [megaMenu, setMegaMenu] = useState(DEFAULT_MEGA_MENU);
+  const [megaMenu, setMegaMenu] = useState(() => withPrintMenuChanges(DEFAULT_MEGA_MENU));
   const [activeAnnouncement, setActiveAnnouncement] = useState(0);
   
   // Menus & Overlays
@@ -77,6 +83,25 @@ export default function Header() {
   const searchRef = useRef(null);
   const megaMenuTimeoutRef = useRef(null);
 
+  // The search box shows what the shop page is searching for (?search=… in the address, so going
+  // back from a product brings it back too). Picking another category there clears it.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("search") || "";
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read the address once after mount
+    if (q) setSearchQuery(q);
+    const sync = (e) => setSearchQuery(typeof e.detail === "string" ? e.detail : "");
+    window.addEventListener("apex-search-sync", sync);
+    return () => window.removeEventListener("apex-search-sync", sync);
+  }, []);
+  const changeSearchQuery = (q) => setSearchQuery(q);
+  // Another page (e.g. a category from the menu) starts empty; a shop page that is searching fills it back in.
+  const pathname = usePathname();
+  const [searchPath, setSearchPath] = useState(pathname);
+  if (pathname !== searchPath) {
+    setSearchPath(pathname);
+    setSearchQuery("");
+  }
+
   // Cycle Announcements
   useEffect(() => {
     const timer = setInterval(() => {
@@ -85,63 +110,30 @@ export default function Header() {
     return () => clearInterval(timer);
   }, []);
 
-  // Fetch Firestore categories, mega menu settings, and products for live autocompletion
+  // Menu: the admin's menu settings from a small cached endpoint (no Firestore in the browser).
   useEffect(() => {
-    const fetchCatalogData = async () => {
-      try {
-        const catQ = query(collection(db, "categories"), orderBy("displayOrder", "asc"));
-        const catSnap = await getDocs(catQ);
-        const catList = [];
-        catSnap.forEach(doc => catList.push({ id: doc.id, ...doc.data() }));
-        setCategories(catList);
-
-        // Fetch custom mega-menu settings from Firestore if customized by admin
-        try {
-          const menuDoc = await getDoc(doc(db, "settings", "megaMenu"));
-          if (menuDoc.exists() && Array.isArray(menuDoc.data().items) && menuDoc.data().items.length > 0) {
-            setMegaMenu(menuDoc.data().items.filter(i => i.enabled !== false));
-          } else if (catList.length > 0) {
-            // If no custom settings, use the verified DEFAULT_MEGA_MENU
-            setMegaMenu(DEFAULT_MEGA_MENU);
-          }
-        } catch (menuErr) {
-          console.warn("Could not fetch mega menu settings, using default:", menuErr);
-          setMegaMenu(DEFAULT_MEGA_MENU);
-        }
-
-        const [prodSnap, apparelSnap] = await Promise.all([
-          getDocs(collection(db, "products")),
-          getDocs(collection(db, "apparel_products")).catch(() => ({ forEach: () => {} }))
-        ]);
-        
-        const prodList = [];
-        prodSnap.forEach(doc => {
-          const data = doc.data();
-          if (data.isVisible !== false) {
-            prodList.push({ id: doc.id, isApparel: false, ...data });
-          }
-        });
-        
-        apparelSnap.forEach(doc => {
-          const data = doc.data();
-          if (data.isVisible !== false) {
-            prodList.push({ 
-              id: doc.id, 
-              isApparel: true, 
-              isCustom: true, 
-              ...data,
-              image: getProductImage(data)
-            });
-          }
-        });
-
-        setProducts(prodList);
-      } catch (e) {
-        console.error("Error loading header data:", e);
-      }
-    };
-    fetchCatalogData();
+    let alive = true;
+    fetch("/api/header/menu")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (alive && Array.isArray(d?.items) && d.items.length) setMegaMenu(withPrintMenuChanges(d.items)); })
+      .catch(() => {});
+    return () => { alive = false; };
   }, []);
+
+  // Search list: loaded the first time the search box is used (cached endpoint), not on every page.
+  const searchLoadRef = useRef(false);
+  const loadSearchIndex = () => {
+    if (searchLoadRef.current) return;
+    searchLoadRef.current = true;
+    fetch("/api/header/search")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) { searchLoadRef.current = false; return; }
+        setCategories(d.categories || []);
+        setProducts(d.products || []);
+      })
+      .catch(() => { searchLoadRef.current = false; });
+  };
 
   // Close search dropdown on click outside
   useEffect(() => {
@@ -164,21 +156,23 @@ export default function Header() {
   });
   const allMatches = searchQuery.trim() ? searchProducts(categoryFiltered, searchQuery, { categories }) : [];
   const matchingProducts = allMatches.slice(0, 6);
-  const categoryNameFor = (p) => {
-    if (p.isApparel) return p.category || "Custom Apparel";
-    const cat = categories.find(c => c.id === p.categoryId || c.id === p.categoryOverride || c.id === p.category);
-    return cat?.name || p.categoryName || "Print Product";
-  };
 
+  // Full results open in the shop that has them, with its search box filled in: the apparel shop
+  // (/apparel?search=…) when most matches are apparel, otherwise the print shop (/products?search=…).
+  const searchUrlFor = (q, matches) => {
+    const isApparelRoot = ["apparel", "custom-apparel", "apparel-promotional-wear"].includes(selectedSearchCat.toLowerCase());
+    if (selectedSearchCat !== "all" && !isApparelRoot) return `/products?search=${encodeURIComponent(q)}&category=${selectedSearchCat}`;
+    const apparel = matches.filter((p) => p.isApparel).length;
+    const goApparel = isApparelRoot || (apparel > 0 && apparel >= matches.length - apparel);
+    return goApparel ? `/apparel?search=${encodeURIComponent(q)}` : `/products?search=${encodeURIComponent(q)}`;
+  };
   const handleSearchSubmit = (e) => {
     e?.preventDefault();
     if (!searchQuery.trim() && selectedSearchCat === "all") return;
     setIsSearchFocused(false);
-    let url = `/products?search=${encodeURIComponent(searchQuery)}`;
-    if (selectedSearchCat !== "all") {
-      url += `&category=${selectedSearchCat}`;
-    }
-    router.push(url);
+    setMenuOpen(false);
+    if (!searchQuery.trim()) { router.push(`/products?category=${selectedSearchCat}`); return; }
+    router.push(searchUrlFor(searchQuery.trim(), allMatches));
   };
 
   const handleMouseEnterMegaMenu = (catId) => {
@@ -341,10 +335,11 @@ export default function Header() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => {
-                    setSearchQuery(e.target.value);
+                    changeSearchQuery(e.target.value);
                     setIsSearchFocused(true);
                   }}
-                  onFocus={() => setIsSearchFocused(true)}
+                  onFocus={() => { loadSearchIndex(); setIsSearchFocused(true); }}
+                  onMouseEnter={loadSearchIndex}
                   placeholder="Search t-shirts, business cards, vinyl banners, hoodies..."
                   style={{
                     width: "100%",
@@ -362,7 +357,7 @@ export default function Header() {
                 {searchQuery && (
                   <button
                     type="button"
-                    onClick={() => setSearchQuery("")}
+                    onClick={() => changeSearchQuery("")}
                     style={{
                       position: "absolute",
                       right: "0.75rem",
@@ -428,8 +423,8 @@ export default function Header() {
                         <button
                           key={tag}
                           onClick={() => {
-                            setSearchQuery(tag);
-                            router.push(`/products?search=${encodeURIComponent(tag)}`);
+                            changeSearchQuery(tag);
+                            router.push(searchUrlFor(tag, searchProducts(products, tag, { categories })));
                             setIsSearchFocused(false);
                           }}
                           style={{
@@ -459,10 +454,10 @@ export default function Header() {
                         <div style={{ padding: "0.6rem 1rem", backgroundColor: "hsl(var(--secondary-hsl) / 0.5)", fontSize: "0.75rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>
                           PRODUCT MATCHES ({allMatches.length})
                         </div>
-                        {matchingProducts.map((p) => (
+                        {matchingProducts.map((p) => { const v = searchResultView(p, searchQuery, categories); return (
                           <Link
                             key={p.id}
-                            href={p.isApparel ? `/apparel/${p.id}` : `/products/${p.id}`}
+                            href={v.href}
                             onClick={() => setIsSearchFocused(false)}
                             style={{
                               display: "flex",
@@ -477,21 +472,21 @@ export default function Header() {
                             className="search-item-hover"
                           >
                             <img
-                              src={getProductImage(p, "/Apex-Workwear-Logo-Horizontal.webp")}
-                              alt={p.name}
+                              src={v.image}
+                              alt={v.title}
                               style={{ width: "40px", height: "40px", objectFit: "contain", borderRadius: "6px", backgroundColor: "#f8fafc", padding: "2px" }}
                             />
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <p style={{ fontWeight: 600, fontSize: "0.875rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                {p.name}
+                                {v.title}
                               </p>
                               <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>
-                                {categoryNameFor(p)}
+                                {v.category}{v.colorName ? ` · ${v.colorName}` : ""}
                               </p>
                             </div>
 
                           </Link>
-                        ))}
+                        ); })}
                         <button
                           onClick={handleSearchSubmit}
                           style={{
@@ -827,13 +822,14 @@ export default function Header() {
         }}
         className="desktop-mega-nav"
       >
-        <div style={{
-          maxWidth: "1380px",
+        <div className="mega-nav-row" style={{
+          maxWidth: "1480px",
           margin: "0 auto",
           display: "flex",
           alignItems: "center",
+          justifyContent: "space-between",
           gap: "0.25rem",
-          padding: "0 1.5rem"
+          padding: "0 1.25rem"
         }}>
           {megaMenu.map((cat) => {
             const Icon = getMegaMenuIcon(cat.iconName || cat.icon);
@@ -848,23 +844,28 @@ export default function Header() {
               >
                 <Link
                   href={cat.href || `/products?category=${cat.id}`}
+                  className="mega-nav-link"
                   style={{
                     display: "flex",
                     alignItems: "center",
-                    gap: "0.45rem",
-                    padding: "0.85rem 1rem",
-                    fontSize: "0.875rem",
+                    gap: "0.3rem",
+                    padding: "0.85rem 0.4rem",
+                    fontSize: "0.8rem",
+                    whiteSpace: "nowrap",
                     fontWeight: isHovered ? 700 : 600,
                     color: isHovered ? "hsl(var(--accent-hsl))" : "hsl(var(--foreground-hsl))",
                     textDecoration: "none",
                     borderBottom: isHovered ? "2px solid hsl(var(--accent-hsl))" : "2px solid transparent",
-                    transition: "all 0.2s ease"
+                    transition: "color 0.2s ease, border-color 0.2s ease"
                   }}
                 >
-                  <Icon size={16} style={{ color: isHovered ? "hsl(var(--accent-hsl))" : "hsl(var(--muted-hsl))" }} />
-                  <span>{cat.name}</span>
+                  <Icon size={16} className="mega-nav-icon" style={{ color: isHovered ? "hsl(var(--accent-hsl))" : "hsl(var(--muted-hsl))" }} />
+                  <span className="mega-nav-label">
+                    <span className={NAV_SHORT_NAMES[displayCategoryName(cat.name)] ? "nav-full" : undefined}>{displayCategoryName(cat.name)}</span>
+                    {NAV_SHORT_NAMES[displayCategoryName(cat.name)] && <span className="nav-short">{NAV_SHORT_NAMES[displayCategoryName(cat.name)]}</span>}
+                  </span>
                   {cat.badge && (
-                    <span style={{
+                    <span className="mega-nav-badge" style={{
                       backgroundColor: cat.badge === "HOT" ? "hsl(var(--accent-hsl))" : "hsl(var(--primary-hsl))",
                       color: "#ffffff",
                       fontSize: "0.625rem",
@@ -876,7 +877,7 @@ export default function Header() {
                       {cat.badge}
                     </span>
                   )}
-                  <ChevronDown size={14} style={{ opacity: 0.5 }} />
+                  <ChevronDown size={13} className="mega-nav-chev" style={{ opacity: 0.55, transform: isHovered ? "rotate(180deg)" : "none", transition: "transform 0.2s ease" }} />
                 </Link>
 
                 {/* MEGA MENU OVERLAY PANEL */}
@@ -895,109 +896,7 @@ export default function Header() {
                     {isApparelMenu(cat) ? (
                       <ApparelMegaPanel onNavigate={() => setActiveMegaMenu(null)} />
                     ) : (
-                    <div style={{
-                      maxWidth: "1380px",
-                      margin: "0 auto",
-                      padding: "2rem 1.5rem",
-                      display: "grid",
-                      gridTemplateColumns: "2fr 1fr",
-                      gap: "2.5rem"
-                    }}>
-                      {/* Left: Subcategories Grid */}
-                      <div>
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.25rem" }}>
-                          <h3 style={{ fontSize: "1.05rem", fontWeight: 800 }}>Explore {cat.name}</h3>
-                          <Link href={cat.href || `/products?category=${cat.id}`} style={{ fontSize: "0.825rem", color: "hsl(var(--accent-hsl))", fontWeight: 700, display: "flex", alignItems: "center", gap: "0.25rem" }}>
-                            View All Products <ArrowRight size={14} />
-                          </Link>
-                        </div>
-
-                        <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "1rem" }}>
-                          {cat.subcategories?.map((sub, sIdx) => (
-                            <Link
-                              key={sIdx}
-                              href={sub.href}
-                              onClick={() => setActiveMegaMenu(null)}
-                              style={{
-                                padding: "0.75rem",
-                                borderRadius: "var(--radius-md)",
-                                backgroundColor: "hsl(var(--secondary-hsl) / 0.4)",
-                                textDecoration: "none",
-                                display: "block",
-                                transition: "all 0.2s ease",
-                                border: "1px solid transparent"
-                              }}
-                              className="subcategory-card-hover"
-                            >
-                              <p style={{ fontWeight: 700, fontSize: "0.875rem", color: "hsl(var(--foreground-hsl))" }}>
-                                {sub.name}
-                              </p>
-                              <p style={{ fontSize: "0.775rem", color: "hsl(var(--muted-hsl))", marginTop: "0.2rem" }}>
-                                {sub.desc}
-                              </p>
-                            </Link>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Right: Category Spotlight Feature */}
-                      {cat.spotlight && (
-                        <div style={{
-                          background: cat.spotlight.bgGradient || "linear-gradient(135deg, #1e293b 0%, #0f172a 100%)",
-                          borderRadius: "var(--radius-lg)",
-                          padding: "1.75rem",
-                          color: "#ffffff",
-                          display: "flex",
-                          flexDirection: "column",
-                          justifyContent: "space-between",
-                          position: "relative",
-                          overflow: "hidden"
-                        }}>
-                          <div style={{ position: "relative", zIndex: 1 }}>
-                            <span style={{
-                              backgroundColor: "rgba(255, 255, 255, 0.15)",
-                              color: cat.spotlight.accentColor || "#f97316",
-                              fontSize: "0.725rem",
-                              fontWeight: 800,
-                              padding: "0.25rem 0.6rem",
-                              borderRadius: "20px",
-                              display: "inline-block",
-                              marginBottom: "1rem"
-                            }}>
-                              SPOTLIGHT FEATURE
-                            </span>
-                            <h4 style={{ fontSize: "1.25rem", fontWeight: 800, color: "#ffffff", marginBottom: "0.5rem" }}>
-                              {cat.spotlight.title}
-                            </h4>
-                            <p style={{ fontSize: "0.85rem", color: "#cbd5e1", lineHeight: 1.5 }}>
-                              {cat.spotlight.desc}
-                            </p>
-                          </div>
-
-                          <div style={{ marginTop: "1.5rem", position: "relative", zIndex: 1 }}>
-                            <Link
-                              href={cat.spotlight.href || `/products?category=${cat.id}`}
-                              onClick={() => setActiveMegaMenu(null)}
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "0.4rem",
-                                backgroundColor: cat.spotlight.accentColor || "#f97316",
-                                color: "#ffffff",
-                                padding: "0.6rem 1.25rem",
-                                borderRadius: "var(--radius-md)",
-                                fontWeight: 700,
-                                fontSize: "0.85rem",
-                                textDecoration: "none"
-                              }}
-                              className="spotlight-cta-hover"
-                            >
-                              {cat.spotlight.cta || "Explore Now"} <ArrowRight size={16} />
-                            </Link>
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                      <PrintMegaCards cat={{ ...cat, name: displayCategoryName(cat.name) }} onNavigate={() => setActiveMegaMenu(null)} />
                     )}
                   </div>
                 )}
@@ -1007,9 +906,12 @@ export default function Header() {
 
           {/* Quick Contact & Deals pill */}
           <Link
-            href="/products?category=3-hour-printing"
+            href="/print/3-hour-printing"
+            className="mega-nav-pill"
             style={{
-              marginLeft: "auto",
+              marginLeft: "0.5rem",
+              whiteSpace: "nowrap",
+              flexShrink: 0,
               display: "flex",
               alignItems: "center",
               gap: "0.35rem",
@@ -1074,7 +976,7 @@ export default function Header() {
                 <input
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => changeSearchQuery(e.target.value)}
                   placeholder="Search products..."
                   style={{
                     flex: 1,
@@ -1105,7 +1007,7 @@ export default function Header() {
 
               {/* 3 Hour Printing Quick Rush Button */}
               <Link
-                href="/products?category=3-hour-printing"
+                href="/print/3-hour-printing"
                 onClick={() => setMenuOpen(false)}
                 style={{
                   display: "flex",
@@ -1151,7 +1053,7 @@ export default function Header() {
                       onClick={() => setMenuOpen(false)}
                       style={{ fontWeight: 600, fontSize: "0.925rem", color: "hsl(var(--foreground-hsl))", textDecoration: "none", display: "flex", alignItems: "center", justifyContent: "space-between" }}
                     >
-                      <span>{cat.name}</span>
+                      <span>{displayCategoryName(cat.name)}</span>
                       <ChevronRight size={16} style={{ color: "hsl(var(--muted-hsl))" }} />
                     </Link>
                   ))}
@@ -1224,6 +1126,43 @@ export default function Header() {
         .header-logo-img {
           height: 44px;
           max-width: 175px;
+        }
+        /* Desktop menu: icon, name and arrow side by side, all on ONE line.
+           As the screen narrows the text gets smaller, then the longest names switch to short versions.
+           Below 1180px there is no room for the whole row, so the menu button (same drawer as on phones) is used. */
+        .mega-nav-badge { display: none; }
+        .mega-nav-pill { flex-shrink: 0; }
+        .nav-short { display: none; }
+        @media (max-width: 1499px) {
+          .mega-nav-link { font-size: 0.78rem !important; padding: 0.85rem 0.3rem !important; }
+        }
+        @media (max-width: 1419px) {
+          .nav-full { display: none; }
+          .nav-short { display: inline; }
+          .mega-nav-link { font-size: 0.8rem !important; padding: 0.85rem 0.35rem !important; }
+        }
+        @media (max-width: 1299px) {
+          .mega-nav-row { padding: 0 1rem !important; }
+          .mega-nav-link { font-size: 0.76rem !important; padding: 0.85rem 0.3rem !important; }
+          .mega-nav-pill { font-size: 0.76rem !important; padding: 0.35rem 0.65rem !important; }
+        }
+        @media (max-width: 1219px) {
+          .mega-nav-row { padding: 0 0.6rem !important; }
+          .mega-nav-link { font-size: 0.74rem !important; padding: 0.85rem 0.25rem !important; gap: 0.25rem !important; }
+          .mega-nav-pill { font-size: 0.74rem !important; padding: 0.35rem 0.6rem !important; }
+        }
+        @media (min-width: 861px) and (max-width: 1179px) {
+          .desktop-mega-nav { display: none !important; }
+          .mobile-toggle {
+            display: flex !important;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            width: 38px;
+            height: 38px;
+            border-radius: var(--radius-sm);
+            background-color: hsl(var(--secondary-hsl) / 0.5);
+          }
         }
         @media (max-width: 1024px) {
           .desktop-search-container {

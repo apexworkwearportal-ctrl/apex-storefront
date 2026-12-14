@@ -34,7 +34,7 @@ export default function LoginPage() {
       if (err.code === "auth/invalid-credential" || err.code === "auth/user-not-found" || err.code === "auth/wrong-password") {
         setError("Invalid email or password. Please try again.");
       } else {
-        setError(err.message || "Failed to log in.");
+        setError(err.code === "auth/too-many-requests" ? "Too many attempts. Please wait a few minutes and try again." : "Could not sign in. Check your details and try again.");
       }
     } finally {
       setLoading(false);

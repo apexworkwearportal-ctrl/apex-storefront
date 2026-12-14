@@ -7,6 +7,10 @@ Disallow: /account
 Disallow: /cart
 Disallow: /checkout
 
+# Staff-only pages
+Disallow: /admin
+Disallow: /print/apparel-orders
+
 Sitemap: https://www.apexworkwear.ca/sitemap.xml
 
 Sitemap: https://www.apexworkwear.ca/apparel/sitemap.xml

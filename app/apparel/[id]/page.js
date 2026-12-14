@@ -27,6 +27,7 @@ import ApparelVisualCustomizer from "@/components/ApparelVisualCustomizer";
 import { getApparelCardPricing } from "@/lib/apparel-pricing";
 import { getProductImage } from "@/lib/product-image";
 import { useAuth } from "@/lib/auth-context";
+import { ProductBreadcrumbs, ProductSsrSummary, useInitialProduct } from "@/components/InitialProduct";
 
 export default function ApparelDetailPage({ params: paramsPromise, searchParams: searchParamsPromise }) {
   const params = use(paramsPromise);
@@ -41,6 +42,7 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
 
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
+  const initialProduct = useInitialProduct(); // from the server layout (SEO summary)
   const [error, setError] = useState("");
   const [relatedProducts, setRelatedProducts] = useState([]);
   const [headerColor, setHeaderColor] = useState(initialColorName);
@@ -168,6 +170,17 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
   };
 
   if (loading) {
+    // Server-rendered summary (name, images, description, Google price, specs) while the studio loads.
+    if (initialProduct) {
+      return (
+        <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "#F8FAFC" }}>
+          <Header />
+          <ProductBreadcrumbs crumbs={initialProduct.crumbs} current={initialProduct.name} fallback={{ name: "Apparel", href: "/apparel" }} />
+          <main style={{ flex: 1 }}><ProductSsrSummary data={initialProduct} loadingText="Loading the design studio…" /></main>
+          <Footer />
+        </div>
+      );
+    }
     return (
       <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "#F8FAFC" }}>
         <Header />
@@ -225,118 +238,85 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
   const headerSavePct = singlePrice && colorBest !== null && colorBest < singlePrice ? Math.round((1 - colorBest / singlePrice) * 100) : saleDiscountPercent;
   const headerSaveQty = colorBestIdx >= 0 ? product.tieredPricing?.[colorBestIdx]?.minQty : tierPricing.bestTierMinQty;
 
+
+  // Product intro: shown beside the garment photo, at the top of the options column.
+  const brandName = String(product.brandName || "").trim();
+  const categoryName = String(product.categoryLabel || "").split(/[›>]/).map((x) => x.trim()).filter(Boolean).pop()
+    || (product.category && product.category !== "Custom Apparel" ? product.category : "Custom Apparel");
+  const colorCount = (product.colors || []).filter((c) => c && c.name).length;
+  const sizeNames = (product.sizes || []).map((s) => (typeof s === "string" ? s : s?.name)).filter(Boolean);
+  const sizeRange = sizeNames.length > 1 ? `${sizeNames[0]}–${sizeNames[sizeNames.length - 1]}` : sizeNames[0] || "";
+  const descNamesFabric = /cotton|polyester|nylon|spandex|elastane|rayon|\d+\/\d+/i.test(product.shortDescription || "");
+  const introFacts = [
+    !descNamesFabric && product.fabricContent,
+    [sizeRange && `Sizes ${sizeRange}`, colorCount > 1 && `${colorCount} colours`].filter(Boolean).join(" · "),
+    "Decorated in Mississauga, shipped across Canada or picked up",
+  ].filter(Boolean);
+  // Under the photo: the description and the quick facts.
+  const photoNote = (product.shortDescription || introFacts.length > 0) ? (
+    <div style={{ display: "flex", flexDirection: "column", gap: "0.7rem" }}>
+      {product.shortDescription && (
+        <p style={{ fontSize: "0.9rem", color: "#475569", margin: 0, lineHeight: 1.6 }}>{product.shortDescription}</p>
+      )}
+      {introFacts.length > 0 && (
+        <ul style={{ margin: 0, paddingLeft: "1.1rem", display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "0.88rem", color: "#334155" }}>
+          {introFacts.map((f) => <li key={f}>{f}</li>)}
+        </ul>
+      )}
+    </div>
+  ) : null;
+  const productIntro = (
+    <div style={{ display: "flex", flexDirection: "column", gap: "0.7rem", paddingBottom: "1.4rem", borderBottom: "1px solid #E2E8F0" }}>
+      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0.45rem" }}>
+        {brandName && (
+          <span style={{ fontSize: "0.68rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "#334155", border: "1px solid #CBD5E1", padding: "0.15rem 0.5rem", borderRadius: 999 }}>
+            {brandName}
+          </span>
+        )}
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.72rem", fontWeight: 700, color: "#2563EB", background: "#EFF6FF", padding: "0.15rem 0.55rem", borderRadius: 999 }}>
+          <Shirt size={12} aria-hidden="true" />
+          {categoryName}
+        </span>
+        {product.sku && <span style={{ fontSize: "0.75rem", color: "#94A3B8", fontWeight: 600 }}>Style {product.sku}</span>}
+      </div>
+
+      <h1 className="apd-title" style={{ fontSize: "clamp(1.3rem, 2vw, 1.6rem)", fontWeight: 700, color: "#0F172A", lineHeight: 1.25, margin: 0, letterSpacing: "-0.01em" }}>
+        {title}
+      </h1>
+
+    </div>
+  );
+
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "#F8FAFC" }}>
       <Header />
 
-      {/* Top Breadcrumb & Header Bar */}
-      <div className="apd-top" style={{ background: "#FFFFFF", borderBottom: "1px solid #E2E8F0", padding: "1.25rem 1.5rem" }}>
-        <div style={{ maxWidth: "1300px", margin: "0 auto" }}>
-          {/* Breadcrumb Navigation */}
-          <nav aria-label="Breadcrumb" className="apd-crumbs" style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.85rem", color: "#64748B", marginBottom: "0.75rem" }}>
-            <Link href="/" style={{ color: "#64748B", textDecoration: "none" }}>Home</Link>
-            <ChevronRight size={14} />
-            <Link href="/apparel" className="apd-crumb-mid" style={{ color: "#64748B", textDecoration: "none" }}>Apparel & Embroidery</Link>
-            {product.category && (
-              <>
-                <ChevronRight size={14} />
-                <Link href={`/apparel?category=${encodeURIComponent(product.category)}`} style={{ color: "#64748B", textDecoration: "none" }}>
-                  {product.category}
-                </Link>
-              </>
-            )}
-            <ChevronRight size={14} />
-            <span className="apd-crumb-current" style={{ color: "#0F172A", fontWeight: 700 }}>{title}</span>
-          </nav>
-
-          {/* Product Header Title and Quick Badges */}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "1rem" }}>
-            <div>
-              <div style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", padding: "0.2rem 0.65rem", borderRadius: "6px", background: "#EFF6FF", color: "#2563EB", fontSize: "0.75rem", fontWeight: 700, marginBottom: "0.5rem" }}>
-                <Shirt size={13} />
-                {product.category || "Custom Apparel"}
-              </div>
-              <h1 style={{ fontSize: "clamp(1.5rem, 3vw, 2.25rem)", fontWeight: 900, color: "#0F172A", lineHeight: 1.2, margin: 0, letterSpacing: "-0.02em" }}>
-                {title}
-              </h1>
-              {product.sku && (
-                <span style={{ fontSize: "0.8rem", color: "#94A3B8", marginTop: "0.25rem", display: "inline-block" }}>
-                  Item SKU: {product.sku}
-                </span>
-              )}
-              {product.shortDescription && (
-                <p style={{ fontSize: "0.88rem", color: "#64748B", margin: "0.4rem 0 0", maxWidth: "700px", lineHeight: 1.5 }}>
-                  {product.shortDescription}
-                </p>
-              )}
-            </div>
-
-            {/* Price & MOQ Summary */}
-            <div className="apd-price-row" style={{ display: "flex", alignItems: "center", gap: "1.25rem" }}>
-              {singlePrice ? (
-                <div style={{ textAlign: "right" }}>
-                  <span style={{ fontSize: "0.72rem", color: "#64748B", textTransform: "uppercase", fontWeight: 700, display: "block" }}>
-                    1 piece, front print included
-                  </span>
-                  <span style={{ fontSize: "1.75rem", fontWeight: 900, color: "#0F172A" }} data-google-price={singlePrice.toFixed(2)}>
-                    ${singlePrice.toFixed(2)}
-                  </span>
-                  <span style={{ fontSize: "0.8rem", color: "#94A3B8" }}> CAD</span>
-                  {hasSale && (
-                    <span style={{ fontSize: "0.75rem", color: "#DC2626", fontWeight: 800, display: "block" }}>
-                      Save up to {headerSavePct}% at {headerSaveQty}+ pcs
-                    </span>
-                  )}
-                </div>
-              ) : hasSale ? (
-                <div style={{ textAlign: "right" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.4rem", marginBottom: "0.15rem" }}>
-                    <span style={{ fontSize: "0.95rem", textDecoration: "line-through", color: "#94A3B8", fontWeight: 700 }}>
-                      ${startingPrice.toFixed(2)}
-                    </span>
-                    <span style={{ fontSize: "0.72rem", fontWeight: 800, color: "#DC2626", backgroundColor: "#FEE2E2", padding: "0.15rem 0.45rem", borderRadius: "4px" }}>
-                      Up to {saleDiscountPercent}% off
-                    </span>
-                  </div>
-                  <span style={{ fontSize: "1.75rem", fontWeight: 900, color: "#DC2626" }}>
-                    ${salePrice.toFixed(2)}
-                  </span>
-                  <span style={{ fontSize: "0.8rem", color: "#94A3B8" }}> /piece</span>
-                  <span style={{ fontSize: "0.72rem", color: "#64748B", fontWeight: 700, display: "block" }}>
-                    at {tierPricing.bestTierMinQty}+ pcs
-                  </span>
-                </div>
-              ) : (
-                <div style={{ textAlign: "right" }}>
-                  <span style={{ fontSize: "0.75rem", color: "#64748B", textTransform: "uppercase", fontWeight: 700, display: "block" }}>
-                    Base Blank Price
-                  </span>
-                  <span style={{ fontSize: "1.75rem", fontWeight: 900, color: "#2563EB" }}>
-                    ${startingPrice.toFixed(2)}
-                  </span>
-                  <span style={{ fontSize: "0.8rem", color: "#94A3B8" }}> /piece</span>
-                </div>
-              )}
-
-              <div style={{ padding: "0.6rem 1rem", borderRadius: "10px", background: "#F1F5F9", border: "1px solid #E2E8F0", textAlign: "center" }}>
-                <span style={{ fontSize: "0.7rem", color: "#64748B", display: "block", fontWeight: 700, textTransform: "uppercase" }}>Minimum Order</span>
-                <span style={{ fontSize: "1.1rem", fontWeight: 800, color: "#0F172A" }}>{moq > 1 ? `${moq} pcs` : "No minimum"}</span>
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* Breadcrumbs (the product name, price and options sit beside the photo below) */}
+      <div className="apd-top" style={{ background: "#FFFFFF", borderBottom: "1px solid #E2E8F0", padding: "0.85rem 1.5rem" }}>
+        <nav aria-label="Breadcrumb" className="apd-crumbs" style={{ maxWidth: "1300px", margin: "0 auto", display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.82rem", color: "#64748B" }}>
+          <Link href="/" style={{ color: "#64748B", textDecoration: "none" }}>Home</Link>
+          <ChevronRight size={14} />
+          {(initialProduct?.crumbs?.length ? initialProduct.crumbs : [{ name: "Apparel", href: "/apparel" }]).map((c, i, all) => (
+            <span key={c.href} className={i < all.length - 1 ? "apd-crumb-mid" : undefined} style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
+              {i > 0 && <ChevronRight size={14} />}
+              <Link href={c.href} style={{ color: "#64748B", textDecoration: "none" }}>{c.name}</Link>
+            </span>
+          ))}
+          <ChevronRight size={14} />
+          <span className="apd-crumb-current" style={{ color: "#0F172A", fontWeight: 700 }}>{title}</span>
+        </nav>
       </div>
 
       {/* Main Studio Area */}
-      <main className="apd-main" style={{ maxWidth: "1300px", margin: "0 auto", padding: "2rem 1.5rem 5rem", width: "100%", flex: 1, display: "flex", flexDirection: "column", gap: "2.5rem" }}>
+      <main className="apd-main" style={{ maxWidth: "1300px", margin: "0 auto", padding: "1.25rem 1.5rem 5rem", width: "100%", flex: 1, display: "flex", flexDirection: "column", gap: "2.5rem" }}>
         
         {/* Visual Mockup Configurator & 2-Step Customization Studio */}
-        <div className="apd-studio" style={{
+        <div id="customize" className="apd-studio" style={{
           background: "#FFFFFF",
           borderRadius: "16px",
           border: "1px solid #E2E8F0",
           boxShadow: "0 4px 20px -4px rgba(0,0,0,0.06)",
-          padding: "1.75rem",
+          padding: "1.25rem 1.75rem 1.75rem",
           overflow: "hidden"
         }}>
           <ApparelVisualCustomizer
@@ -344,6 +324,9 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
             onAddToCart={handleApparelAddToCart}
             initialColorName={initialColorName}
             onColorChange={setHeaderColor}
+            intro={productIntro}
+            belowPhoto={photoNote}
+            priceHint={{ startPrice: singlePrice || (hasSale ? salePrice : startingPrice), savePct: hasSale ? headerSavePct : 0, saveQty: headerSaveQty }}
             isAdmin={isAdmin}
           />
         </div>

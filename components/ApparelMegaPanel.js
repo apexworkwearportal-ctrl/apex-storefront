@@ -40,6 +40,8 @@ const shopHref = ({ category, audience, color, isNew } = {}) => {
     color && `color=${color}`,
     isNew && "new=1",
   ].filter(Boolean);
+  // A category on its own has a landing page: /apparel/<deepest id of top/sub/leaf>.
+  if (category && !audience && !color && !isNew) return `/apparel/${String(category).split("/").filter(Boolean).at(-1)}`;
   return q.length ? `/apparel?${q.join("&")}` : "/apparel";
 };
 

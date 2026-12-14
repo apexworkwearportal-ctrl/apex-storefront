@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, Eye, EyeOff, Star } from "lucide-react";
 import { buildOptionModel } from "@/lib/product-options";
+import { adminFetch } from "@/lib/admin-fetch";
 
 /**
  * Per-product overrides for the customer option configurator (products/{id}.optionOverrides).
@@ -16,7 +17,7 @@ export default function OptionOverridesEditor({ productId, value, onChange }) {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/product/${productId}/options?raw=1`)
+    adminFetch(`/api/product/${productId}/options?raw=1`)
       .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
       .then(({ ok, d }) => {
         if (cancelled) return;

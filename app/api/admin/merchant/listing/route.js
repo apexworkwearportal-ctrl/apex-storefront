@@ -2,7 +2,7 @@
 //   GET  ?source=print|apparel|ss&id=…  → { listing, items (what the feed sends), inFeed, settings }
 //   POST { source, id, listing }          → saves, returns the same shape
 // Listings are stored apart from products (lib/merchant-store.js): local file on localhost.
-import { requireAdmin } from "@/lib/admin-auth";
+import { requireAccess, requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
 import { getListing, getMerchantSettings, merchantStoreMode, saveListing } from "@/lib/merchant-store";
 import { buildApparelItem, buildPrintItem, buildSsItems, itemProblems } from "@/lib/merchant-feed";
@@ -44,13 +44,13 @@ async function describe(source, product, listing) {
     const priced = startingAuto ? priceFromAuto(startingAuto, await getPricingContext(product.id)) : null;
     items = [buildPrintItem(product, listing, settings, { startingAuto, priced })];
     starting = startingAuto ? {
-      ...priced,
+      price: priced?.price, salePrice: priced?.salePrice, saleDiscountPercent: priced?.saleDiscountPercent, // not the markup
       quantity: startingAuto.quantity,
       labels: startingAuto.labels || {},
       searchedAt: startingAuto.searchedAt,
       storeMode: startingPriceStoreMode(),
     } : { missing: true, isCustom: !!product.isCustom, storeMode: startingPriceStoreMode() };
-  } else items = [buildApparelItem(product, listing, settings)];
+  } else if (source === "apparel") items = [buildApparelItem(product, listing, settings)];
   const inFeed = listing.inFeed ?? (source === "print" ? (starting?.price ? true : settings.printDefaultInFeed) : true);
   return {
     listing,
@@ -73,7 +73,7 @@ function parse(req, body) {
 }
 
 export async function GET(req) {
-  const authError = await requireAdmin(req);
+  const authError = await requireAccess(req, "merchant");
   if (authError) return authError;
   const target = parse(req);
   if (!target) return Response.json({ error: "Unknown product." }, { status: 400, headers: noStore });
@@ -98,7 +98,10 @@ export async function POST(req) {
   try {
     const product = await loadProduct(target.source, target.id);
     if (!product) return Response.json({ error: "Product not found." }, { status: 404, headers: noStore });
-    const listing = await saveListing(target.source, target.id, body?.listing || {});
+    // The design-image placement is edited in Admin → Google Merchant → Design images, not in this
+    // tab: keep what is stored, so a tab opened earlier can't write an old placement back.
+    const existing = await getListing(target.source, target.id);
+    const listing = await saveListing(target.source, target.id, { ...(body?.listing || {}), mockup: existing?.mockup });
     return Response.json(await describe(target.source, product, listing), { headers: noStore });
   } catch (e) {
     console.error("[merchant] listing save failed:", e.message);

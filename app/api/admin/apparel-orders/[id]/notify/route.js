@@ -1,10 +1,15 @@
-// Admin: (re)send the status email for an apparel order's current status, e.g. after a failed send.
-// POST { preview?: true }. Records the notification only after the provider accepts it.
+// Admin: email the customer about an apparel order's status (after a status change, or again).
+// POST { preview?: true, status?, carrier?, trackingNumber?, trackingUrl? }
+//   status / tracking default to what's saved on the order; passing them lets the preview show the
+//   email for a change just made. Records the notification only after the provider accepts it.
 import { requireAdmin, verifyAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { sendEmailWithFallback } from "@/lib/emails";
-import { buildApparelStatusEmail } from "@/lib/apparel-orders";
+import { buildApparelStatusEmail, isApparelStatus } from "@/lib/apparel-orders";
+import { isLocalPreview } from "@/lib/local-preview";
+
+const str = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : undefined);
 
 export async function POST(req, { params }) {
   const authError = await requireAdmin(req);
@@ -20,8 +25,13 @@ export async function POST(req, { params }) {
   const snap = await ref.get();
   if (!snap.exists) return Response.json({ error: "Order not found." }, { status: 404 });
   const order = { id: snap.id, ...snap.data() };
-  const email = buildApparelStatusEmail(order, order.status);
-  if (body?.preview) return Response.json({ preview: true, email });
+  const status = isApparelStatus(body?.status) ? body.status : order.status;
+  const email = buildApparelStatusEmail(order, status, {
+    carrier: str(body?.carrier, 60) ?? "",
+    trackingNumber: str(body?.trackingNumber, 80) ?? "",
+    trackingUrl: str(body?.trackingUrl, 500) ?? "",
+  });
+  if (body?.preview) return Response.json({ preview: true, email: { to: email.to, subject: email.subject, html: email.html, text: email.text } });
   if (!email.to) return Response.json({ error: "This order has no customer email." }, { status: 400 });
 
   let res;
@@ -29,10 +39,12 @@ export async function POST(req, { params }) {
   if (!res?.success) {
     return Response.json({ sent: false, error: String(res?.error?.message || res?.error || "Email failed") }, { status: 502 });
   }
-  const at = new Date();
-  await ref.update({
-    customerNotifiedOf: { status: order.status, at, to: email.to, mock: Boolean(res.mock) },
-    statusHistory: FieldValue.arrayUnion({ status: order.status, at, by: admin?.email || admin?.uid || "admin", notify: true, emailed: true, resend: true }),
-  });
-  return Response.json({ sent: true, mock: Boolean(res.mock) });
+  if (!isLocalPreview()) {
+    const at = new Date();
+    await ref.update({
+      customerNotifiedOf: { status, at, to: email.to, mock: Boolean(res.mock) },
+      statusHistory: FieldValue.arrayUnion({ status, at, by: admin?.email || admin?.uid || "admin", notify: true, emailed: true }),
+    });
+  }
+  return Response.json({ sent: true, to: email.to, mock: Boolean(res.mock), local: Boolean(res.local) });
 }

@@ -4,7 +4,6 @@ import { useEffect, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
-import SsOrderPanel from "@/components/admin/SsOrderPanel";
 import ApparelOrdersList from "@/components/admin/ApparelOrdersList";
 import OrderPricingBreakdown, { SplitTag } from "@/components/admin/OrderPricingBreakdown";
 import { orderKind } from "@/lib/order-splitter";
@@ -30,6 +29,12 @@ import {
   DollarSign
 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
+import { itemsWithoutArtwork } from "@/lib/artwork";
+import { NotifyCustomerDialog, ShipmentDetailsDialog, postAdmin } from "@/components/admin/EmailFlow";
+
+// Local preview (npm run preview): status changes are not written to the live order.
+const LOCAL_PREVIEW = process.env.NEXT_PUBLIC_APEX_LOCAL_PREVIEW === "1";
+const isPickupOrder = (o) => Boolean(o?.isPickup || o?.fulfillmentMethod === "pickup" || String(o?.shippingAddress?.ShipMethod || "").toLowerCase().includes("pickup"));
 
 function AdminOrdersContent() {
   const searchParams = useSearchParams();
@@ -37,7 +42,9 @@ function AdminOrdersContent() {
   const currentTab = searchParams.get("tab") || "all";
   // Print Orders and Apparel Orders are two views of the same orders list (sidebar links).
   const typeParam = searchParams.get("type");
-  const viewKind = typeParam === "apparel" ? "apparel" : typeParam === "all" ? "all" : "print";
+  // Apparel orders are handled only on Apparel Orders (list + /admin/orders/apparel/[id]).
+  // Abandoned Checkouts (?type=all&tab=abandoned) still lists every unpaid checkout.
+  const viewKind = typeParam === "apparel" ? "apparel" : typeParam === "all" && currentTab === "abandoned" ? "all" : "print";
 
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -70,6 +77,9 @@ function AdminOrdersContent() {
   const [trackingNumberInput, setTrackingNumberInput] = useState("");
   const [trackingUrlInput, setTrackingUrlInput] = useState("");
   const [savingTracking, setSavingTracking] = useState(false);
+  // Every customer email: "notify?" → preview → send. { startAt, question, endpoint, body, onSent }
+  const [emailFlow, setEmailFlow] = useState(null);
+  const [shipmentFor, setShipmentFor] = useState(null); // order being marked shipped
   const [trackingSuccessMsg, setTrackingSuccessMsg] = useState("");
 
   // Abandoned Checkouts recovery & delete states
@@ -104,34 +114,40 @@ function AdminOrdersContent() {
     }
   }, [selectedOrder]);
 
+  const openStatusEmail = (order, statusText, startAt, question, tracking = null) => {
+    setEmailFlow({
+      startAt,
+      question,
+      endpoint: "/api/admin/orders/send-email",
+      body: {
+        orderId: order.id,
+        type: "status_update",
+        statusText,
+        ...(tracking ? { carrier: tracking.carrier, trackingNumber: tracking.number, trackingUrl: tracking.url } : {}),
+      },
+    });
+  };
+
   const handleSaveTracking = async (notifyCustomer = false) => {
     if (!selectedOrder?.id) return;
     setSavingTracking(true);
     setTrackingSuccessMsg("");
     try {
-      const res = await adminFetch("/api/admin/orders/update-tracking", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderId: selectedOrder.id,
-          carrier: carrierInput,
-          trackingNumber: trackingNumberInput,
-          trackingUrl: trackingUrlInput,
-          notifyCustomer
-        })
+      const data = await postAdmin("/api/admin/orders/update-tracking", {
+        orderId: selectedOrder.id,
+        carrier: carrierInput,
+        trackingNumber: trackingNumberInput,
+        trackingUrl: trackingUrlInput,
+        notifyCustomer: false
       });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "Failed to update tracking details");
-      }
-
       const updated = data.order;
       setSelectedOrder(prev => prev ? ({ ...prev, ...updated }) : null);
       setOrders(prev => prev.map(o => o.id === selectedOrder.id ? { ...o, ...updated } : o));
-
-      setTrackingSuccessMsg(notifyCustomer ? "Tracking saved and email sent to customer!" : "Tracking details saved!");
+      setTrackingSuccessMsg(data.local ? "Tracking details saved (local preview: live order not changed)." : "Tracking details saved!");
       setTimeout(() => setTrackingSuccessMsg(""), 4000);
+      openStatusEmail(selectedOrder, "shipped", notifyCustomer ? "preview" : "ask",
+        "Tracking details saved. Do you want to email the customer their tracking information?",
+        { carrier: carrierInput, number: trackingNumberInput, url: trackingUrlInput });
     } catch (err) {
       console.error("Save tracking error:", err);
       alert(`Could not save tracking: ${err.message}`);
@@ -408,12 +424,18 @@ function AdminOrdersContent() {
     if (!orderId) return;
     setSubmittingSinalite(true);
     try {
-      const res = await adminFetch("/api/admin/orders/submit-sinalite", {
+      const submit = (extra = {}) => adminFetch("/api/admin/orders/submit-sinalite", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId })
+        body: JSON.stringify({ orderId, ...extra })
       });
-      const data = await res.json();
+      let res = await submit();
+      let data = await res.json();
+      if (data.code === "artwork_missing") {
+        if (!window.confirm(`${data.error}\n\nAdd the customer's file first, or press OK to send the order without it.`)) return;
+        res = await submit({ allowMissingArtwork: true });
+        data = await res.json();
+      }
       if (res.ok && data.success) {
         alert(data.message || `Order successfully transmitted to SinaLite! Ref ID: #${data.sinaliteOrderId}`);
         setSelectedOrder(prev => prev ? ({ ...prev, sinaliteOrderId: data.sinaliteOrderId, status: "submitted" }) : null);
@@ -514,46 +536,29 @@ function AdminOrdersContent() {
     }
   };
 
-  const handleSendRecoveryEmail = async () => {
+  const handleSendRecoveryEmail = () => {
     if (!recoveryModalOrder) return;
-    setSendingRecovery(true);
+    const order = recoveryModalOrder;
+    const template = recoveryTemplate;
     setRecoveryStatusMsg("");
-    try {
-      const res = await adminFetch("/api/admin/orders/send-recovery-email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderId: recoveryModalOrder.id,
-          isPendingCollection: Boolean(recoveryModalOrder.isPendingCollection),
-          templateId: recoveryTemplate,
-          discountCode: recoveryDiscountCode,
-          customSubject: recoverySubject,
-          customMessage: recoveryCustomMessage
-        })
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "Failed to send recovery email");
-      }
-
-      const sentTime = new Date().toISOString();
-      setOrders(prev => prev.map(o => o.id === recoveryModalOrder.id ? { ...o, recoveryEmailSentAt: sentTime, recoveryEmailTemplate: recoveryTemplate } : o));
-      if (selectedOrder?.id === recoveryModalOrder.id) {
-        setSelectedOrder(prev => prev ? ({ ...prev, recoveryEmailSentAt: sentTime, recoveryEmailTemplate: recoveryTemplate }) : null);
-      }
-
-      setRecoveryStatusMsg("Recovery offer email sent successfully!");
-      setTimeout(() => {
+    setEmailFlow({
+      startAt: "preview",
+      endpoint: "/api/admin/orders/send-recovery-email",
+      body: {
+        orderId: order.id,
+        isPendingCollection: Boolean(order.isPendingCollection),
+        templateId: template,
+        discountCode: recoveryDiscountCode,
+        customSubject: recoverySubject,
+        customMessage: recoveryCustomMessage
+      },
+      onSent: () => {
+        const sentTime = new Date().toISOString();
+        setOrders(prev => prev.map(o => o.id === order.id ? { ...o, recoveryEmailSentAt: sentTime, recoveryEmailTemplate: template } : o));
+        setSelectedOrder(prev => prev?.id === order.id ? ({ ...prev, recoveryEmailSentAt: sentTime, recoveryEmailTemplate: template }) : prev);
         setRecoveryModalOrder(null);
-        setRecoveryStatusMsg("");
-      }, 1500);
-    } catch (err) {
-      console.error("Send recovery email error:", err);
-      setRecoveryStatusMsg(`Failed: ${err.message}`);
-    } finally {
-      setSendingRecovery(false);
-    }
+      },
+    });
   };
 
   const fetchOrders = async () => {
@@ -594,7 +599,8 @@ function AdminOrdersContent() {
       // ?order=<id> opens that order's panel (linked from the Apparel Orders detail page).
       const focusId = new URLSearchParams(window.location.search).get("order");
       const focused = focusId ? list.find(o => o.id === focusId) : null;
-      if (focused) setSelectedOrder(focused);
+      if (focused && orderKind(focused) === "apparel") router.replace(`/admin/orders/apparel/${encodeURIComponent(focused.id)}`);
+      else if (focused) setSelectedOrder(focused);
     } catch (err) {
       console.error("Error fetching orders:", err);
     } finally {
@@ -608,42 +614,20 @@ function AdminOrdersContent() {
 
   const handleUpdateStatus = async (orderId, newStatus) => {
     try {
-      const orderRef = doc(db, "orders", orderId);
-      await updateDoc(orderRef, { status: newStatus });
+      if (!LOCAL_PREVIEW) {
+        const orderRef = doc(db, "orders", orderId);
+        await updateDoc(orderRef, { status: newStatus });
+      }
+      const order = { ...(orders.find(o => o.id === orderId) || selectedOrder || { id: orderId }), status: newStatus };
       setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
       if (selectedOrder?.id === orderId) {
         setSelectedOrder(prev => ({ ...prev, status: newStatus }));
       }
-
-      // Prompt admin if they want to notify the customer via email
-      const sendEmail = window.confirm(
-        `Order status updated to "${newStatus.toUpperCase()}".\n\nDo you want to send an email notification to the customer?`
-      );
-
-      if (sendEmail) {
-        setArtworkStatusMsg("Sending status update email to customer...");
-        try {
-          const res = await adminFetch("/api/admin/orders/send-email", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              orderId,
-              type: "status_update",
-              statusText: newStatus,
-              trackingNumber: selectedOrder?.sinaliteTrackingNumber || selectedOrder?.trackingNumber || ""
-            })
-          });
-          const data = await res.json();
-          if (data.success) {
-            setArtworkStatusMsg("Status update email sent to customer!");
-          } else {
-            setArtworkStatusMsg(data.error ? `Failed to send email: ${data.error}` : "Failed to send email");
-          }
-        } catch (emailErr) {
-          console.error("Error sending status email:", emailErr);
-          setArtworkStatusMsg("Failed to send status email");
-        }
-        setTimeout(() => setArtworkStatusMsg(""), 4000);
+      const label = newStatus.replace(/_/g, " ");
+      if (newStatus === "shipped" && !isPickupOrder(order)) {
+        setShipmentFor(order);
+      } else {
+        openStatusEmail(order, newStatus, "ask", `Order status updated to "${label}"${LOCAL_PREVIEW ? " (local preview: live order not changed)" : ""}. Do you want to email the customer about it?`);
       }
     } catch (err) {
       console.error("Failed to update status:", err);
@@ -651,41 +635,34 @@ function AdminOrdersContent() {
     }
   };
 
-  const handleSendCustomEmail = async (e) => {
+  const handleShipmentSaved = (value, updated) => {
+    const order = shipmentFor;
+    setShipmentFor(null);
+    if (!order) return;
+    if (value) {
+      const patch = { carrier: value.carrier, trackingNumber: value.number, shippingTrackingNumber: value.number, trackingUrl: value.url, status: "shipped", ...(updated || {}) };
+      setOrders(prev => prev.map(o => o.id === order.id ? { ...o, ...patch } : o));
+      setSelectedOrder(prev => prev?.id === order.id ? ({ ...prev, ...patch }) : prev);
+      setCarrierInput(value.carrier); setTrackingNumberInput(value.number); setTrackingUrlInput(value.url);
+    }
+    openStatusEmail(order, "shipped", "ask", value
+      ? "Shipment details saved. Do you want to email the customer that the order has shipped, with tracking?"
+      : "Order marked shipped (no tracking added). Do you want to email the customer that it has shipped?", value);
+  };
+
+  const handleSendCustomEmail = (e) => {
     e?.preventDefault();
     if (!customEmailMessage.trim()) {
       alert("Please enter a message before sending.");
       return;
     }
-    setSendingCustomEmail(true);
     setCustomEmailStatus("");
-    try {
-      const res = await adminFetch("/api/admin/orders/send-email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderId: selectedOrder.id,
-          type: "custom",
-          subject: customEmailSubject,
-          message: customEmailMessage
-        })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setCustomEmailStatus("Email sent successfully!");
-        setTimeout(() => {
-          setEmailModalOpen(false);
-          setCustomEmailStatus("");
-        }, 1500);
-      } else {
-        setCustomEmailStatus(data.error || "Failed to send email");
-      }
-    } catch (err) {
-      console.error(err);
-      setCustomEmailStatus("Network error sending email");
-    } finally {
-      setSendingCustomEmail(false);
-    }
+    setEmailFlow({
+      startAt: "preview",
+      endpoint: "/api/admin/orders/send-email",
+      body: { orderId: selectedOrder.id, type: "custom", subject: customEmailSubject, message: customEmailMessage },
+      onSent: () => setEmailModalOpen(false),
+    });
   };
 
   const handleTabChange = (tabKey) => {
@@ -1139,7 +1116,12 @@ function AdminOrdersContent() {
                             )}
                           </div>
                         ) : (
-                          <span style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>No Artwork</span>
+                          <span style={{ fontSize: "0.68rem", fontWeight: 800, backgroundColor: "#FEF3C7", color: "#92400E", border: "1px solid #FCD34D", padding: "0.2rem 0.5rem", borderRadius: "4px", whiteSpace: "nowrap" }}>Waiting for artwork</span>
+                        )}
+                        {hasArtwork && itemsWithoutArtwork(order.items).length > 0 && (
+                          <div style={{ marginTop: "0.25rem", fontSize: "0.65rem", fontWeight: 700, color: "#92400E" }}>
+                            {itemsWithoutArtwork(order.items).length} item{itemsWithoutArtwork(order.items).length === 1 ? "" : "s"} waiting for artwork
+                          </div>
                         )}
                       </td>
 
@@ -1379,12 +1361,6 @@ function AdminOrdersContent() {
                 </div>
               )}
 
-              {/* S&S Activewear blanks for apparel orders */}
-              <SsOrderPanel
-                order={selectedOrder}
-                isPaid={isPaidOrder(selectedOrder)}
-                onSubmitted={(ssOrder) => setSelectedOrder(prev => prev ? ({ ...prev, ssOrder }) : prev)}
-              />
 
               {/* SinaLite Submission Box - ONLY for Paid SinaLite Wholesale Print Orders */}
               {isSinaliteEligibleOrder(selectedOrder) && (
@@ -1439,18 +1415,6 @@ function AdminOrdersContent() {
                   </span>
                   <p style={{ fontSize: "0.75rem", color: "#4C1D95", margin: 0 }}>
                     This order is being produced directly in-house in your workshop (SinaLite bypassed). Customer order status shows: <strong>Submitted</strong>. Update status below as work progresses.
-                  </p>
-                </div>
-              )}
-
-              {/* In-House Production Notice for Apparel Orders */}
-              {isPaidOrder(selectedOrder) && getOrderType(selectedOrder) === "apparel" && (
-                <div style={{ padding: "1rem", backgroundColor: "#FEF3C7", border: "1px solid #FCD34D", borderRadius: "8px", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
-                  <span style={{ fontSize: "0.8rem", fontWeight: 800, color: "#92400E", display: "flex", alignItems: "center", gap: "0.35rem" }}>
-                    👕 Apparel Workshop Fulfillment (In-House)
-                  </span>
-                  <p style={{ fontSize: "0.75rem", color: "#78350F", margin: 0 }}>
-                    This order contains apparel garments and is fulfilled directly in-house (DTF / Embroidery). It does <strong>not</strong> submit to SinaLite. Update status below as garments progress through production.
                   </p>
                 </div>
               )}
@@ -2146,7 +2110,7 @@ function AdminOrdersContent() {
                           </div>
                         ) : (
                           <div style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))", fontStyle: "italic" }}>
-                            No customer artwork attached yet. You can attach a print-ready file above before transmitting to SinaLite.
+                            The customer ordered without artwork. Add their file above when they send it.
                           </div>
                         )}
 
@@ -2317,7 +2281,7 @@ function AdminOrdersContent() {
                     style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}
                   >
                     {sendingCustomEmail ? <Loader2 size={16} className="animate-spin" /> : <Mail size={16} />}
-                    {sendingCustomEmail ? "Sending..." : "Send Email"}
+                    {sendingCustomEmail ? "Sending..." : "Preview & Send"}
                   </button>
                 </div>
               </div>
@@ -2484,7 +2448,7 @@ function AdminOrdersContent() {
                     style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", backgroundColor: "#0284C7", borderColor: "#0369A1", color: "white" }}
                   >
                     {sendingRecovery ? <Loader2 size={16} className="animate-spin" /> : <Mail size={16} />}
-                    {sendingRecovery ? "Delivering..." : "Send Recovery Email"}
+                    {sendingRecovery ? "Delivering..." : "Preview & Send"}
                   </button>
                 </div>
               </div>
@@ -2493,6 +2457,17 @@ function AdminOrdersContent() {
         </div>
       )}
       </>)}
+      {shipmentFor && <ShipmentDetailsDialog order={shipmentFor} onClose={() => setShipmentFor(null)} onSaved={handleShipmentSaved} />}
+      {emailFlow && (
+        <NotifyCustomerDialog
+          startAt={emailFlow.startAt}
+          question={emailFlow.question}
+          loadPreview={async () => (await postAdmin(emailFlow.endpoint, { ...emailFlow.body, preview: true })).email}
+          send={() => postAdmin(emailFlow.endpoint, emailFlow.body)}
+          onSent={emailFlow.onSent}
+          onClose={() => setEmailFlow(null)}
+        />
+      )}
     </div>
   );
 }

@@ -35,8 +35,16 @@ export default function AdminUserManagementPage() {
   const [newEmail, setNewEmail] = useState("");
   const [newName, setNewName] = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [newRole, setNewRole] = useState("admin");
+  const [newRole, setNewRole] = useState("customer");
   const [creating, setCreating] = useState(false);
+  const [areas, setAreas] = useState([]); // limited-access choices, from the server
+  const [readOnly, setReadOnly] = useState(false); // localhost: the live accounts can't be changed
+
+  // A role choice is "admin", "customer" or "staff:<area>" (limited access to one admin area).
+  const choiceOf = (u) => (u.role === "staff" ? `staff:${u.areas?.[0] || ""}` : u.role === "admin" ? "admin" : "customer");
+  const roleBody = (choice) => (choice.startsWith("staff:") ? { role: "staff", areas: [choice.slice(6)] } : { role: choice, areas: [] });
+  const choiceLabel = (choice) => (choice === "admin" ? "Administrator (full access)" : choice === "customer" ? "Customer (no admin access)" : `Limited: ${areas.find((a) => `staff:${a.id}` === choice)?.label || "one area"}`);
+  const minPassword = (choice) => (choice === "customer" ? 8 : 12);
 
   // Change Password Modal state
   const [selectedUserForPassword, setSelectedUserForPassword] = useState(null);
@@ -61,6 +69,8 @@ export default function AdminUserManagementPage() {
       if (!res.ok) throw new Error(data.error || "Failed to load user database.");
 
       setUsers(data.users || []);
+      setAreas(data.areas || []);
+      setReadOnly(data.readOnly === true);
     } catch (err) {
       console.error("Error fetching users:", err);
       setError(err.message || "Failed to load users.");
@@ -91,19 +101,19 @@ export default function AdminUserManagementPage() {
           email: newEmail,
           password: newPassword,
           name: newName,
-          role: newRole
+          ...roleBody(newRole)
         })
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to create user.");
 
-      setSuccess(`User ${newEmail} created successfully as ${newRole.toUpperCase()}!`);
+      setSuccess(`${newEmail} created: ${choiceLabel(newRole)}.`);
       setShowCreateModal(false);
       setNewEmail("");
       setNewName("");
       setNewPassword("");
-      setNewRole("admin");
+      setNewRole("customer");
       await fetchUsers();
       setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
@@ -151,9 +161,35 @@ export default function AdminUserManagementPage() {
     }
   };
 
-  const handleToggleRole = async (targetUser) => {
-    const targetRole = targetUser.role === "admin" ? "customer" : "admin";
-    if (!confirm(`Are you sure you want to change ${targetUser.email}'s role to ${targetRole.toUpperCase()}?`)) return;
+  const handleSetDisabled = async (targetUser, disabled) => {
+    if (!confirm(disabled ? `Switch off sign-in for ${targetUser.email}? They are signed out everywhere and can't sign in until you switch it back on.` : `Let ${targetUser.email} sign in again?`)) return;
+    setUpdatingRoleUid(targetUser.uid);
+    setError("");
+    setSuccess("");
+    try {
+      const res = await adminFetch("/api/admin/users", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uid: targetUser.uid, disabled }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to update the account.");
+      setSuccess(disabled ? `Sign-in switched off for ${targetUser.email}.` : `${targetUser.email} can sign in again.`);
+      await fetchUsers();
+      setTimeout(() => setSuccess(""), 4000);
+    } catch (err) {
+      setError(err.message || "Failed to update the account.");
+    } finally {
+      setUpdatingRoleUid(null);
+    }
+  };
+
+  const handleSetRole = async (targetUser, choice) => {
+    if (choice === choiceOf(targetUser)) return;
+    const targetRole = choiceLabel(choice);
+    if (!confirm(`Change ${targetUser.email} to "${targetRole}"? They will be signed out and need to sign in again.`)) return;
+    // A customer's password was chosen under the customer rules: panel access needs a new, stronger one.
+    let newPassword;
+    if (targetUser.role === "customer" && choice !== "customer") {
+      newPassword = window.prompt(`Set a new password for ${targetUser.email} (12 or more characters, with letters and a number). Give it to them yourself.`);
+      if (!newPassword) return;
+    }
 
     setUpdatingRoleUid(targetUser.uid);
     setError("");
@@ -169,14 +205,16 @@ export default function AdminUserManagementPage() {
         },
         body: JSON.stringify({
           uid: targetUser.uid,
-          newRole: targetRole
+          newRole: roleBody(choice).role,
+          areas: roleBody(choice).areas,
+          ...(newPassword ? { newPassword } : {})
         })
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to update user role.");
 
-      setSuccess(`User ${targetUser.email} is now an ${targetRole.toUpperCase()}!`);
+      setSuccess(`${targetUser.email} is now: ${targetRole}.`);
       await fetchUsers();
       setTimeout(() => setSuccess(""), 4000);
     } catch (err) {
@@ -194,13 +232,15 @@ export default function AdminUserManagementPage() {
                           (u.uid || "").toLowerCase().includes(searchQuery.toLowerCase());
 
     if (roleFilter === "admin") return matchesSearch && u.role === "admin";
-    if (roleFilter === "customer") return matchesSearch && u.role !== "admin";
+    if (roleFilter === "staff") return matchesSearch && u.role === "staff";
+    if (roleFilter === "customer") return matchesSearch && u.role !== "admin" && u.role !== "staff";
     return matchesSearch;
   });
 
   const totalUsers = users.length;
   const adminCount = users.filter(u => u.role === "admin").length;
-  const customerCount = users.filter(u => u.role !== "admin").length;
+  const staffCount = users.filter(u => u.role === "staff").length;
+  const customerCount = users.filter(u => u.role !== "admin" && u.role !== "staff").length;
 
   return (
     <div>
@@ -223,6 +263,7 @@ export default function AdminUserManagementPage() {
             setShowCreateModal(true);
             setError("");
           }}
+          disabled={readOnly}
           className="btn btn-primary"
           style={{ padding: "0.7rem 1.4rem", display: "flex", alignItems: "center", gap: "0.5rem" }}
         >
@@ -230,6 +271,11 @@ export default function AdminUserManagementPage() {
         </button>
       </div>
 
+      {readOnly && (
+        <div role="status" style={{ padding: "0.75rem 1rem", marginBottom: "1rem", borderRadius: 8, backgroundColor: "#FEF3C7", color: "#92400E", fontSize: "0.88rem", fontWeight: 600 }}>
+          Local test site: this list shows the live accounts, so creating or changing them is switched off here.
+        </div>
+      )}
       {success && (
         <div className="card" style={{ borderColor: "hsl(var(--success-hsl))", backgroundColor: "hsl(var(--success-hsl) / 0.05)", padding: "1rem 1.5rem", marginBottom: "1.5rem", color: "hsl(var(--success-hsl))", fontWeight: 600, display: "flex", alignItems: "center", gap: "0.5rem" }}>
           <CheckCircle2 size={18} /> {success}
@@ -293,6 +339,7 @@ export default function AdminUserManagementPage() {
           <select className="input" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} style={{ width: "auto" }}>
             <option value="all">All Roles ({users.length})</option>
             <option value="admin">Admins Only ({adminCount})</option>
+            <option value="staff">Limited access ({staffCount})</option>
             <option value="customer">Customers Only ({customerCount})</option>
           </select>
 
@@ -335,7 +382,16 @@ export default function AdminUserManagementPage() {
                       </td>
 
                       <td style={{ padding: "1rem 1.25rem" }}>
-                        {isAdmin ? (
+                        {u.disabled && (
+                          <span style={{ fontSize: "0.75rem", fontWeight: 800, padding: "0.2rem 0.6rem", backgroundColor: "#FEE2E2", color: "#B91C1C", borderRadius: "20px", marginRight: "0.35rem" }}>
+                            Sign-in off
+                          </span>
+                        )}
+                        {u.role === "staff" ? (
+                          <span style={{ fontSize: "0.75rem", fontWeight: 800, padding: "0.2rem 0.6rem", backgroundColor: "#E0F2FE", color: "#0369A1", borderRadius: "20px", display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
+                            <ShieldCheck size={12} /> {areas.find((a) => a.id === u.areas?.[0])?.label || "Limited access"}
+                          </span>
+                        ) : isAdmin ? (
                           <span style={{ fontSize: "0.75rem", fontWeight: 800, padding: "0.2rem 0.6rem", backgroundColor: "hsl(var(--accent-hsl) / 0.15)", color: "hsl(var(--accent-hsl))", borderRadius: "20px", display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
                             <ShieldCheck size={12} /> Admin
                           </span>
@@ -354,6 +410,7 @@ export default function AdminUserManagementPage() {
                         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                           <button
                             onClick={() => setSelectedUserForPassword(u)}
+                            disabled={readOnly}
                             className="btn btn-outline"
                             style={{ padding: "0.4rem 0.75rem", fontSize: "0.8rem", display: "flex", alignItems: "center", gap: "0.25rem" }}
                             title="Change User Password"
@@ -361,21 +418,27 @@ export default function AdminUserManagementPage() {
                             <KeyRound size={14} /> Password
                           </button>
 
+                          <select
+                            className="input"
+                            aria-label={`Access for ${u.email}`}
+                            value={choiceOf(u)}
+                            disabled={readOnly || updatingRoleUid === u.uid || u.uid === user?.uid}
+                            title={u.uid === user?.uid ? "You can't change your own access" : "What this account may open"}
+                            onChange={(e) => handleSetRole(u, e.target.value)}
+                            style={{ width: "auto", padding: "0.4rem 0.6rem", fontSize: "0.8rem" }}
+                          >
+                            <option value="customer">Customer (no admin access)</option>
+                            {areas.map((a) => <option key={a.id} value={`staff:${a.id}`}>Limited: {a.label}</option>)}
+                            <option value="admin">Administrator (full access)</option>
+                          </select>
                           <button
-                            onClick={() => handleToggleRole(u)}
-                            disabled={updatingRoleUid === u.uid}
+                            onClick={() => handleSetDisabled(u, !u.disabled)}
+                            disabled={readOnly || updatingRoleUid === u.uid || u.uid === user?.uid}
                             className="btn btn-outline"
-                            style={{
-                              padding: "0.4rem 0.75rem",
-                              fontSize: "0.8rem",
-                              display: "flex",
-                              alignItems: "center",
-                              gap: "0.25rem",
-                              color: isAdmin ? "hsl(var(--muted-hsl))" : "hsl(var(--accent-hsl))"
-                            }}
+                            style={{ padding: "0.4rem 0.75rem", fontSize: "0.8rem", display: "flex", alignItems: "center", gap: "0.25rem" }}
                           >
                             {updatingRoleUid === u.uid ? <Loader2 size={14} className="animate-spin" /> : <ShieldAlert size={14} />}
-                            {isAdmin ? "Demote to Customer" : "Make Admin"}
+                            {u.disabled ? "Allow sign-in" : "Switch off sign-in"}
                           </button>
                         </div>
                       </td>
@@ -401,9 +464,13 @@ export default function AdminUserManagementPage() {
               <div>
                 <label className="label">Account Role</label>
                 <select className="input" value={newRole} onChange={(e) => setNewRole(e.target.value)} required>
-                  <option value="admin">Administrator (Full Access)</option>
-                  <option value="customer">Customer</option>
+                  <option value="customer">Customer (no admin access)</option>
+                  {areas.map((a) => <option key={a.id} value={`staff:${a.id}`}>Limited: {a.label}</option>)}
+                  <option value="admin">Administrator (full access)</option>
                 </select>
+                {newRole.startsWith("staff:") && (
+                  <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", marginTop: "0.35rem" }}>{areas.find((a) => `staff:${a.id}` === newRole)?.description}</p>
+                )}
               </div>
 
               <div>
@@ -417,8 +484,8 @@ export default function AdminUserManagementPage() {
               </div>
 
               <div>
-                <label className="label">Password (Min 6 characters)</label>
-                <input type="password" className="input" placeholder="••••••••" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={6} />
+                <label className="label">Password (at least {minPassword(newRole)} characters{newRole === "customer" ? "" : ", with a number"})</label>
+                <input type="password" className="input" autoComplete="new-password" placeholder="••••••••" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={minPassword(newRole)} />
               </div>
 
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.75rem", marginTop: "1rem" }}>
@@ -446,7 +513,7 @@ export default function AdminUserManagementPage() {
 
             <form onSubmit={handleChangePasswordSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
               <div>
-                <label className="label">New Password (Min 6 characters)</label>
+                <label className="label">New Password (at least {minPassword(choiceOf(selectedUserForPassword))} characters{choiceOf(selectedUserForPassword) === "customer" ? "" : ", with a number"})</label>
                 <input
                   type="password"
                   className="input"
@@ -454,7 +521,8 @@ export default function AdminUserManagementPage() {
                   value={changePasswordVal}
                   onChange={(e) => setChangePasswordVal(e.target.value)}
                   required
-                  minLength={6}
+                  autoComplete="new-password"
+                  minLength={minPassword(choiceOf(selectedUserForPassword))}
                 />
               </div>
 

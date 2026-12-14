@@ -1,7 +1,7 @@
 "use client";
 
-// "Send blank order to S&S": pick garments, where the blanks go and notes → preview exactly what
-// S&S receives → send. Blank = garments only (no decoration, no artwork). PO = the order code.
+// "Send blank order to S&S": pick garments, tick other unsent orders to combine into one S&S order
+// (one shipment), where the blanks go and notes → summary of exactly what S&S receives → send. Blank = garments only (no decoration, no artwork). PO = the order code.
 // The server (app/api/admin/orders/submit-ss) builds both the preview and the real order, so the
 // preview is what gets sent.
 import { useEffect, useState } from "react";
@@ -9,7 +9,7 @@ import { Loader2, X, Send, Eye, ArrowLeft, AlertTriangle, Package } from "lucide
 import { adminFetch } from "@/lib/admin-fetch";
 
 const overlay = { position: "fixed", inset: 0, background: "rgba(15,23,42,0.55)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "4vh 1rem", overflowY: "auto" };
-const box = { background: "#FFFFFF", borderRadius: 14, width: "100%", maxWidth: 640, boxShadow: "0 20px 50px rgba(0,0,0,0.25)" };
+const box = { background: "#FFFFFF", borderRadius: 14, width: "100%", maxWidth: 720, boxShadow: "0 20px 50px rgba(0,0,0,0.25)" };
 const label = { fontSize: "0.72rem", fontWeight: 800, color: "#64748B", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.35rem", display: "block" };
 
 const addressLine = (a) => (a ? [a.customer, a.attn && a.attn !== a.customer ? `Attn: ${a.attn}` : null, a.address, a.city, a.state, a.zip].filter(Boolean).join(", ") : "—");
@@ -18,6 +18,7 @@ export default function SsBlankOrderModal({ order, onClose, onSent }) {
   const [step, setStep] = useState("form"); // form | preview | done
   const [options, setOptions] = useState(null); // first preview: available items, addresses
   const [items, setItems] = useState(null); // selected item indexes
+  const [alsoIds, setAlsoIds] = useState([]); // other unsent orders combined into this S&S order
   const [shipTo, setShipTo] = useState("shop");
   const [notes, setNotes] = useState("");
   const [repeat, setRepeat] = useState(false);
@@ -30,7 +31,7 @@ export default function SsBlankOrderModal({ order, onClose, onSent }) {
     const res = await adminFetch("/api/admin/orders/submit-ss", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderId: order.id, items: items ?? undefined, shipTo, notes, repeat, ...extra }),
+      body: JSON.stringify({ orderId: order.id, items: items ?? undefined, alsoOrderIds: alsoIds, shipTo: alsoIds.length ? "shop" : shipTo, notes, repeat, ...extra }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw Object.assign(new Error(data.error || "S&S request failed."), { data });
@@ -42,7 +43,7 @@ export default function SsBlankOrderModal({ order, onClose, onSent }) {
     adminFetch("/api/admin/orders/submit-ss", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderId: order.id, preview: true }),
+      body: JSON.stringify({ orderId: order.id, preview: true, listUnsent: true }),
     })
       .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
       .then(({ ok, d }) => {
@@ -68,7 +69,8 @@ export default function SsBlankOrderModal({ order, onClose, onSent }) {
 
   const send = async () => {
     const what = preview.testOrder ? "a TEST order (S&S creates and cancels it)" : "a LIVE order that S&S will ship and bill";
-    if (!window.confirm(`Send ${what}: PO ${preview.poNumber}, ${preview.garmentCount} blank garments to ${preview.shipToKind === "customer" ? "the customer" : "the shop"}?`)) return;
+    const forWhat = preview.combined ? ` for ${preview.orders.length} orders (${preview.orders.map((o) => o.code).join(", ")})` : "";
+    if (!window.confirm(`Send ${what}: PO ${preview.poNumber}, ${preview.garmentCount} blank garments${forWhat} to ${preview.shipToKind === "customer" ? "the customer" : "the shop"}?`)) return;
     setBusy("send"); setError("");
     try {
       const data = await call({});
@@ -82,6 +84,7 @@ export default function SsBlankOrderModal({ order, onClose, onSent }) {
     }
   };
 
+  const toggleOrder = (id) => setAlsoIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   const toggle = (idx) => setItems((cur) => (cur.includes(idx) ? cur.filter((x) => x !== idx) : [...cur, idx]));
   const shopAddr = options?.shipToKind === "shop" ? options.shipTo : null;
 
@@ -121,13 +124,32 @@ export default function SsBlankOrderModal({ order, onClose, onSent }) {
               </div>
 
               <div>
+                <span style={label}>Combine with other orders not sent yet (one S&amp;S order, one shipment)</span>
+                {!options.unsentOrders?.length && <div style={{ color: "#64748B", fontSize: "0.85rem" }}>No other unsent orders with S&amp;S garments.</div>}
+                {options.unsentOrders?.length > 0 && (
+                  <div style={{ border: "1px solid #E2E8F0", borderRadius: 8, maxHeight: 220, overflowY: "auto" }}>
+                    {options.unsentOrders.map((o, n) => (
+                      <label key={o.id} style={{ display: "flex", gap: "0.6rem", alignItems: "flex-start", fontSize: "0.86rem", padding: "0.5rem 0.65rem", borderTop: n ? "1px solid #F1F5F9" : "none", background: alsoIds.includes(o.id) ? "#EFF6FF" : "#fff", cursor: "pointer" }}>
+                        <input type="checkbox" checked={alsoIds.includes(o.id)} onChange={() => toggleOrder(o.id)} style={{ marginTop: 3 }} />
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          <strong style={{ fontFamily: "monospace" }}>{o.code}</strong> · {o.customer || "Customer"} · <strong>{o.pieces} pcs</strong>
+                          <span style={{ display: "block", color: "#64748B", fontSize: "0.78rem" }}>{o.garments.join("; ")}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+                {alsoIds.length > 0 && <div style={{ fontSize: "0.8rem", color: "#1D4ED8", marginTop: "0.35rem", fontWeight: 600 }}>{alsoIds.length + 1} orders in one S&amp;S order. Combined orders ship to the shop.</div>}
+              </div>
+
+              <div>
                 <span style={label}>Deliver blanks to</span>
                 <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start", fontSize: "0.88rem", padding: "0.2rem 0" }}>
                   <input type="radio" name="ssShipTo" checked={shipTo === "shop"} onChange={() => setShipTo("shop")} style={{ marginTop: 3 }} />
                   <span><strong>The shop</strong> (for decorating)<br /><span style={{ color: "#64748B", fontSize: "0.8rem" }}>{addressLine(shopAddr)}</span></span>
                 </label>
-                <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start", fontSize: "0.88rem", padding: "0.2rem 0", opacity: options.customerShipToAvailable ? 1 : 0.5 }}>
-                  <input type="radio" name="ssShipTo" disabled={!options.customerShipToAvailable} checked={shipTo === "customer"} onChange={() => setShipTo("customer")} style={{ marginTop: 3 }} />
+                <label style={{ display: "flex", gap: "0.5rem", alignItems: "flex-start", fontSize: "0.88rem", padding: "0.2rem 0", opacity: options.customerShipToAvailable && !alsoIds.length ? 1 : 0.5 }}>
+                  <input type="radio" name="ssShipTo" disabled={!options.customerShipToAvailable || alsoIds.length > 0} checked={shipTo === "customer" && !alsoIds.length} onChange={() => setShipTo("customer")} style={{ marginTop: 3 }} />
                   <span><strong>The customer</strong><br /><span style={{ color: "#64748B", fontSize: "0.8rem" }}>{options.customerShipToAvailable ? "Uses the order's shipping address (shown on the preview)." : "Not available: this is a pickup order or has no address."}</span></span>
                 </label>
               </div>
@@ -154,9 +176,12 @@ export default function SsBlankOrderModal({ order, onClose, onSent }) {
               <table style={{ width: "100%", borderCollapse: "collapse" }}>
                 <tbody>
                   {[
+                    ...(preview.combined ? [["Orders", <span key="ords">{preview.orders.map((o) => `${o.code} (${o.pieces} pcs${o.customer ? `, ${o.customer}` : ""})`).join(" + ")}</span>]] : []),
                     ["PO number", <span key="po" style={{ fontFamily: "monospace", fontWeight: 800 }}>{preview.poNumber}</span>],
                     ["Ship to", addressLine(preview.shipTo)],
                     ["Shipping", preview.shippingMethod],
+                    ["Billing", preview.billTo ? [preview.billTo.company, preview.billTo.address, preview.billTo.city, preview.billTo.state, preview.billTo.zip].filter(Boolean).join(", ") : "—"],
+                    ["Pay with", preview.payment || <span key="pay" style={{ color: "#B91C1C", fontWeight: 700 }}>Not set: choose a card in S&amp;S Catalog → Settings</span>],
                     ["Notes", preview.notes || "—"],
                   ].map(([k, v]) => (
                     <tr key={k}><td style={{ padding: "0.25rem 0.5rem 0.25rem 0", color: "#64748B", width: 110, verticalAlign: "top" }}>{k}</td><td style={{ padding: "0.25rem 0" }}>{v}</td></tr>
@@ -166,12 +191,13 @@ export default function SsBlankOrderModal({ order, onClose, onSent }) {
               <div>
                 <span style={label}>Lines ({preview.garmentCount} garments)</span>
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem" }}>
-                  <thead><tr style={{ textAlign: "left", color: "#64748B" }}><th style={{ padding: "0.25rem" }}>Style</th><th>Colour</th><th>Size</th><th style={{ textAlign: "right" }}>Qty</th><th style={{ paddingLeft: 8 }}>SKU</th></tr></thead>
+                  <thead><tr style={{ textAlign: "left", color: "#64748B" }}><th style={{ padding: "0.25rem" }}>Style</th><th>Colour</th><th>Size</th><th style={{ textAlign: "right" }}>Qty</th><th style={{ paddingLeft: 8 }}>SKU</th>{preview.combined && <th style={{ paddingLeft: 8 }}>For</th>}</tr></thead>
                   <tbody>
                     {preview.lines.map((l) => (
                       <tr key={l.identifier} style={{ borderTop: "1px solid #F1F5F9" }}>
                         <td style={{ padding: "0.25rem" }}>{l.style || l.label}</td><td>{l.color}</td><td>{l.size}</td>
                         <td style={{ textAlign: "right", fontWeight: 700 }}>{l.qty}</td><td style={{ paddingLeft: 8, fontFamily: "monospace", color: "#64748B" }}>{l.identifier}</td>
+                        {preview.combined && <td style={{ paddingLeft: 8, color: "#475569" }}>{(l.from || []).map((f) => `${f.code} ×${f.qty}`).join(", ")}</td>}
                       </tr>
                     ))}
                   </tbody>
@@ -187,6 +213,7 @@ export default function SsBlankOrderModal({ order, onClose, onSent }) {
           {step === "done" && result && (
             <div style={{ fontSize: "0.9rem", color: "#14532D", background: "#F0FDF4", border: "1px solid #86EFAC", borderRadius: 8, padding: "0.75rem 0.9rem" }}>
               <strong>{result.ssOrder.testOrder ? "Test order sent to S&S." : "Blank order sent to S&S."}</strong> PO {result.ssOrder.poNumber}
+              {result.orders?.length > 1 && <> · covers {result.orders.map((o) => o.code).join(", ")}</>}
               {result.ssOrder.orderNumbers?.length ? <> · S&amp;S #{result.ssOrder.orderNumbers.join(", #")}</> : null}
               {!result.saved && <div style={{ marginTop: 4, color: "#92400E" }}>Not saved to the order (local development keeps S&amp;S data out of the live database).</div>}
             </div>
@@ -199,7 +226,7 @@ export default function SsBlankOrderModal({ order, onClose, onSent }) {
           ) : <span />}
           {step === "form" && (
             <button type="button" className="btn btn-primary" onClick={toPreview} disabled={!!busy || !options || !items?.length || (options.repeat && !repeat)} style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
-              {busy === "preview" ? <Loader2 size={14} className="animate-spin" /> : <Eye size={14} />} Preview order
+              {busy === "preview" ? <Loader2 size={14} className="animate-spin" /> : <Eye size={14} />} Review summary
             </button>
           )}
           {step === "preview" && (

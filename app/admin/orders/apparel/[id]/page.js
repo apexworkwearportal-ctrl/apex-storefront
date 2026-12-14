@@ -2,13 +2,16 @@
 
 // Admin → Apparel Orders → one order: the designed garments (front/back), sizes & quantities,
 // colours, print method, the customer's files (forced downloads), delivery, blank orders sent to
-// S&S, status history. Header actions: Change status, Print work sheet, Send blank order to S&S.
+// S&S, tracking, status history. Header actions: change the AWM- code, Change status, Email customer,
+// Print work sheet, Send blank order to S&S. Every apparel control lives here, not in Print Orders.
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { ArrowLeft, Download, Loader2, Package, Printer, RefreshCw, Shirt, Store, Truck, ExternalLink } from "lucide-react";
+import { ArrowLeft, Download, Loader2, Mail, Package, Printer, RefreshCw, Shirt, Store, Truck } from "lucide-react";
+import { OrderSsInvoices } from "@/components/admin/SsInvoices";
+import { EmailCustomerDialog, OrderCodeEditor, TrackingCard } from "@/components/admin/ApparelOrderActions";
 import ApparelStatusPill from "@/components/admin/ApparelStatusPill";
 import ApparelStatusDialog from "@/components/admin/ApparelStatusDialog";
 import SsBlankOrderModal from "@/components/admin/SsBlankOrderModal";
@@ -61,6 +64,7 @@ function Garment({ g }) {
           <div style={h3}>Print method</div>
           <div style={{ fontWeight: 700 }}>{g.printMethod || "—"}</div>
           {g.printLocation && <div style={{ fontSize: "0.8rem", color: "#475569" }}>{g.printLocation}</div>}
+          {g.decorationNote && <div style={{ fontSize: "0.8rem", color: "#475569" }}>{g.decorationNote}</div>}
         </div>
       </div>
 
@@ -105,7 +109,7 @@ export default function ApparelOrderPage() {
   const orderId = decodeURIComponent(String(id || ""));
   const [order, setOrder] = useState(null);
   const [state, setState] = useState("loading"); // loading | ready | missing | error
-  const [dialog, setDialog] = useState(null); // "status" | "ss"
+  const [dialog, setDialog] = useState(null); // "status" | "ss" | "email"
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -149,16 +153,18 @@ export default function ApparelOrderPage() {
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: "0.7rem", flexWrap: "wrap" }}>
-            <h1 style={{ margin: 0, fontSize: "1.7rem", fontWeight: 900, fontFamily: "monospace", color: "#0F172A" }}>{code}</h1>
+            <OrderCodeEditor key={code} order={order} code={code} onSaved={() => setReloadKey((k) => k + 1)} />
             <ApparelStatusPill value={order.status} />
             <SplitTag order={order} />
           </div>
           <div style={{ fontSize: "0.8rem", color: "#64748B", marginTop: 2 }}>
             Placed {fmt(orderCreatedIso(order))} · {roll.count} garments · Firestore id {order.id}
+            {Array.isArray(order.previousOrderCodes) && order.previousOrderCodes.length > 0 && <> · was {order.previousOrderCodes.join(", ")}</>}
           </div>
         </div>
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
           <button type="button" className="btn btn-outline" style={btn} onClick={() => setDialog("status")}><RefreshCw size={14} /> Change status</button>
+          <button type="button" className="btn btn-outline" style={btn} onClick={() => setDialog("email")}><Mail size={14} /> Email customer</button>
           <a className="btn btn-outline" style={btn} href={`/print/apparel-orders/${encodeURIComponent(order.id)}`} target="_blank" rel="noreferrer"><Printer size={14} /> Print work sheet</a>
           <button type="button" className="btn btn-primary" style={btn} onClick={() => setDialog("ss")} disabled={!hasSs} title={hasSs ? "" : "No S&S garments on this order"}>
             <Package size={14} /> Send blank order to S&amp;S
@@ -214,6 +220,8 @@ export default function ApparelOrderPage() {
             {order.trackingNumber && <div style={{ fontSize: "0.8rem", marginTop: 6 }}>Tracking: <strong>{order.trackingNumber}</strong>{order.carrier ? ` (${order.carrier})` : ""}</div>}
           </section>
 
+          {!delivery.pickup && <TrackingCard key={`${order.id}-${order.trackingNumber || ""}`} order={order} onSaved={() => setReloadKey((k) => k + 1)} />}
+
           <section style={card}>
             <div style={h3}>Blank orders (S&amp;S)</div>
             {ssHistory.length === 0 ? <div style={{ fontSize: "0.84rem", color: "#64748B" }}>None sent yet.</div> : ssHistory.map((o, i) => (
@@ -223,9 +231,15 @@ export default function ApparelOrderPage() {
                   {(o.lines || []).reduce((n, l) => n + (l.qty || 0), 0)} garments → {o.shipToKind === "customer" ? "customer" : "shop"}
                   {o.orderNumbers?.length ? ` · S&S #${o.orderNumbers.join(", #")}` : ""} · {fmt(o.submittedAt)}
                 </div>
+                {o.combinedWith?.length > 1 && <div style={{ color: "#1D4ED8" }}>One S&amp;S order with {o.combinedWith.filter((c) => c !== code).join(", ")}</div>}
                 {o.notes && <div style={{ color: "#475569" }}>Notes: {o.notes}</div>}
               </div>
             ))}
+          </section>
+
+          <section style={card}>
+            <div style={h3}>S&amp;S invoices</div>
+            <OrderSsInvoices order={order} />
           </section>
 
           <section style={card}>
@@ -248,10 +262,6 @@ export default function ApparelOrderPage() {
               ))}
             </section>
           )}
-
-          <Link href={`/admin/orders?type=all&order=${encodeURIComponent(order.id)}`} style={{ fontSize: "0.82rem", color: "#2563EB", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
-            <ExternalLink size={13} /> More actions (tracking, payment, emails) in Order Manager
-          </Link>
         </aside>
       </div>
 
@@ -260,6 +270,7 @@ export default function ApparelOrderPage() {
       {dialog === "status" && (
         <ApparelStatusDialog order={order} onClose={() => setDialog(null)} onSaved={() => setReloadKey((k) => k + 1)} />
       )}
+      {dialog === "email" && <EmailCustomerDialog order={order} code={code} onClose={() => setDialog(null)} />}
       {dialog === "ss" && (
         <SsBlankOrderModal order={order} onClose={() => setDialog(null)} onSent={() => setReloadKey((k) => k + 1)} />
       )}

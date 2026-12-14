@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion";
 import Link from "next/link";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { 
@@ -22,30 +22,124 @@ import {
   Check
 } from "lucide-react";
 
-export default function HomeClient({ categories, featuredProducts = [] }) {
+const HERO_WIDTHS = [640, 960, 1280, 1920, 2400];
+const HERO_SLIDES = [
+  // href: where the button drawn in the banner leads.
+  // Week of 2026-12-08 (made in the local Banner Studio).
+  { n: 1, href: "/products/7", alt: "Business cards in gold foil, kraft and pearl. Smooth 14pt UV gloss, plus gold foil, kraft, pearl, linen, spot UV and painted edges. 500 cards $39.60, 1,000 cards $50.64. Shop business cards." },
+  { n: 2, href: "/products?category=cards-invitations-calendars", alt: "Holiday greeting cards in gold foil, pearl and kraft. Gloss, matte, writable, kraft, pearl, spot UV and real metallic foil. From $60.40, was $75.50. Shop greeting cards." },
+  { n: 3, href: "/apparel/ss-395", alt: "Custom hoodies, ready for winter. Warm heavy-blend hoodies printed with your logo, from a single piece. 1 hoodie $37.14, 150+ hoodies $30.12. Design your hoodie." },
+  { n: 4, href: "/apparel/ss-12514", alt: "Team t-shirts printed with your logo. Soft cotton tees in 47 colours, printing included, no minimum. 1 shirt $11.10, 150+ shirts $7.99. Design your tees." },
+];
+
+/** Home page apparel: category tiles + popular products (data from app/page.js getApparelHome). */
+function ApparelSections({ apparel }) {
+  const tiles = apparel?.tiles || [];
+  const products = apparel?.products || [];
+  if (!tiles.length && !products.length) return null;
+  return (
+    <section className="home-apparel">
+      <div className="home-wrap">
+        <div className="home-section-head">
+          <div>
+            <span className="home-eyebrow">Custom Apparel</span>
+            <h2 className="home-h2">Branded Apparel & Workwear</h2>
+            <p className="home-sub">Add your logo with DTF printing, screen printing or embroidery. Live design preview and volume pricing on every style.</p>
+          </div>
+          <Link href="/apparel" className="home-head-link">Shop All Apparel <ArrowRight size={16} /></Link>
+        </div>
+
+        {tiles.length > 0 && (
+          <div className="home-apparel-tiles">
+            {tiles.map((t) => (
+              <Link key={t.href} href={t.href} className="home-apparel-tile">
+                <div className="home-apparel-tile-img">
+                  {t.image && <img src={t.image} alt={t.name} loading="lazy" decoding="async" width={300} height={300} />}
+                </div>
+                <div className="home-apparel-tile-body">
+                  <h3>{t.name}</h3>
+                  <p>{t.desc}</p>
+                  <span>{t.count} {t.count === 1 ? "style" : "styles"} <ArrowRight size={12} /></span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+
+        {products.length > 0 && (
+          <>
+            <h3 className="home-h3">Popular Apparel</h3>
+            <div className="home-apparel-grid">
+              {products.map((p) => (
+                <Link key={p.id} href={p.href} className="home-apparel-card">
+                  <div className="home-apparel-card-img">
+                    <img src={p.image} alt={p.name} loading="lazy" decoding="async" width={400} height={400} />
+                    {p.bestDiscountPercent ? <span className="home-apparel-badge">Up to {p.bestDiscountPercent}% off</span> : null}
+                  </div>
+                  <div className="home-apparel-card-body">
+                    {p.brand && <span className="home-apparel-brand">{p.brand}</span>}
+                    <h4>{p.name}</h4>
+                    {p.colors.length > 0 && (
+                      <div className="home-apparel-swatches" aria-label={`${p.colorCount} colours`}>
+                        {p.colors.map((hex, i) => <span key={i} style={{ backgroundColor: hex }} />)}
+                        {p.colorCount > p.colors.length && <em>+{p.colorCount - p.colors.length}</em>}
+                      </div>
+                    )}
+                    <div className="home-apparel-price">
+                      {p.bestPrice ? (
+                        <>
+                          <span className="was">${p.price.toFixed(2)}</span>
+                          <span className="now">As low as ${p.bestPrice.toFixed(2)} <small>CAD</small></span>
+                        </>
+                      ) : (
+                        <span className="now">From ${p.price.toFixed(2)} <small>CAD</small></span>
+                      )}
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export default function HomeClient({ categories, featuredProducts = [], apparel = null }) {
   const [searchVal, setSearchVal] = useState("");
   const [activeFaq, setActiveFaq] = useState(null);
   const [sliderIndex, setSliderIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
 
-  const sliderImages = ["/assets/1.webp", "/assets/2.webp", "/assets/3.webp", "/assets/4.webp"];
-
-  // Preload all slider images on initial render to prevent load flickers
+  // Other slides load once the page has finished loading, so they never compete with the first one.
+  const [slidesReady, setSlidesReady] = useState(false);
+  const touchX = useRef(null);
+  // Phones: swipe left / right to change slide (the arrows are hidden there).
+  const onHeroTouchStart = (e) => { touchX.current = e.touches[0].clientX; };
+  const onHeroTouchEnd = (e) => {
+    if (touchX.current == null) return;
+    const dx = e.changedTouches[0].clientX - touchX.current;
+    touchX.current = null;
+    if (Math.abs(dx) < 40) return;
+    setSlidesReady(true);
+    setSliderIndex((prev) => (prev + (dx < 0 ? 1 : -1) + HERO_SLIDES.length) % HERO_SLIDES.length);
+  };
   useEffect(() => {
-    sliderImages.forEach((src) => {
-      const img = new Image();
-      img.src = src;
-    });
+    const start = () => setTimeout(() => setSlidesReady(true), 1500);
+    if (document.readyState === "complete") { const t = start(); return () => clearTimeout(t); }
+    window.addEventListener("load", start, { once: true });
+    return () => window.removeEventListener("load", start);
   }, []);
 
-  // Pause rotation on hover
+  // Rotate (paused on hover; only once the other slides are there).
   useEffect(() => {
-    if (isPaused) return;
+    if (isPaused || !slidesReady) return;
     const timer = setInterval(() => {
-      setSliderIndex((prev) => (prev + 1) % sliderImages.length);
-    }, 4500);
+      setSliderIndex((prev) => (prev + 1) % HERO_SLIDES.length);
+    }, 5000);
     return () => clearInterval(timer);
-  }, [isPaused, sliderImages.length]);
+  }, [isPaused, slidesReady]);
 
   // Animation variants
   const containerVariants = {
@@ -106,171 +200,69 @@ export default function HomeClient({ categories, featuredProducts = [] }) {
   return (
     <div style={{ backgroundColor: "hsl(var(--background-hsl))" }}>
       <Header />
-      {/* 1. HERO SECTION (Image Slider Only - Smooth Stacked Preloaded Crossfade) */}
-      <section style={{
-        position: "relative",
-        padding: "0",
-        backgroundColor: "hsl(var(--primary-hsl))",
-        color: "white",
-        overflow: "hidden"
-      }}>
-        {/* Background Gradients */}
-        <div style={{
-          position: "absolute",
-          top: "-20%",
-          right: "-10%",
-          width: "600px",
-          height: "600px",
-          borderRadius: "50%",
-          background: "radial-gradient(circle, hsl(var(--accent-hsl) / 0.18) 0%, transparent 70%)",
-          filter: "blur(60px)",
-          pointerEvents: "none"
-        }} />
-        <div style={{
-          position: "absolute",
-          bottom: "-10%",
-          left: "-5%",
-          width: "400px",
-          height: "400px",
-          borderRadius: "50%",
-          background: "radial-gradient(circle, rgba(244, 63, 94, 0.12) 0%, transparent 70%)",
-          filter: "blur(50px)",
-          pointerEvents: "none"
-        }} />
-
-        <div 
+      {/* 1. HERO: banner slider inside the page width. Sized images (srcset); only the first slide
+          loads up front, the others after the page has loaded. */}
+      <section className="hero-section">
+        <div
           onMouseEnter={() => setIsPaused(true)}
           onMouseLeave={() => setIsPaused(false)}
+          onTouchStart={onHeroTouchStart}
+          onTouchEnd={onHeroTouchEnd}
           className="hero-slider-wrapper"
+          aria-roledescription="carousel"
         >
-          {/* Stacked Images - Crossfade Transition to prevent layout shift & unmount glitches */}
-          {sliderImages.map((src, idx) => (
-            <motion.img
-              key={src}
-              src={src}
-              alt={`Slider banner ${idx + 1}`}
-              initial={false}
+          {HERO_SLIDES.map((slide, idx) => (idx === 0 || slidesReady) && (
+            <Link
+              key={slide.n}
+              href={slide.href}
+              className="hero-slide-link"
+              tabIndex={idx === sliderIndex ? 0 : -1}
+              style={{ zIndex: idx === sliderIndex ? 2 : 1, pointerEvents: idx === sliderIndex ? "auto" : "none" }}
+            >
+            <img
+              src={`/assets/hero/${slide.n}-1280.webp`}
+              srcSet={HERO_WIDTHS.map((w) => `/assets/hero/${slide.n}-${w}.webp ${w}w`).join(", ")}
+              sizes="100vw"
+              width={2400}
+              height={960}
+              alt={slide.alt}
               className="hero-slider-img"
-              animate={{ 
-                opacity: idx === sliderIndex ? 1 : 0
-              }}
-              transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-              style={{
-                pointerEvents: idx === sliderIndex ? "auto" : "none",
-                zIndex: idx === sliderIndex ? 2 : 1
-              }}
+              fetchPriority={idx === 0 ? "high" : "low"}
+              loading={idx === 0 ? "eager" : "lazy"}
+              decoding={idx === 0 ? "sync" : "async"}
+              style={{ opacity: idx === sliderIndex ? 1 : 0 }}
+              aria-hidden={idx !== sliderIndex}
             />
+            </Link>
           ))}
 
-          {/* Optional Pause Pill on Hover */}
-          {isPaused && (
-            <div style={{
-              position: "absolute",
-              top: "1rem",
-              right: "1rem",
-              backgroundColor: "rgba(0,0,0,0.65)",
-              color: "white",
-              fontSize: "0.7rem",
-              fontWeight: 700,
-              padding: "0.25rem 0.65rem",
-              borderRadius: "20px",
-              backdropFilter: "blur(4px)",
-              zIndex: 35,
-              pointerEvents: "none"
-            }}>
-              Paused
-            </div>
-          )}
-          
-          {/* Dots navigation */}
-          <div 
-            className="hero-slider-dots"
-            style={{
-              position: "absolute",
-              bottom: "1.5rem",
-              left: "50%",
-              transform: "translateX(-50%)",
-              display: "flex",
-              gap: "0.75rem",
-              zIndex: 30,
-              backgroundColor: "rgba(0,0,0,0.5)",
-              padding: "0.5rem 1rem",
-              borderRadius: "40px",
-              backdropFilter: "blur(4px)"
-            }}
-          >
-            {sliderImages.map((_, idx) => (
+          <div className="hero-slider-dots">
+            {HERO_SLIDES.map((_, idx) => (
               <button
                 key={idx}
+                type="button"
                 onClick={() => setSliderIndex(idx)}
-                style={{
-                  width: "10px",
-                  height: "10px",
-                  borderRadius: "50%",
-                  backgroundColor: sliderIndex === idx ? "hsl(var(--accent-hsl))" : "rgba(255,255,255,0.4)",
-                  border: "none",
-                  cursor: "pointer",
-                  padding: 0,
-                  transition: "all 0.2s ease"
-                }}
+                className="hero-slider-dot"
                 aria-label={`Go to slide ${idx + 1}`}
-              />
+                aria-current={sliderIndex === idx}
+              >
+                <span style={{ backgroundColor: sliderIndex === idx ? "hsl(var(--accent-hsl))" : "rgba(255,255,255,0.6)" }} />
+              </button>
             ))}
           </div>
 
-          {/* Left & Right arrow controls */}
           <button
-            onClick={() => setSliderIndex((prev) => (prev - 1 + sliderImages.length) % sliderImages.length)}
+            type="button"
+            onClick={() => setSliderIndex((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
             className="hero-slider-arrow"
-            style={{
-              position: "absolute",
-              left: "1rem",
-              top: "50%",
-              transform: "translateY(-50%)",
-              width: "44px",
-              height: "44px",
-              borderRadius: "50%",
-              backgroundColor: "rgba(0,0,0,0.5)",
-              color: "white",
-              border: "none",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-              backdropFilter: "blur(4px)",
-              transition: "background-color 0.2s ease",
-              fontSize: "1.25rem",
-              fontWeight: 700,
-              zIndex: 30
-            }}
             aria-label="Previous slide"
           >
             ←
           </button>
           <button
-            onClick={() => setSliderIndex((prev) => (prev + 1) % sliderImages.length)}
+            type="button"
+            onClick={() => setSliderIndex((prev) => (prev + 1) % HERO_SLIDES.length)}
             className="hero-slider-arrow hero-slider-arrow-right"
-            style={{
-              position: "absolute",
-              right: "1rem",
-              top: "50%",
-              transform: "translateY(-50%)",
-              width: "44px",
-              height: "44px",
-              borderRadius: "50%",
-              backgroundColor: "rgba(0,0,0,0.5)",
-              color: "white",
-              border: "none",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-              backdropFilter: "blur(4px)",
-              transition: "background-color 0.2s ease",
-              fontSize: "1.25rem",
-              fontWeight: 700,
-              zIndex: 30
-            }}
             aria-label="Next slide"
           >
             →
@@ -279,18 +271,11 @@ export default function HomeClient({ categories, featuredProducts = [] }) {
       </section>
 
       {/* 2. TRUST/VALUE BAND */}
-      <section style={{
-        padding: "2rem 1.5rem",
+      <section className="home-trust" style={{
         backgroundColor: "white",
         borderBottom: "1px solid hsl(var(--border-hsl))"
       }}>
-        <div style={{
-          maxWidth: "1200px",
-          margin: "0 auto",
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-          gap: "2rem"
-        }}>
+        <div className="home-trust-grid">
           <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
             <div style={{ padding: "0.5rem", borderRadius: "var(--radius-sm)", backgroundColor: "hsl(var(--accent-hsl) / 0.1)", color: "hsl(var(--accent-hsl))" }}>
               <Clock size={20} />
@@ -331,14 +316,14 @@ export default function HomeClient({ categories, featuredProducts = [] }) {
       </section>
 
       {/* 3. POPULAR CATEGORIES GRID */}
-      <section style={{ padding: "5rem 1.5rem" }}>
+      <section className="home-cat-section">
         <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: "2.5rem" }}>
+          <div className="home-section-head">
             <div>
-              <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.1em", color: "hsl(var(--accent-hsl))" }}>Catalog</span>
-              <h2 style={{ fontSize: "2rem", fontWeight: 800, marginTop: "0.25rem" }}>Shop Popular Printing Categories</h2>
+              <span className="home-eyebrow">Catalog</span>
+              <h2 className="home-h2">Shop Popular Printing Categories</h2>
             </div>
-            <Link href="/products" style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", fontWeight: 600, fontSize: "0.9rem", color: "hsl(var(--accent-hsl))" }}>
+            <Link href="/products" className="home-head-link">
               All Products <ArrowRight size={16} />
             </Link>
           </div>
@@ -367,6 +352,10 @@ export default function HomeClient({ categories, featuredProducts = [] }) {
                         <img
                           src={cat.heroImage}
                           alt={cat.name}
+                          loading="lazy"
+                          decoding="async"
+                          width={400}
+                          height={200}
                           style={{
                             width: "100%",
                             height: "100%",
@@ -410,6 +399,9 @@ export default function HomeClient({ categories, featuredProducts = [] }) {
           </motion.div>
         </div>
       </section>
+
+      {/* 3b. CUSTOM APPAREL */}
+      <ApparelSections apparel={apparel} />
 
       {/* 4. PROMOTIONAL BANNER */}
       <section style={{ padding: "2rem 1.5rem" }}>
@@ -525,6 +517,10 @@ export default function HomeClient({ categories, featuredProducts = [] }) {
                   <img
                     src={p.image}
                     alt={p.name}
+                    loading="lazy"
+                    decoding="async"
+                    width={300}
+                    height={180}
                     style={{
                       width: "100%",
                       height: "100%",
@@ -586,7 +582,7 @@ export default function HomeClient({ categories, featuredProducts = [] }) {
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: "1.5rem" }}>
             <div className="card" style={{ padding: "2rem", display: "flex", flexDirection: "column", gap: "1rem", backgroundColor: "white", border: "1px solid hsl(var(--border-hsl))" }}>
-              <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--primary-hsl))", color: "white", display: "flex", alignItems: "center", justify: "center", fontWeight: 800, fontSize: "0.95rem" }}>
+              <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--primary-hsl))", color: "white", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, lineHeight: 1, fontWeight: 800, fontSize: "0.95rem" }}>
                 1
               </div>
               <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>Choose Your Product</h3>
@@ -596,7 +592,7 @@ export default function HomeClient({ categories, featuredProducts = [] }) {
             </div>
 
             <div className="card" style={{ padding: "2rem", display: "flex", flexDirection: "column", gap: "1rem", backgroundColor: "white", border: "1px solid hsl(var(--border-hsl))" }}>
-              <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--primary-hsl))", color: "white", display: "flex", alignItems: "center", justify: "center", fontWeight: 800, fontSize: "0.95rem" }}>
+              <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--primary-hsl))", color: "white", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, lineHeight: 1, fontWeight: 800, fontSize: "0.95rem" }}>
                 2
               </div>
               <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>Configure & Preview</h3>
@@ -606,7 +602,7 @@ export default function HomeClient({ categories, featuredProducts = [] }) {
             </div>
 
             <div className="card" style={{ padding: "2rem", display: "flex", flexDirection: "column", gap: "1rem", backgroundColor: "white", border: "1px solid hsl(var(--border-hsl))" }}>
-              <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--primary-hsl))", color: "white", display: "flex", alignItems: "center", justify: "center", fontWeight: 800, fontSize: "0.95rem" }}>
+              <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--primary-hsl))", color: "white", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, lineHeight: 1, fontWeight: 800, fontSize: "0.95rem" }}>
                 3
               </div>
               <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>Checkout Instantly</h3>
@@ -616,7 +612,7 @@ export default function HomeClient({ categories, featuredProducts = [] }) {
             </div>
 
             <div className="card" style={{ padding: "2rem", display: "flex", flexDirection: "column", gap: "1rem", backgroundColor: "white", border: "1px solid hsl(var(--border-hsl))" }}>
-              <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--primary-hsl))", color: "white", display: "flex", alignItems: "center", justify: "center", fontWeight: 800, fontSize: "0.95rem" }}>
+              <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--primary-hsl))", color: "white", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, lineHeight: 1, fontWeight: 800, fontSize: "0.95rem" }}>
                 4
               </div>
               <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>We Print & Ship</h3>

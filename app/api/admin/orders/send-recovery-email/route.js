@@ -1,6 +1,7 @@
 import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
-import { sendAbandonedCheckoutRecoveryEmail } from "@/lib/emails";
+import { buildAbandonedCheckoutRecoveryEmail, sendAbandonedCheckoutRecoveryEmail } from "@/lib/emails";
+import { isLocalPreview } from "@/lib/local-preview";
 
 export async function POST(req) {
   const authError = await requireAdmin(req);
@@ -11,7 +12,7 @@ export async function POST(req) {
       return Response.json({ error: "Admin database unavailable" }, { status: 500 });
     }
 
-    const { orderId, isPendingCollection, templateId, discountCode, customSubject, customMessage } = await req.json();
+    const { orderId, isPendingCollection, templateId, discountCode, customSubject, customMessage, preview } = await req.json();
 
     if (!orderId) {
       return Response.json({ error: "Order ID is required" }, { status: 400 });
@@ -32,6 +33,11 @@ export async function POST(req) {
 
     const orderData = { id: snap.id, ...snap.data() };
 
+    if (preview) {
+      const e = buildAbandonedCheckoutRecoveryEmail({ order: orderData, templateId, discountCode, customSubject, customMessage });
+      return Response.json({ preview: true, email: { to: e.to, subject: e.subject, html: e.html, text: e.text } });
+    }
+
     const emailResult = await sendAbandonedCheckoutRecoveryEmail({
       order: orderData,
       templateId,
@@ -45,7 +51,7 @@ export async function POST(req) {
     }
 
     // Record recovery email sent timestamp on document
-    await docRef.set({
+    if (!isLocalPreview()) await docRef.set({
       recoveryEmailSentAt: new Date().toISOString(),
       recoveryEmailTemplate: templateId,
       updatedAt: new Date().toISOString()

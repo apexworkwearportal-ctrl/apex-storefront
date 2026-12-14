@@ -1,6 +1,7 @@
 import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
 import { sendOrderStatusUpdateEmail } from "@/lib/emails";
+import { isLocalPreview } from "@/lib/local-preview";
 
 export async function POST(req) {
   const authError = await requireAdmin(req);
@@ -37,7 +38,9 @@ export async function POST(req) {
       updates.status = "shipped";
     }
 
-    await orderRef.update(updates);
+    // Local preview: nothing is written to the live order.
+    const local = isLocalPreview();
+    if (!local) await orderRef.update(updates);
 
     const updatedOrder = {
       id: orderDoc.id,
@@ -53,7 +56,8 @@ export async function POST(req) {
           updatedOrder,
           "shipped",
           updates.trackingNumber || "",
-          updates.trackingUrl || ""
+          updates.trackingUrl || "",
+          updates.carrier || ""
         );
       } catch (eErr) {
         console.warn("Could not send tracking update email:", eErr.message);
@@ -63,7 +67,8 @@ export async function POST(req) {
     return Response.json({
       success: true,
       order: updatedOrder,
-      emailSent: !!emailResult?.success
+      emailSent: !!emailResult?.success,
+      local
     });
   } catch (error) {
     console.error("Error updating tracking info:", error);

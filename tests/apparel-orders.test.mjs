@@ -87,7 +87,7 @@ test("status email: code in subject, escaped name, tracking only when shipped", 
   o.shippingAddress.ShipFName = "<b>Sam</b>";
   const mail = buildApparelStatusEmail(o, "shipped", { trackingNumber: "1Z999" });
   assert.equal(mail.to, "sam@example.com");
-  assert.match(mail.subject, /AWM-KBTU8fB: Shipped/);
+  assert.match(mail.subject, /Shipped: Order AWM-KBTU8fB/);
   assert.ok(!mail.html.includes("<b>Sam</b>"));
   assert.match(mail.text, /1Z999/);
   assert.ok(!buildApparelStatusEmail(o, "in_production", { trackingNumber: "1Z999" }).text.includes("1Z999"));

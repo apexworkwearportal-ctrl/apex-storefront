@@ -4,9 +4,10 @@
 // the Custom Apparel menu, the /apparel filters, the S&S Catalog and the Apparel Catalog
 // product editor. It lives in code (lib/apparel-taxonomy.js), so it can't drift out of step.
 // Products are placed automatically; this page shows where they landed.
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, FolderTree, Info, Loader2 } from "lucide-react";
+import { ExternalLink, FolderTree, Info, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { adminFetch } from "@/lib/admin-fetch";
 import { APPAREL_AUDIENCES, APPAREL_DEPARTMENTS, APPAREL_SHOP_BY, COLOR_FAMILIES, TAXONOMY_VERSION } from "@/lib/apparel-taxonomy";
 
 const card = { background: "#FFFFFF", border: "1px solid #E2E8F0", borderRadius: 12 };
@@ -20,14 +21,81 @@ function Count({ n }) {
   );
 }
 
-function Row({ name, href, n, depth = 0, bold = false }) {
+const EditContext = createContext({ open: null, pages: {} });
+
+function Row({ name, href, n, depth = 0, bold = false, pageId = null }) {
+  const EditCtx = useContext(EditContext);
+  const has = pageId && EditCtx.pages[pageId] && (EditCtx.pages[pageId].introText || EditCtx.pages[pageId].faqs?.length);
   return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", padding: "0.3rem 0", paddingLeft: depth * 16, borderBottom: depth ? "none" : "1px solid #F1F5F9" }}>
       <a href={href} target="_blank" rel="noreferrer" style={{ fontSize: depth ? "0.84rem" : "0.9rem", fontWeight: bold ? 800 : depth > 1 ? 500 : 650, color: n === 0 ? "#94A3B8" : "#0F172A", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
         {name}
         <ExternalLink size={11} style={{ opacity: 0.35 }} />
       </a>
-      <Count n={n} />
+      <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+        {pageId && (
+          <button type="button" onClick={() => EditCtx.open?.(pageId, name)} title="Edit this category's landing page text" aria-label={`Edit ${name} page text`}
+            style={{ border: "none", background: "none", cursor: "pointer", padding: 2, color: has ? "#2563EB" : "#94A3B8", display: "inline-flex" }}>
+            <Pencil size={13} />
+          </button>
+        )}
+        <Count n={n} />
+      </span>
+    </div>
+  );
+}
+
+/** Landing page text for one apparel category: intro, search title / description, FAQs. */
+function PageEditor({ id, name, initial, onClose, onSaved }) {
+  const [page, setPage] = useState(() => ({ introText: "", seoTitle: "", seoDescription: "", faqs: [], ...(initial || {}) }));
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState("");
+  const set = (k, v) => setPage((p) => ({ ...p, [k]: v }));
+  const save = async () => {
+    setSaving(true);
+    setMsg("");
+    try {
+      const res = await adminFetch("/api/admin/apparel/category-pages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, page }) });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || "Could not save.");
+      onSaved(id, d.page);
+      setMsg("Saved.");
+    } catch (e) {
+      setMsg(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div role="dialog" aria-modal="true" aria-label={`${name} landing page`} style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: "1rem" }}>
+      <div style={{ ...card, width: "min(720px, 100%)", maxHeight: "90vh", overflow: "auto", padding: "1.1rem", display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <h2 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 800 }}>{name}: landing page <a href={`/apparel/${id}`} target="_blank" rel="noreferrer" style={{ fontSize: "0.8rem", fontWeight: 600 }}>/apparel/{id}</a></h2>
+          <button type="button" onClick={onClose} aria-label="Close" style={{ border: "none", background: "none", cursor: "pointer" }}><X size={18} /></button>
+        </div>
+        <p style={{ margin: 0, fontSize: "0.8rem", color: "#64748B" }}>Indexed by Google once the page has 4+ products or an intro. Empty fields use the defaults.</p>
+        <label className="label" style={{ marginBottom: 0 }}>Intro text</label>
+        <textarea className="input" rows={4} maxLength={3000} value={page.introText} onChange={(e) => set("introText", e.target.value)} />
+        <label className="label" style={{ marginBottom: 0 }}>Search title ({page.seoTitle.length}/70)</label>
+        <input className="input" maxLength={70} value={page.seoTitle} onChange={(e) => set("seoTitle", e.target.value)} placeholder={`Custom ${name} with Your Logo | Apex Workwear`} />
+        <label className="label" style={{ marginBottom: 0 }}>Search description ({page.seoDescription.length}/160)</label>
+        <textarea className="input" rows={2} maxLength={170} value={page.seoDescription} onChange={(e) => set("seoDescription", e.target.value)} />
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "0.3rem" }}>
+          <strong style={{ fontSize: "0.9rem" }}>FAQs</strong>
+          <button type="button" className="btn btn-secondary" onClick={() => set("faqs", [...page.faqs, { question: "", answer: "" }])} style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem", display: "inline-flex", gap: 4, alignItems: "center" }}><Plus size={13} /> Add FAQ</button>
+        </div>
+        {page.faqs.map((f, i) => (
+          <div key={i} style={{ border: "1px solid #E2E8F0", borderRadius: 8, padding: "0.6rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+            <input className="input" placeholder="Question" value={f.question} onChange={(e) => set("faqs", page.faqs.map((x, j) => (j === i ? { ...x, question: e.target.value } : x)))} />
+            <textarea className="input" rows={2} placeholder="Answer" value={f.answer} onChange={(e) => set("faqs", page.faqs.map((x, j) => (j === i ? { ...x, answer: e.target.value } : x)))} />
+            <button type="button" onClick={() => set("faqs", page.faqs.filter((_, j) => j !== i))} style={{ alignSelf: "flex-end", border: "none", background: "none", color: "#B91C1C", cursor: "pointer", fontSize: "0.78rem", display: "inline-flex", gap: 3, alignItems: "center" }}><Trash2 size={12} /> Remove</button>
+          </div>
+        ))}
+        <div style={{ display: "flex", gap: "0.6rem", alignItems: "center" }}>
+          <button type="button" className="btn btn-primary" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save page text"}</button>
+          {msg && <span role="status" style={{ fontSize: "0.85rem" }}>{msg}</span>}
+        </div>
+      </div>
     </div>
   );
 }
@@ -35,13 +103,13 @@ function Row({ name, href, n, depth = 0, bold = false }) {
 function TreeCard({ dept, count }) {
   return (
     <section style={{ ...card, padding: "1rem 1.1rem" }}>
-      <Row name={dept.name} href={`/apparel?category=${dept.id}`} n={count(dept.id)} bold />
+      <Row name={dept.name} href={`/apparel/${dept.id}`} n={count(dept.id)} bold pageId={dept.id} />
       <div style={{ marginTop: "0.35rem" }}>
         {dept.children.map((sub) => (
           <div key={sub.id}>
-            <Row name={sub.name} href={`/apparel?category=${dept.id}/${sub.id}`} n={count(`${dept.id}/${sub.id}`)} depth={1} />
+            <Row name={sub.name} href={`/apparel/${sub.id}`} n={count(`${dept.id}/${sub.id}`)} depth={1} pageId={sub.id} />
             {(sub.children || []).map((leaf) => (
-              <Row key={leaf.id} name={leaf.name} href={`/apparel?category=${dept.id}/${sub.id}/${leaf.id}`} n={count(`${dept.id}/${sub.id}/${leaf.id}`)} depth={2} />
+              <Row key={leaf.id} name={leaf.name} href={`/apparel/${leaf.id}`} n={count(`${dept.id}/${sub.id}/${leaf.id}`)} depth={2} pageId={leaf.id} />
             ))}
           </div>
         ))}
@@ -68,9 +136,19 @@ export default function ApparelTaxonomyPage() {
   }, []);
 
   const count = (key) => (counts ? counts[key] || 0 : null);
+  const [pages, setPages] = useState({});
+  const [editing, setEditing] = useState(null); // { id, name }
+  useEffect(() => {
+    adminFetch("/api/admin/apparel/category-pages", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setPages(d.pages || {})).catch(() => {});
+  }, []);
+  const editCtx = { pages, open: (id, name) => setEditing({ id, name }) };
 
   return (
+    <EditContext.Provider value={editCtx}>
     <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+      {editing && (
+        <PageEditor key={editing.id} id={editing.id} name={editing.name} initial={pages[editing.id]} onClose={() => setEditing(null)} onSaved={(id, page) => setPages((p) => ({ ...p, [id]: page }))} />
+      )}
       <div>
         <h1 style={{ fontSize: "1.75rem", fontWeight: 800, color: "#0F172A", display: "flex", alignItems: "center", gap: "0.6rem" }}>
           <FolderTree size={26} style={{ color: "#2563EB" }} />
@@ -123,5 +201,6 @@ export default function ApparelTaxonomyPage() {
         </section>
       </div>
     </div>
+    </EditContext.Provider>
   );
 }

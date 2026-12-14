@@ -2,11 +2,13 @@
 
 // Admin → Google Merchant: live status from Merchant Center (once connected in Admin → Settings),
 // feed settings, and a preview of every item the website feed sends.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Check, CheckCircle2, Copy, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
+import { useAuth } from "@/lib/auth-context";
 import MerchantLiveStatus from "@/components/admin/MerchantLiveStatus";
+import MerchantMockups from "@/components/admin/MerchantMockups";
 
 const FEED_URL = "https://www.apexworkwear.ca/api/feeds/google-merchant";
 const FEEDS = [
@@ -24,6 +26,13 @@ const FEEDS = [
 const card = { background: "#fff", border: "1px solid #E2E8F0", borderRadius: 12, padding: "1rem 1.1rem", display: "flex", flexDirection: "column", gap: "0.75rem" };
 const label = { fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.02em" };
 const hint = { fontSize: "0.82rem", color: "#64748B", margin: 0, lineHeight: 1.5 };
+// The page's tabs. Limited "Google Merchant only" accounts get the two they can use.
+const TABS = [
+  { id: "status", label: "Google status", adminOnly: true },
+  { id: "design", label: "Design images" },
+  { id: "items", label: "Feed items" },
+  { id: "settings", label: "Feed links & settings", adminOnly: true },
+];
 const SOURCE_LABEL = { ss: "S&S apparel", print: "Print", apparel: "Apparel Catalog" };
 const editHref = (source, id) => (source === "print" ? `/admin/products/${id}` : source === "apparel" ? `/admin/apparel/${id}` : "/admin/apparel/ss");
 
@@ -44,6 +53,21 @@ export default function AdminMerchantPage() {
   const [loadingFeed, setLoadingFeed] = useState(false);
   const [filter, setFilter] = useState("all");
   const [copied, setCopied] = useState("");
+  const { isAdmin } = useAuth();
+  const tabs = useMemo(() => TABS.filter((t) => isAdmin || !t.adminOnly), [isAdmin]);
+  const [tabChoice, setTabChoice] = useState("");
+  // The tab is kept in the address (?tab=design) so it can be linked and survives a reload.
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get("tab");
+    Promise.resolve().then(() => setTabChoice(fromUrl || ""));
+  }, []);
+  const tab = tabs.some((t) => t.id === tabChoice) ? tabChoice : tabs[0].id;
+  const openTab = (id) => {
+    setTabChoice(id);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", id);
+    window.history.replaceState(null, "", url);
+  };
 
   const loadFeed = useCallback(async () => {
     setLoadingFeed(true);
@@ -59,8 +83,15 @@ export default function AdminMerchantPage() {
 
   useEffect(() => {
     api("/api/admin/merchant/settings").then((d) => { setSettings(d.settings); setStoreMode(d.storeMode); }).catch((e) => setMsg(e.message));
+  }, []);
+  // The item list is big, and its pictures are the real Google images: load it when its tab opens.
+  const feedAsked = useRef(false);
+  useEffect(() => {
+    if (tab !== "items" || feedAsked.current) return;
+    feedAsked.current = true;
     Promise.resolve().then(loadFeed);
-  }, [loadFeed]);
+  }, [tab, loadFeed]);
+  const reloadFeed = () => { if (feedAsked.current) loadFeed(); };
 
   const save = async () => {
     setSaving(true);
@@ -69,7 +100,7 @@ export default function AdminMerchantPage() {
       const d = await api("/api/admin/merchant/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settings }) });
       setSettings(d.settings);
       setMsg(d.storeMode === "local" ? "Saved (localhost: local test file only, not the live site)." : "Saved.");
-      loadFeed();
+      reloadFeed();
     } catch (e) {
       setMsg(e.message);
     } finally {
@@ -99,9 +130,18 @@ export default function AdminMerchantPage() {
         </p>
       </div>
 
-      <MerchantLiveStatus />
+      <div role="tablist" aria-label="Google Merchant sections" style={{ display: "flex", gap: "0.25rem", flexWrap: "wrap", borderBottom: "1px solid #E2E8F0" }}>
+        {tabs.map((t) => (
+          <button key={t.id} type="button" role="tab" id={`merchant-tab-${t.id}`} aria-selected={tab === t.id} onClick={() => openTab(t.id)}
+            style={{ padding: "0.55rem 0.95rem", fontSize: "0.9rem", fontWeight: tab === t.id ? 800 : 600, color: tab === t.id ? "#1D4ED8" : "#475569", background: "none", border: "none", borderBottom: tab === t.id ? "3px solid #1D4ED8" : "3px solid transparent", marginBottom: -1, cursor: "pointer" }}>
+            {t.label}
+          </button>
+        ))}
+      </div>
 
-      <section style={card}>
+      {tab === "status" && <MerchantLiveStatus />}
+
+      {tab === "settings" && <section style={card}>
         <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Feed links</h2>
         {FEEDS.map((feed) => (
           <div key={feed.url} style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
@@ -116,9 +156,9 @@ export default function AdminMerchantPage() {
           </div>
         ))}
         <p style={hint}>The links work once this update is live. Google fetches them once a day.</p>
-      </section>
+      </section>}
 
-      {settings && (
+      {tab === "settings" && settings && (
         <section style={card}>
           <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Settings</h2>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.75rem" }}>
@@ -157,7 +197,10 @@ export default function AdminMerchantPage() {
         </section>
       )}
 
-      <section style={card}>
+      {/* Keeps this page's copy of the settings in step, so "Save settings" above can't undo it. */}
+      {tab === "design" && <MerchantMockups canSwitch={isAdmin} onProductSaved={() => { feedAsked.current = false; setFeed(null); }} onSettingsSaved={(mockup) => { setSettings((s) => (s ? { ...s, mockup } : s)); reloadFeed(); }} />}
+
+      {tab === "items" && <section style={card}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
           <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>What the feed sends</h2>
           <button type="button" className="btn btn-secondary" onClick={loadFeed} disabled={loadingFeed} style={{ padding: "0.35rem 0.6rem", fontSize: "0.8rem", display: "inline-flex", gap: 4, alignItems: "center" }}>
@@ -184,13 +227,13 @@ export default function AdminMerchantPage() {
                 <tbody>
                   {items.slice(0, 500).map((it) => (
                     <tr key={it.id} style={{ borderTop: "1px solid #F1F5F9" }}>
-                      <td style={{ padding: "0.3rem" }}>{it.image ? <img src={it.image} alt="" width={36} height={45} style={{ objectFit: "cover", borderRadius: 4, background: "#F8FAFC" }} /> : null}</td>
+                      <td style={{ padding: "0.3rem" }}>{it.image ? <img src={it.image} alt="" loading="lazy" width={36} height={45} style={{ objectFit: "cover", borderRadius: 4, background: "#F8FAFC" }} /> : null}</td>
                       <td style={{ padding: "0.4rem", fontFamily: "monospace", whiteSpace: "nowrap" }}>{it.id}</td>
                       <td style={{ padding: "0.4rem" }}>
                         <div>{it.title}</div>
                         <div style={{ color: "#94A3B8", display: "flex", gap: "0.5rem" }}>
                           <span>{SOURCE_LABEL[it.source]}</span>
-                          <Link href={editHref(it.source, it.productId)} style={{ color: "#1D4ED8" }}>Edit</Link>
+                          {isAdmin && <Link href={editHref(it.source, it.productId)} style={{ color: "#1D4ED8" }}>Edit</Link>}
                           <a href={it.link.replace("https://www.apexworkwear.ca", "")} target="_blank" rel="noreferrer" style={{ color: "#1D4ED8" }}>View <ExternalLink size={10} /></a>
                         </div>
                       </td>
@@ -212,7 +255,7 @@ export default function AdminMerchantPage() {
                 <ul style={{ margin: "0.5rem 0 0", paddingLeft: "1.1rem", fontSize: "0.82rem", color: "#475569", display: "flex", flexDirection: "column", gap: 3 }}>
                   {feed.skipped.map((s) => (
                     <li key={`${s.source}-${s.productId}`}>
-                      <Link href={editHref(s.source, s.productId)} style={{ color: "#1D4ED8" }}>{s.name || s.productId}</Link> ({SOURCE_LABEL[s.source]}): {s.reason}
+                      {isAdmin ? <Link href={editHref(s.source, s.productId)} style={{ color: "#1D4ED8" }}>{s.name || s.productId}</Link> : (s.name || s.productId)} ({SOURCE_LABEL[s.source]}): {s.reason}
                     </li>
                   ))}
                 </ul>
@@ -221,7 +264,7 @@ export default function AdminMerchantPage() {
           </>
         )}
         {!feed && !feedError && <Loader2 className="animate-spin" size={18} />}
-      </section>
+      </section>}
     </div>
   );
 }
