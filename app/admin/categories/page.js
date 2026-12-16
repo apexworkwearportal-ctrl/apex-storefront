@@ -44,6 +44,13 @@ function AdminCategoriesContent() {
   const [introText, setIntroText] = useState("");
   const [seoTitle, setSeoTitle] = useState("");
   const [seoDescription, setSeoDescription] = useState("");
+  const [eyebrow, setEyebrow] = useState("");
+  const [h1Override, setH1Override] = useState("");
+  const [heroIntro, setHeroIntro] = useState("");
+  const [cta1Label, setCta1Label] = useState("");
+  const [cta2Label, setCta2Label] = useState("");
+  const [cta2Url, setCta2Url] = useState("");
+  const [tileImage, setTileImage] = useState("");
   const [heroImage, setHeroImage] = useState("");
   const [displayOrder, setDisplayOrder] = useState(0);
   const [showOnHome, setShowOnHome] = useState(true);
@@ -148,6 +155,13 @@ function AdminCategoriesContent() {
     setIntroText(cat.introText || "");
     setSeoTitle(cat.seoTitle || "");
     setSeoDescription(cat.seoDescription || "");
+    setEyebrow(cat.eyebrow || "");
+    setH1Override(cat.h1 || cat.seoHeading || "");
+    setHeroIntro(cat.intro || "");
+    setCta1Label(cat.cta1Label || "");
+    setCta2Label(cat.cta2Label || "");
+    setCta2Url(cat.cta2Url || "");
+    setTileImage(cat.tileImage || "");
     setHeroImage(cat.heroImage || "");
     setDisplayOrder(cat.displayOrder || 0);
     setShowOnHome(cat.showOnHome !== false);
@@ -212,6 +226,13 @@ function AdminCategoriesContent() {
         introText: introText.trim().slice(0, 3000),
         seoTitle: seoTitle.trim().slice(0, 70),
         seoDescription: seoDescription.trim().slice(0, 170),
+        eyebrow: eyebrow.trim().slice(0, 80),
+        h1: h1Override.trim().slice(0, 120),
+        intro: heroIntro.trim().slice(0, 500),
+        cta1Label: cta1Label.trim().slice(0, 60),
+        cta2Label: cta2Label.trim().slice(0, 60),
+        cta2Url: cta2Url.trim().slice(0, 200),
+        tileImage: tileImage.trim().slice(0, 500),
         heroImage,
         displayOrder: parseInt(displayOrder) || 0,
         showOnHome: Boolean(showOnHome),
@@ -851,6 +872,41 @@ function AdminCategoriesContent() {
                         <input className="input" value={seoTitle} onChange={(e) => setSeoTitle(e.target.value)} maxLength={70} placeholder={`${name || "Category"} | Custom Printing in Canada | Apex Workwear`} />
                         <label className="label" style={{ marginBottom: 0 }}>Search description ({seoDescription.length}/160)</label>
                         <textarea className="input" value={seoDescription} onChange={(e) => setSeoDescription(e.target.value)} rows={2} maxLength={170} placeholder="Uses the category description when empty." />
+                        <details style={{ marginTop: "0.35rem" }}>
+                          <summary style={{ cursor: "pointer", fontSize: "0.82rem", fontWeight: 700, color: "#0F172A" }}>
+                            Main Category Template Overrides (optional)
+                          </summary>
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.6rem", marginTop: "0.6rem" }}>
+                            <div>
+                              <label className="label" style={{ marginBottom: 2 }}>Eyebrow</label>
+                              <input className="input" value={eyebrow} onChange={(e) => setEyebrow(e.target.value)} placeholder="Printed in Ontario" />
+                            </div>
+                            <div>
+                              <label className="label" style={{ marginBottom: 2 }}>Hero H1</label>
+                              <input className="input" value={h1Override} onChange={(e) => setH1Override(e.target.value)} placeholder="Custom Business Cards" />
+                            </div>
+                            <div style={{ gridColumn: "1 / -1" }}>
+                              <label className="label" style={{ marginBottom: 2 }}>Hero Intro (2-3 lines)</label>
+                              <textarea className="input" value={heroIntro} onChange={(e) => setHeroIntro(e.target.value)} rows={2} placeholder="Leave blank to use default category intro." />
+                            </div>
+                            <div>
+                              <label className="label" style={{ marginBottom: 2 }}>Primary CTA Label</label>
+                              <input className="input" value={cta1Label} onChange={(e) => setCta1Label(e.target.value)} placeholder="Find your card" />
+                            </div>
+                            <div>
+                              <label className="label" style={{ marginBottom: 2 }}>Secondary CTA Label</label>
+                              <input className="input" value={cta2Label} onChange={(e) => setCta2Label(e.target.value)} placeholder="Need them today?" />
+                            </div>
+                            <div>
+                              <label className="label" style={{ marginBottom: 2 }}>Secondary CTA URL / tel:</label>
+                              <input className="input" value={cta2Url} onChange={(e) => setCta2Url(e.target.value)} placeholder="/print/3-hour-printing or tel:+16475701249" />
+                            </div>
+                            <div>
+                              <label className="label" style={{ marginBottom: 2 }}>Shop-by-Type Tile Image URL</label>
+                              <input className="input" value={tileImage} onChange={(e) => setTileImage(e.target.value)} placeholder="Uses first product image if blank" />
+                            </div>
+                          </div>
+                        </details>
                       </div>
                       <div style={{ display: "flex", gap: "1rem", marginTop: "0.5rem" }}>
                         <button type="submit" className="btn btn-primary" style={{ padding: "0.5rem 1.5rem" }} disabled={saving}>

@@ -2,7 +2,9 @@
 // /print/apparel-orders/<id> (staff work sheets) is a separate static route and is not affected.
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import CategoryLanding from "@/components/CategoryLanding";
-import { getPrintLanding, landingMetadata } from "@/lib/landing-pages";
+import MainCategoryPage from "@/components/MainCategoryPage";
+import { getMainPrintCategoryPage, getPrintLanding, landingMetadata } from "@/lib/landing-pages";
+import { isMainPrintCategorySlug } from "@/lib/main-category-config";
 
 // Cached until the site refresh clears it (lib/site-refresh.js), never by time: the prices on the
 // cards are always the current ones. Pages are built on their first visit (or by the refresh job).
@@ -13,11 +15,17 @@ export async function generateStaticParams() {
 
 export async function generateMetadata({ params }) {
   const { slug } = await params;
-  return landingMetadata(await getPrintLanding(slug));
+  const page = (await getMainPrintCategoryPage(slug)) || (await getPrintLanding(slug));
+  return landingMetadata(page);
 }
 
 export default async function PrintCategoryPage({ params }) {
   const { slug } = await params;
+  const mainPage = await getMainPrintCategoryPage(slug);
+  if (mainPage) {
+    if (mainPage.slug !== slug) permanentRedirect(mainPage.path);
+    return <MainCategoryPage page={mainPage} />;
+  }
   const page = await getPrintLanding(slug);
   // Not a category with a landing page (e.g. an old /products?category= link): back to the shop's filter.
   if (!page) {
@@ -26,5 +34,9 @@ export default async function PrintCategoryPage({ params }) {
   }
   // Reached by a category id or old slug (e.g. sub-business-cards): one URL per page.
   if (page.slug !== slug) permanentRedirect(page.path);
+  if (isMainPrintCategorySlug(page.slug)) {
+    const resolved = await getMainPrintCategoryPage(page.slug);
+    if (resolved) return <MainCategoryPage page={resolved} />;
+  }
   return <CategoryLanding page={page} />;
 }

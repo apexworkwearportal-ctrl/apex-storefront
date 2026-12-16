@@ -1,8 +1,11 @@
-"use client";
-// The whole apparel shop (/apparel). The shop itself is components/ApparelBrowser.js, shared with
-// the apparel category pages.
-import ApparelBrowser from "@/components/ApparelBrowser";
+// Main Apparel category landing page (/apparel), server-rendered with the new main category template.
+// Subcategory pages (/apparel/tops, /apparel/hooded, ...) continue to use ApparelBrowser via app/apparel/[id]/layout.js.
+import MainCategoryPage from "@/components/MainCategoryPage";
+import { getMainApparelCategoryPage } from "@/lib/landing-pages";
 
-export default function ApparelCatalogPage() {
-  return <ApparelBrowser />;
+export const revalidate = false;
+
+export default async function ApparelCatalogPage() {
+  const page = await getMainApparelCategoryPage();
+  return <MainCategoryPage page={page} />;
 }
