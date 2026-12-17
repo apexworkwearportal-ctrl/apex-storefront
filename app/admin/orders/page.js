@@ -6,6 +6,7 @@ import { db } from "@/lib/firebase";
 import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
 import ApparelOrdersList from "@/components/admin/ApparelOrdersList";
 import OrderPricingBreakdown, { SplitTag } from "@/components/admin/OrderPricingBreakdown";
+import EshipperShipmentCard from "@/components/admin/EshipperShipmentCard";
 import { orderKind } from "@/lib/order-splitter";
 import { 
   ShoppingBag, 
@@ -1600,7 +1601,7 @@ function AdminOrdersContent() {
                       </strong>
                       {(selectedOrder.shippingClassId || selectedOrder.shippingClassType) && (
                         <span style={{ display: "block", fontSize: "0.72rem", color: "hsl(var(--muted-hsl))", marginTop: "2px" }}>
-                          {selectedOrder.shippingClassType === "apparel" ? "Apparel shipping class" : selectedOrder.shippingClassType === "custom_print" ? "In-house print shipping class" : selectedOrder.shippingClassType === "sinalite" ? "SinaLite rate" : "Shipping class"}
+                          {selectedOrder.shippingClassType === "apparel" ? "Apparel shipping class" : selectedOrder.shippingClassType === "custom_print" ? "In-house print shipping class" : selectedOrder.shippingClassType === "sinalite" ? "SinaLite rate" : selectedOrder.shippingClassType === "local" ? "Local next-day delivery" : selectedOrder.shippingClassType === "eshipper" ? "eShipper live rate" : "Shipping class"}
                           {selectedOrder.shippingClassId ? ` · ${selectedOrder.shippingClassId}` : ""}
                           {selectedOrder.shippingDeliveryDays ? ` · ${selectedOrder.shippingDeliveryDays}` : ""}
                         </span>
@@ -1659,6 +1660,11 @@ function AdminOrdersContent() {
                     <p style={{ marginTop: "0.25rem", color: "hsl(var(--muted-hsl))", margin: "0.25rem 0 0 0" }}>📞 {selectedOrder.shippingAddress?.ShipPhone}</p>
                   </div>
                 </div>
+
+                {/* eShipper label + pickup (only orders whose customer chose an eShipper rate) */}
+                {isPaidOrder(selectedOrder) && !isPickupOrder(selectedOrder) && (
+                  <EshipperShipmentCard key={selectedOrder.id} orderId={selectedOrder.id} compact />
+                )}
 
                 {/* Tracking & Carrier Information (Admin) */}
                 <div style={{

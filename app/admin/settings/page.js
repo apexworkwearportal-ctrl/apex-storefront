@@ -23,6 +23,8 @@ import {
 import { adminFetch } from "@/lib/admin-fetch";
 import SsApiKeysCard from "@/components/admin/SsApiKeysCard";
 import GoogleMerchantCard from "@/components/admin/GoogleMerchantCard";
+import ShippingZonesCard from "@/components/admin/ShippingZonesCard";
+import IntegrationsCard from "@/components/admin/IntegrationsCard";
 
 export default function AdminSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -707,6 +709,12 @@ export default function AdminSettingsPage() {
       {/* Custom Print Pricing Engine Manager */}
       <CustomPrintPricingManager />
 
+      {/* Apparel / in-house print shipping: shipping classes for local cities + live eShipper rates elsewhere */}
+      <ShippingZonesCard />
+
+      {/* eShipper login + Google Places key (encrypted, never shown again) */}
+      <IntegrationsCard />
+
       {/* Custom In-House Print Shipping Classes Manager */}
       <CustomPrintShippingManager />
 
@@ -1074,6 +1082,9 @@ function ApparelShippingManager() {
           <p style={{ fontSize: "0.8rem", color: "#64748B", margin: 0, marginTop: "0.2rem" }}>
             Shown to customers on frontend checkout when ordering custom apparel only. (If Print products are in cart, SinaLite print shipping rates apply and apparel shipping is free).
           </p>
+          <p style={{ fontSize: "0.78rem", color: "#1E40AF", margin: 0, marginTop: "0.35rem" }}>
+            Used for local-area deliveries: apparel orders to the local cities (see Local delivery &amp; live rates above) get these classes; a cart with in-house print as well uses the Custom Products classes when any is active. Addresses outside the local cities get live eShipper rates. Also offered when re-shipping an order from the orders page.
+          </p>
         </div>
 
         <button
@@ -1125,7 +1136,7 @@ function ApparelShippingManager() {
             </div>
 
             <div>
-              <label style={{ fontSize: "0.7rem", fontWeight: 700, color: "#64748B" }}>Per Addl Item ($)</label>
+              <label style={{ fontSize: "0.7rem", fontWeight: 700, color: "#64748B" }}>Per Addl Box ($)</label>
               <input
                 type="number"
                 step="0.01"
@@ -1244,6 +1255,9 @@ function CustomPrintShippingManager() {
           <p style={{ fontSize: "0.8rem", color: "#64748B", margin: 0, marginTop: "0.2rem" }}>
             Shown to customers on frontend checkout when ordering custom in-house print products only (no SinaLite products in cart). If SinaLite products are also in the cart, SinaLite API live rates are used.
           </p>
+          <p style={{ fontSize: "0.78rem", color: "#1E40AF", margin: 0, marginTop: "0.35rem" }}>
+            Used for local-area deliveries: in-house print orders to the local cities (see Local delivery &amp; live rates above) get these classes, and so do carts with apparel as well. Addresses outside the local cities get live eShipper rates. Also offered when re-shipping an order from the orders page.
+          </p>
         </div>
 
         <button
@@ -1295,7 +1309,7 @@ function CustomPrintShippingManager() {
             </div>
 
             <div>
-              <label style={{ fontSize: "0.7rem", fontWeight: 700, color: "#64748B" }}>Per Addl Item ($)</label>
+              <label style={{ fontSize: "0.7rem", fontWeight: 700, color: "#64748B" }}>Per Addl Box ($)</label>
               <input
                 type="number"
                 step="0.01"

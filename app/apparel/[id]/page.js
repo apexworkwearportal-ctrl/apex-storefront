@@ -29,14 +29,58 @@ import { getProductImage } from "@/lib/product-image";
 import { useAuth } from "@/lib/auth-context";
 import { ProductBreadcrumbs, ProductSsrSummary, useInitialProduct } from "@/components/InitialProduct";
 
+// A cart line's sizes as the designer keeps them ({ S: 5, M: 0, ... }).
+function editLineSizes(line) {
+  const out = {};
+  for (const [size, q] of Object.entries(line?.sizeBreakdown || {})) out[size] = Math.max(0, parseInt(q, 10) || 0);
+  return out;
+}
+
+// A cart line's logos per side for the designer: the placements it saved, else rebuilt from its
+// artwork list (older lines).
+function editLineLogos(line) {
+  const saved = line?.placementMetadata;
+  if (saved && (Array.isArray(saved.front) || Array.isArray(saved.back))) {
+    return { front: Array.isArray(saved.front) ? saved.front : [], back: Array.isArray(saved.back) ? saved.back : [] };
+  }
+  const out = { front: [], back: [] };
+  (Array.isArray(line?.artworkFiles) ? line.artworkFiles : []).forEach((a, idx) => {
+    if (!a?.url || !out[a.side]) return;
+    out[a.side].push({
+      id: `logo-${idx}-${a.side}`,
+      label: a.name || `Logo ${out[a.side].length + 1}`,
+      imageUrl: a.url,
+      widthIn: Number(a.widthIn) || 6,
+      heightIn: Number(a.heightIn) || 5,
+      aspect: (Number(a.heightIn) || 5) / (Number(a.widthIn) || 6),
+      rotationDeg: Number(a.rotationDeg) || 0,
+      positionX: a.placement?.positionX ?? 0.5,
+      positionY: a.placement?.positionY ?? 0.35,
+      offsetXIn: a.placement?.offsetXIn ?? 0,
+      offsetYIn: a.placement?.offsetYIn ?? 7.99,
+    });
+  });
+  return out;
+}
+
 export default function ApparelDetailPage({ params: paramsPromise, searchParams: searchParamsPromise }) {
   const params = use(paramsPromise);
   const productId = params.id;
   // ?color=Black preselects a colour (links from Google Shopping / shared links).
   const searchParams = use(searchParamsPromise);
   const initialColorName = typeof searchParams?.color === "string" ? searchParams.color : "";
+  // ?edit=<cart line id>: "Edit design" from the cart reopens the designer with that line's choices.
+  const editId = typeof searchParams?.edit === "string" ? searchParams.edit : "";
   const router = useRouter();
-  const { addToCart } = useCart();
+  const { addToCart, replaceCartItem, cart, isLoaded: cartLoaded } = useCart();
+  // The line still in the cart now (it can be removed from the mini cart or another tab meanwhile).
+  const editLine = editId ? cart.find((i) => i.id === editId && String(i.productId) === String(productId) && i.isApparel) || null : null;
+  // The line as it was when the saved cart first loaded: the designer starts from it and keeps the
+  // customer's changes even if the line leaves the cart while they work (then the design is added
+  // as a new item instead). Worked out once per ?edit value, during render (no effect needed).
+  const [editStart, setEditStart] = useState({ editId: null, line: null });
+  if (cartLoaded && editStart.editId !== editId) setEditStart({ editId, line: editLine });
+  const startLine = editStart.editId === editId ? editStart.line : null;
   const { isAdmin } = useAuth();
 
 
@@ -146,7 +190,7 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
     const basePrice = parseFloat(product.basePrice || product.price || 0);
     // Apparel discounts come only from volume tiers (computed in the customizer payload).
 
-    addToCart({
+    const item = {
       productId: product.id,
       name: product.name || "Custom Apparel",
       images: [
@@ -164,12 +208,15 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
       fulfillmentOption: product.fulfillmentOption || "shipping_only",
       isApparel: true,
       isCustom: true
-    });
+    };
+    // Editing a cart line: the updated design takes that line's place.
+    if (editLine) replaceCartItem(editLine.id, item);
+    else addToCart(item);
 
     router.push("/cart");
   };
 
-  if (loading) {
+  if (loading || (editId && !cartLoaded)) {
     // Server-rendered summary (name, images, description, Google price, specs) while the studio loads.
     if (initialProduct) {
       return (
@@ -319,10 +366,27 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
           padding: "1.25rem 1.75rem 1.75rem",
           overflow: "hidden"
         }}>
+          {editId && !editLine && (
+            <p role="status" style={{ margin: "0 0 1rem", padding: "0.7rem 1rem", borderRadius: "10px", background: "#FFF7ED", border: "1px solid #FED7AA", color: "#9A3412", fontSize: "0.88rem" }}>
+              This item is no longer in your cart, so your design will be added as a new item.
+            </p>
+          )}
+          {editLine && (
+            <p role="status" style={{ margin: "0 0 1rem", padding: "0.7rem 1rem", borderRadius: "10px", background: "#EFF6FF", border: "1px solid #BFDBFE", color: "#1E40AF", fontSize: "0.88rem" }}>
+              You&apos;re editing an item in your cart. Make your changes, then choose <strong>Update cart item</strong>.
+            </p>
+          )}
           <ApparelVisualCustomizer
+            key={startLine ? `edit-${startLine.id}` : "new"}
             product={product}
             onAddToCart={handleApparelAddToCart}
-            initialColorName={initialColorName}
+            initialColorName={startLine ? (startLine.color?.name || initialColorName) : initialColorName}
+            initialQuantities={startLine ? editLineSizes(startLine) : null}
+            initialMethod={startLine?.decorationMethod || ""}
+            initialInkColors={startLine?.inkColors ?? null}
+            initialLogosBySide={startLine ? editLineLogos(startLine) : null}
+            initialNotes={startLine?.internalNotes || ""}
+            editing={Boolean(editLine)}
             onColorChange={setHeaderColor}
             intro={productIntro}
             belowPhoto={photoNote}

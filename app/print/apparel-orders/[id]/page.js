@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { adminFetch } from "@/lib/admin-fetch";
+import { formatYmd } from "@/lib/turnaround";
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" }) : "—");
 const isImage = (url) => /\.(png|jpe?g|webp|gif)(\?|$)/i.test(url || "");
@@ -50,6 +51,8 @@ export default function ApparelWorkSheetPage() {
         .ws .logo { height: 0.55in; width: auto; display: block; }
         .ws .code { font-size: 30px; font-weight: 900; font-family: "Courier New", monospace; letter-spacing: 0.5px; line-height: 1.05; }
         .ws .muted { color: #475569; }
+        .ws .dates { display: flex; align-items: baseline; gap: 14px; margin-top: 4px; font-size: 15px; white-space: nowrap; }
+        .ws .dates .due { font-size: 19px; font-weight: 900; border: 2.5px solid #0f172a; border-radius: 6px; padding: 1px 8px; }
         .ws .lbl { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.07em; color: #475569; margin-bottom: 3px; }
         .ws .fulfil { border: 3px solid #0f172a; border-radius: 8px; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 14px; }
         .ws .fulfil.pickup { background: #0f172a; color: #fff; }
@@ -103,6 +106,12 @@ export default function ApparelWorkSheetPage() {
               <div className="lbl">Apparel work order</div>
               <div className="code">{sheet.code}</div>
               <div className="muted">Placed {fmt(sheet.createdAt)} · Status: {sheet.status.label}</div>
+              {/* Ordered / due days (lib/turnaround.js): due is the end of the longest turnaround */}
+              <div className="dates">
+                <span>Ordered <b>{formatYmd(sheet.orderedDate)}</b></span>
+                <span className="due">Due {formatYmd(sheet.dueDate)}</span>
+                {sheet.turnaround && <span className="muted" style={{ fontSize: 12 }}>({sheet.turnaround})</span>}
+              </div>
             </div>
           </div>
           <div style={{ textAlign: "right" }}>

@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { useCart } from "@/lib/cart-context";
+import { cartItemImage } from "@/lib/cart-image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { searchProducts } from "@/lib/catalog-search";
@@ -759,9 +760,9 @@ export default function Header() {
 
                   <div style={{ maxHeight: "200px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "0.6rem" }}>
                     {cart.slice(0, 3).map((item, idx) => (
-                      <div key={idx} style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
+                      <div key={item.id || idx} style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
                         <img 
-                          src={item.image || item.mockupUrl || "/Apex-Workwear-Logo-Horizontal.webp"} 
+                          src={cartItemImage(item) || "/Apex-Workwear-Logo-Horizontal.webp"} 
                           alt={item.name} 
                           style={{ width: "36px", height: "36px", objectFit: "contain", borderRadius: "4px", backgroundColor: "#f8fafc" }} 
                         />

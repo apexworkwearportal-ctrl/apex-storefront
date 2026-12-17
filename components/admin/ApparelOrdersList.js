@@ -2,12 +2,14 @@
 
 // Admin → Apparel Orders list: search, Active / Completed tabs, status pills, View.
 // Gets the paid apparel orders from the Order Manager page (same data, filtered there).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Search, Shirt, Loader2, Store, Truck, Eye } from "lucide-react";
 import ApparelStatusPill from "@/components/admin/ApparelStatusPill";
 import { SplitTag } from "@/components/admin/OrderPricingBreakdown";
 import { garmentLines, isClosedStatus, orderCodeOf, orderCreatedIso, customerOf } from "@/lib/apparel-orders";
+import { blanksOrderedVia, withBlanksOverlay } from "@/lib/ss-orders";
+import { adminFetch } from "@/lib/admin-fetch";
 
 const card = { background: "#FFFFFF", border: "1px solid #E2E8F0", borderRadius: 12 };
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" }) : "—");
@@ -26,15 +28,27 @@ function rowOf(order) {
     pickup: Boolean(order.isPickup || order.fulfillmentMethod === "pickup"),
     shipping: order.shippingMethod || order.shippingAddress?.ShipMethod || "",
     closed: isClosedStatus(order.status),
-    ssOrdered: Boolean((order.ssOrders || []).some((o) => !o.testOrder) || (order.ssOrder && !order.ssOrder.testOrder)),
+    // "website" (sent to S&S from here) or "manual" (marked "Blanks Ordered" by hand), else null.
+    ssOrdered: blanksOrderedVia(order),
   };
 }
 
 export default function ApparelOrdersList({ orders, loading }) {
   const [tab, setTab] = useState("active");
   const [query, setQuery] = useState("");
+  // "Blanks Ordered" marks made on this computer (kept in a local file, not on the live order).
+  const [overlay, setOverlay] = useState(null);
+  const [overlayFailed, setOverlayFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    adminFetch("/api/admin/apparel-orders/blanks-ordered")
+      .then((r) => { if (!r.ok) throw new Error("overlay"); return r.json(); })
+      .then((d) => { if (live && d?.local) setOverlay(d.overlay || null); })
+      .catch(() => { if (live) setOverlayFailed(true); });
+    return () => { live = false; };
+  }, []);
 
-  const rows = orders.map(rowOf).sort((a, b) => String(b.created || "").localeCompare(String(a.created || "")));
+  const rows = orders.map((o) => rowOf(withBlanksOverlay(o, overlay))).sort((a, b) => String(b.created || "").localeCompare(String(a.created || "")));
   const q = query.trim().toLowerCase();
   const matches = (r) => !q || [r.code, r.id, r.customer.name, r.customer.email, r.customer.phone, r.summary].some((v) => String(v || "").toLowerCase().includes(q));
   const counts = { active: rows.filter((r) => !r.closed).length, completed: rows.filter((r) => r.closed).length, all: rows.length };
@@ -56,6 +70,7 @@ export default function ApparelOrdersList({ orders, loading }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+      {overlayFailed && <div style={{ fontSize: "0.8rem", color: "#B91C1C" }}>Could not read the Blanks Ordered marks saved on this computer, so a mark made here may not show. Reload to try again (sending blanks for a marked order is still refused).</div>}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap", borderBottom: "2px solid #E2E8F0" }}>
         <div style={{ display: "flex", gap: "0.25rem" }}>{tabBtn("active", "Active")}{tabBtn("completed", "Completed")}{tabBtn("all", "All")}</div>
         <label style={{ position: "relative", marginBottom: "0.4rem" }}>
@@ -111,7 +126,7 @@ export default function ApparelOrdersList({ orders, loading }) {
                     <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
                       {r.pickup ? <Store size={13} /> : <Truck size={13} />} {r.pickup ? "Pickup" : r.shipping || "Shipping"}
                     </span>
-                    {r.ssOrdered && <div style={{ fontSize: "0.7rem", color: "#15803D", fontWeight: 700, marginTop: 2 }}>Blanks ordered</div>}
+                    {r.ssOrdered && <div style={{ fontSize: "0.7rem", color: "#15803D", fontWeight: 700, marginTop: 2 }} title={r.ssOrdered === "manual" ? "Marked Blanks Ordered by hand" : "Sent to S&S from the website"}>Blanks ordered{r.ssOrdered === "manual" ? " (by hand)" : ""}</div>}
                   </td>
                   <td style={{ padding: "0.8rem 1rem" }}><ApparelStatusPill value={r.order.status} /></td>
                   <td style={{ padding: "0.8rem 1rem", textAlign: "right" }}>

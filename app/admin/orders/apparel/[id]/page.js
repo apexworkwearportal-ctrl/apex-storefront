@@ -3,18 +3,24 @@
 // Admin → Apparel Orders → one order: the designed garments (front/back), sizes & quantities,
 // colours, print method, the customer's files (forced downloads), delivery, blank orders sent to
 // S&S, tracking, status history. Header actions: change the AWM- code, Change status, Email customer,
-// Print work sheet, Send blank order to S&S. Every apparel control lives here, not in Print Orders.
+// Print work sheet, Print package labels (4 × 6, one per box), Send blank order to S&S, Blanks Ordered
+// (the blanks were ordered outside the website; hides "Send blank order to S&S"). eShipper orders
+// also get the "eShipper shipment" card (Generate Label, pickup, View label). Every apparel
+// control lives here, not in Print Orders.
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { ArrowLeft, Download, Loader2, Mail, Package, Printer, RefreshCw, Shirt, Store, Truck } from "lucide-react";
+import { ArrowLeft, Download, Loader2, Mail, Package, PackageCheck, Printer, RefreshCw, Shirt, Store, Tag, Truck, Undo2 } from "lucide-react";
+import { adminFetch } from "@/lib/admin-fetch";
+import { blanksOrderedVia, liveSsOrders, manualBlanksMark, MAX_BLANKS_NOTE, withBlanksOverlay } from "@/lib/ss-orders";
 import { OrderSsInvoices } from "@/components/admin/SsInvoices";
 import { EmailCustomerDialog, OrderCodeEditor, TrackingCard } from "@/components/admin/ApparelOrderActions";
 import ApparelStatusPill from "@/components/admin/ApparelStatusPill";
 import ApparelStatusDialog from "@/components/admin/ApparelStatusDialog";
 import SsBlankOrderModal from "@/components/admin/SsBlankOrderModal";
+import EshipperShipmentCard from "@/components/admin/EshipperShipmentCard";
 import OrderPricingBreakdown, { SplitTag } from "@/components/admin/OrderPricingBreakdown";
 import { customerOf, deliveryOf, garmentLines, orderCodeOf, orderCreatedIso, sizeRollUp, apparelStatus } from "@/lib/apparel-orders";
 
@@ -104,21 +110,82 @@ function Garment({ g }) {
   );
 }
 
+async function postBlanks(body) {
+  const res = await adminFetch("/api/admin/apparel-orders/blanks-ordered", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) throw new Error(data.error || "Could not save.");
+  return data;
+}
+
+/** "Blanks Ordered": the owner ordered this order's blanks from S&S himself; an optional note. */
+function BlanksOrderedDialog({ order, code, onClose, onSaved }) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    setBusy(true); setError("");
+    try {
+      const data = await postBlanks({ orderId: order.id, action: "mark", note });
+      onSaved?.(data);
+      onClose();
+    } catch (e) { setError(e.message); setBusy(false); }
+  };
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Mark blanks as ordered" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
+      style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.55)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "10vh 1rem" }}>
+      <div style={{ ...card, width: "100%", maxWidth: 460, display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+        <div style={{ fontWeight: 800, fontSize: "1.05rem" }}>Blanks ordered for {code}</div>
+        <p style={{ margin: 0, fontSize: "0.85rem", color: "#475569" }}>
+          Use this when you ordered the blanks from S&amp;S yourself (by phone or on the S&amp;S website). The website then stops offering to order them,
+          and this order is left out of the orders you can add to a blank order.
+        </p>
+        <label style={{ display: "flex", flexDirection: "column", gap: "0.3rem", fontSize: "0.78rem", fontWeight: 700, color: "#64748B" }}>
+          Note (optional)
+          <input autoFocus value={note} maxLength={MAX_BLANKS_NOTE} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !busy) save(); }}
+            placeholder="e.g. ordered by phone, S&S order #12345"
+            style={{ padding: "0.5rem 0.6rem", fontSize: "0.88rem", borderRadius: 6, border: "1px solid #CBD5E1", fontWeight: 400, color: "#0F172A" }} />
+        </label>
+        {error && <div style={{ color: "#B91C1C", fontSize: "0.84rem" }}>{error}</div>}
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+          <button type="button" className="btn btn-outline" style={btn} onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="btn btn-primary" style={btn} onClick={save} disabled={busy}>
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <PackageCheck size={14} />} Mark blanks ordered
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ApparelOrderPage() {
   const { id } = useParams();
   const orderId = decodeURIComponent(String(id || ""));
   const [order, setOrder] = useState(null);
   const [state, setState] = useState("loading"); // loading | ready | missing | error
-  const [dialog, setDialog] = useState(null); // "status" | "ss" | "email"
+  const [dialog, setDialog] = useState(null); // "status" | "ss" | "email" | "blanks"
+  const [blanksBusy, setBlanksBusy] = useState(false);
+  const [blanksMsg, setBlanksMsg] = useState("");
+  const [overlayFailed, setOverlayFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  // Package labels to print, one per box. Kept as typed (so the field can be cleared and
+  // retyped); forced to 1-20 only when building the link.
+  const [boxes, setBoxes] = useState("1");
+  const boxCount = Math.min(20, Math.max(1, parseInt(boxes, 10) || 1));
 
   useEffect(() => {
     let live = true;
-    getDoc(doc(db, "orders", orderId))
-      .then((snap) => {
+    // "Blanks Ordered" marks made on this computer are kept in a local file, not on the live
+    // order (production returns none): laid over the order read from the database.
+    // If they can't be read, say so (rather than quietly showing the order as not ordered).
+    const overlay = adminFetch("/api/admin/apparel-orders/blanks-ordered")
+      .then((r) => { if (!r.ok) throw new Error("overlay"); return r.json(); })
+      .then((d) => { if (live) setOverlayFailed(false); return d?.local ? d.overlay : null; })
+      .catch(() => { if (live) setOverlayFailed(true); return null; });
+    Promise.all([getDoc(doc(db, "orders", orderId)), overlay])
+      .then(([snap, local]) => {
         if (!live) return;
         if (!snap.exists()) { setState("missing"); return; }
-        setOrder({ id: snap.id, ...snap.data() });
+        setOrder(withBlanksOverlay({ id: snap.id, ...snap.data() }, local));
         setState("ready");
       })
       .catch(() => live && setState("error"));
@@ -142,6 +209,21 @@ export default function ApparelOrderPage() {
   const ssHistory = Array.isArray(order.ssOrders) && order.ssOrders.length ? order.ssOrders : order.ssOrder ? [order.ssOrder] : [];
   const history = Array.isArray(order.statusHistory) ? [...order.statusHistory].reverse() : [];
   const hasSs = (order.items || []).some((i) => i?.supplier === "ss" || /^ss-\d+$/.test(String(i?.productId || "")));
+  // Blanks ordered: sent to S&S from here ("website") or marked by hand ("manual"). Either way the
+  // "Send blank order to S&S" button is replaced by this state (a repeat goes on a new order).
+  const blanksVia = blanksOrderedVia(order);
+  const manualMark = manualBlanksMark(order);
+  const lastLive = liveSsOrders(order).slice(-1)[0];
+  const undoBlanks = async () => {
+    if (!window.confirm(`Remove the "Blanks ordered" mark from ${code}? The "Send blank order to S&S" button comes back.`)) return;
+    setBlanksBusy(true); setBlanksMsg("");
+    try {
+      const data = await postBlanks({ orderId: order.id, action: "undo" });
+      if (data.local) setBlanksMsg("Saved on this computer only (the live order was not changed).");
+      setReloadKey((k) => k + 1);
+    } catch (e) { setBlanksMsg(e.message); }
+    finally { setBlanksBusy(false); }
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}>
@@ -166,11 +248,43 @@ export default function ApparelOrderPage() {
           <button type="button" className="btn btn-outline" style={btn} onClick={() => setDialog("status")}><RefreshCw size={14} /> Change status</button>
           <button type="button" className="btn btn-outline" style={btn} onClick={() => setDialog("email")}><Mail size={14} /> Email customer</button>
           <a className="btn btn-outline" style={btn} href={`/print/apparel-orders/${encodeURIComponent(order.id)}`} target="_blank" rel="noreferrer"><Printer size={14} /> Print work sheet</a>
-          <button type="button" className="btn btn-primary" style={btn} onClick={() => setDialog("ss")} disabled={!hasSs} title={hasSs ? "" : "No S&S garments on this order"}>
-            <Package size={14} /> Send blank order to S&amp;S
-          </button>
+          {/* Package label (4 × 6 thermal): no prices or contact details; one copy per box */}
+          <span style={{ display: "inline-flex", alignItems: "stretch" }}>
+            <a className="btn btn-outline" style={{ ...btn, borderTopRightRadius: 0, borderBottomRightRadius: 0 }} href={`/print/apparel-orders/${encodeURIComponent(order.id)}/label?boxes=${boxCount}`} target="_blank" rel="noreferrer"><Tag size={14} /> Print label</a>
+            <label title="How many boxes (one label each)" style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", fontSize: "0.78rem", color: "#475569", border: "1px solid #CBD5E1", borderLeft: "none", borderRadius: "0 8px 8px 0", padding: "0 0.45rem", background: "#FFFFFF" }}>
+              Boxes
+              <input type="number" min={1} max={20} value={boxes} aria-label="Number of boxes (labels to print)"
+                onChange={(e) => setBoxes(e.target.value)} onBlur={() => setBoxes(String(boxCount))}
+                style={{ width: 44, padding: "0.2rem 0.25rem", border: "1px solid #E2E8F0", borderRadius: 6, fontSize: "0.82rem" }} />
+            </label>
+          </span>
+          {blanksVia ? (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem", fontSize: "0.82rem", fontWeight: 700, color: "#15803D", background: "#F0FDF4", border: "1px solid #BBF7D0", borderRadius: 8, padding: "0.35rem 0.7rem" }}>
+              <PackageCheck size={15} />
+              {blanksVia === "manual"
+                ? `Blanks ordered — marked by hand on ${fmt(manualMark.at) || "—"}`
+                : `Blanks ordered — sent to S&S${lastLive?.submittedAt ? ` on ${fmt(lastLive.submittedAt)}` : ""}`}
+              {blanksVia === "manual" && (
+                <button type="button" onClick={undoBlanks} disabled={blanksBusy} title='Remove the "Blanks ordered" mark'
+                  style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", border: "1px solid #86EFAC", background: "#FFFFFF", color: "#166534", borderRadius: 6, padding: "0.15rem 0.45rem", fontSize: "0.76rem", fontWeight: 700, cursor: "pointer" }}>
+                  {blanksBusy ? <Loader2 size={12} className="animate-spin" /> : <Undo2 size={12} />} Undo
+                </button>
+              )}
+            </span>
+          ) : (
+            <>
+              <button type="button" className="btn btn-outline" style={btn} onClick={() => { setBlanksMsg(""); setDialog("blanks"); }} title="You ordered the blanks from S&S yourself (by phone or on the S&S website)">
+                <PackageCheck size={14} /> Blanks Ordered
+              </button>
+              <button type="button" className="btn btn-primary" style={btn} onClick={() => setDialog("ss")} disabled={!hasSs} title={hasSs ? "" : "No S&S garments on this order"}>
+                <Package size={14} /> Send blank order to S&amp;S
+              </button>
+            </>
+          )}
         </div>
       </div>
+      {blanksMsg && <div style={{ fontSize: "0.8rem", color: "#B45309", marginTop: "-0.6rem" }}>{blanksMsg}</div>}
+      {overlayFailed && <div style={{ fontSize: "0.8rem", color: "#B91C1C", marginTop: "-0.6rem" }}>Could not read the Blanks Ordered marks saved on this computer, so a mark made here may not show. Reload to try again (sending blanks for a marked order is still refused).</div>}
 
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(260px, 1fr)", gap: "1rem", alignItems: "start" }} className="apparel-order-grid">
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
@@ -207,7 +321,7 @@ export default function ApparelOrderPage() {
             </div>
             {(order.shippingClassType || order.shippingClassId) && (
               <div style={{ fontSize: "0.76rem", color: "#64748B", marginTop: 6 }}>
-                {order.shippingClassType === "apparel" ? "Apparel shipping class" : order.shippingClassType === "sinalite" ? "Print (SinaLite) rate" : "Shipping class"}
+                {order.shippingClassType === "apparel" ? "Apparel shipping class" : order.shippingClassType === "sinalite" ? "Print (SinaLite) rate" : order.shippingClassType === "local" ? "Local next-day delivery" : order.shippingClassType === "eshipper" ? "eShipper live rate" : "Shipping class"}
                 {order.shippingClassId ? ` · ${order.shippingClassId}` : ""}{order.shippingDeliveryDays ? ` · ${order.shippingDeliveryDays}` : ""}
               </div>
             )}
@@ -220,11 +334,20 @@ export default function ApparelOrderPage() {
             {order.trackingNumber && <div style={{ fontSize: "0.8rem", marginTop: 6 }}>Tracking: <strong>{order.trackingNumber}</strong>{order.carrier ? ` (${order.carrier})` : ""}</div>}
           </section>
 
+          {!delivery.pickup && <EshipperShipmentCard key={order.id} orderId={order.id} onChanged={() => setReloadKey((k) => k + 1)} />}
+
           {!delivery.pickup && <TrackingCard key={`${order.id}-${order.trackingNumber || ""}`} order={order} onSaved={() => setReloadKey((k) => k + 1)} />}
 
           <section style={card}>
             <div style={h3}>Blank orders (S&amp;S)</div>
-            {ssHistory.length === 0 ? <div style={{ fontSize: "0.84rem", color: "#64748B" }}>None sent yet.</div> : ssHistory.map((o, i) => (
+            {manualMark && (
+              <div style={{ fontSize: "0.82rem", padding: "0 0 0.4rem", marginBottom: ssHistory.length ? "0.3rem" : 0, borderBottom: ssHistory.length ? "1px solid #F1F5F9" : "none" }}>
+                <div><strong style={{ color: "#15803D" }}>Ordered outside the website</strong> <span style={{ color: "#64748B" }}>(marked by hand)</span></div>
+                <div style={{ color: "#64748B" }}>{fmt(manualMark.at)}{manualMark.by ? ` · ${manualMark.by}` : ""}</div>
+                {manualMark.note && <div style={{ color: "#475569" }}>Note: {manualMark.note}</div>}
+              </div>
+            )}
+            {ssHistory.length === 0 ? (!manualMark && <div style={{ fontSize: "0.84rem", color: "#64748B" }}>None sent yet.</div>) : ssHistory.map((o, i) => (
               <div key={i} style={{ fontSize: "0.82rem", padding: "0.35rem 0", borderTop: i ? "1px solid #F1F5F9" : "none" }}>
                 <div><strong style={{ fontFamily: "monospace" }}>{o.poNumber || code}</strong> {o.testOrder ? <span style={{ color: "#B45309", fontWeight: 700 }}>TEST</span> : <span style={{ color: "#15803D", fontWeight: 700 }}>LIVE</span>}</div>
                 <div style={{ color: "#64748B" }}>
@@ -232,6 +355,12 @@ export default function ApparelOrderPage() {
                   {o.orderNumbers?.length ? ` · S&S #${o.orderNumbers.join(", #")}` : ""} · {fmt(o.submittedAt)}
                 </div>
                 {o.combinedWith?.length > 1 && <div style={{ color: "#1D4ED8" }}>One S&amp;S order with {o.combinedWith.filter((c) => c !== code).join(", ")}</div>}
+                {o.repeatOf?.length > 0 && <div style={{ color: "#92400E" }}>Repeat of {o.repeatOf.join(", ")}</div>}
+                {Array.isArray(o.extraLines) && o.extraLines.length > 0 && (
+                  <div style={{ color: "#475569" }}>
+                    Added: {o.extraLines.map((l) => `${l.style || ""} ${l.color || ""} ${l.size || ""} ×${l.qty} (${l.source === "repeat" ? `from ${l.fromCode}` : "by hand"})`.trim()).join("; ")}
+                  </div>
+                )}
                 {o.notes && <div style={{ color: "#475569" }}>Notes: {o.notes}</div>}
               </div>
             ))}
@@ -271,6 +400,10 @@ export default function ApparelOrderPage() {
         <ApparelStatusDialog order={order} onClose={() => setDialog(null)} onSaved={() => setReloadKey((k) => k + 1)} />
       )}
       {dialog === "email" && <EmailCustomerDialog order={order} code={code} onClose={() => setDialog(null)} />}
+      {dialog === "blanks" && (
+        <BlanksOrderedDialog order={order} code={code} onClose={() => setDialog(null)}
+          onSaved={(d) => { if (d.local) setBlanksMsg("Saved on this computer only (the live order was not changed)."); setReloadKey((k) => k + 1); }} />
+      )}
       {dialog === "ss" && (
         <SsBlankOrderModal order={order} onClose={() => setDialog(null)} onSent={() => setReloadKey((k) => k + 1)} />
       )}

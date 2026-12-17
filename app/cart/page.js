@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { useCart } from "@/lib/cart-context";
@@ -8,13 +8,58 @@ import { useAuth } from "@/lib/auth-context";
 import { itemsWithoutArtwork } from "@/lib/artwork";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Trash2, Upload, ShoppingCart, Loader2, ArrowRight, MapPin, DollarSign, FileText, Ticket, Tag, Check, X, CheckCircle2 } from "lucide-react";
+import { Trash2, Pencil, Upload, ShoppingCart, Loader2, ArrowRight, MapPin, DollarSign, FileText, Ticket, Tag, Check, X, CheckCircle2 } from "lucide-react";
 import { motion } from "framer-motion";
 
-import { COUNTRIES, CANADIAN_PROVINCES, US_STATES, normalizeCountryCode, normalizeStateCode } from "@/lib/location-data";
+import { COUNTRIES, CANADIAN_PROVINCES, US_STATES, normalizeCountryCode, normalizeStateCode, formatPostalCode } from "@/lib/location-data";
+import { isShippingAddressComplete, shippingAddressKey } from "@/lib/places-address";
+import AddressAutocomplete from "@/components/AddressAutocomplete";
+import CartApparelEditor from "@/components/CartApparelEditor";
+import { cartItemImage } from "@/lib/cart-image";
+
+// Automatic shipping quote: this long after the last change to a complete address.
+const AUTO_RATES_DELAY_MS = 600;
+
+// A shipping choice is told apart by its name and class: two live rates can share a display name.
+const rateKey = (rate) => `${rate?.serviceName || ""}|${rate?.classId || ""}`;
+const isSameRate = (a, b) => Boolean(a && b) && rateKey(a) === rateKey(b);
+
+// SinaLite rates give bare days ("3-5"); live eShipper rates and shipping classes saved with words
+// ("2 business days", "4-6 days", "Transit time varies") are shown as they are.
+const deliveryText = (rate) => {
+  const days = String(rate?.deliveryDays || "");
+  return rate?.classType === "eshipper" || /[a-z]/i.test(days) ? days : `${days} business days`;
+};
+
+// Apparel lines are designed (and priced) in the product page's designer: the logos on each side
+// set the print charges, so the cart shows them but doesn't let them be added or removed here.
+const isDesignedApparel = (item) => Boolean(item?.isApparel) || item?.supplier === "ss";
+
+// Print lines: how many identical jobs one line may hold (checkout's limit, lib/checkout-pricing.js).
+const MAX_JOBS = 100;
+
+// Setup included in a line's price: screen print / embroidery setup (S&S), else in-house embroidery.
+const setupFeeOf = (item) => {
+  const fee = parseFloat(item?.setupFee);
+  if (fee > 0) return fee;
+  const embroidery = parseFloat(item?.embroiderySetupFee);
+  return embroidery > 0 ? embroidery : 0;
+};
 
 export default function CartPage() {
-  const { cart, updateQuantity, updateItemPrices, removeFromCart, cartCount } = useCart();
+  const { cart, updateQuantity, updateCartItem, updateItemPrices, removeFromCart, cartCount } = useCart();
+  // Apparel lines whose sizes were changed here and aren't priced yet: checkout waits for them.
+  const [editingLines, setEditingLines] = useState({});
+  // { [lineId]: "pricing" | "blocked" } (see components/CartApparelEditor.js).
+  const setLineBusy = useCallback((id, state) => setEditingLines((prev) => {
+    if ((prev[id] || false) === (state || false)) return prev;
+    const next = { ...prev };
+    if (state) next[id] = state;
+    else delete next[id];
+    return next;
+  }), []);
+  const linesUpdating = cart.some((i) => editingLines[i.id]);
+  const linesPricing = cart.some((i) => editingLines[i.id] === "pricing");
   const { user, userData } = useAuth();
   const router = useRouter();
 
@@ -36,6 +81,17 @@ export default function CartPage() {
   const [loadingRates, setLoadingRates] = useState(false);
   const [ratesError, setRatesError] = useState("");
   const [selectedRate, setSelectedRate] = useState(null);
+  // Automatic shipping quote (see the effect below): the request in flight, its timer, and the
+  // address + cart it was last run for (so it runs once per change, and not again after an error).
+  const ratesAbort = useRef(null);
+  const autoRatesTimer = useRef(null);
+  const lastAutoRatesKey = useRef("");
+  // The rate the customer picked (or the button selected). Kept across lookups, so an automatic
+  // quote can offer it again even when an earlier lookup cleared the selection.
+  const preferredRateRef = useRef(null);
+  // The lookup in flight: the address + cart it was asked for, and whether it was automatic.
+  const ratesInFlight = useRef(null);
+  const [autoRatesRetry, setAutoRatesRetry] = useState(0);
   
   const [uploadingItemIds, setUploadingItemIds] = useState({}); // { [itemId]: boolean }
   const [checkoutLoading, setCheckoutLoading] = useState(false);
@@ -118,12 +174,14 @@ export default function CartPage() {
     }
   };
 
-  const handleCalculateShipping = async (e) => {
-    e.preventDefault();
-    if (!address || !city || !state || !zip || !phone || !email) {
-      setRatesError("Please complete all shipping address fields first.");
-      return;
-    }
+  // Ask /api/shipping for the rates. auto: the automatic quote (keeps the customer's choice when it is
+  // still offered); otherwise the "Calculate Shipping Costs" button (first rate selected, as before).
+  const fetchShippingRates = async ({ auto = false } = {}) => {
+    ratesAbort.current?.abort();
+    const ctrl = new AbortController();
+    ratesAbort.current = ctrl;
+    ratesInFlight.current = { ctrl, key: autoRatesKey, auto };
+    const keep = auto ? preferredRateRef.current : null;
 
     setLoadingRates(true);
     setRatesError("");
@@ -134,11 +192,14 @@ export default function CartPage() {
       const res = await fetch("/api/shipping", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: ctrl.signal,
         body: JSON.stringify({
           items: cart.map(i => ({
             productId: i.productId,
             name: i.name,
             quantity: i.quantity || 1,
+            // Shown price, so the print + apparel surcharge check matches checkout (which uses its own prices).
+            price: i.price,
             isCustom: Boolean(i.isCustom),
             isApparel: Boolean(i.isApparel),
             category: i.category || i.categoryId || "",
@@ -146,7 +207,11 @@ export default function CartPage() {
             selectedOptionMap: i.selectedOptionMap || {},
             options: i.selectedOptionMap || i.options || {},
             sidesPages: i.sidesPages || null,
-            customPrintSizes: i.customPrintSizes || null
+            customPrintSizes: i.customPrintSizes || null,
+            // Apparel: pieces per size and the supplier, so the parcel weight counts every piece
+            // (the server looks up the weights itself).
+            sizeBreakdown: i.sizeBreakdown || null,
+            supplier: i.supplier || null
           })),
           shippingAddress: {
             ShipFName: firstName,
@@ -164,20 +229,64 @@ export default function CartPage() {
       });
 
       const data = await res.json();
+      if (ctrl.signal.aborted) return;
       if (!res.ok) {
         throw new Error(data.error || "Failed to query shipping rates.");
       }
 
       setShippingRates(data);
       if (data.length > 0) {
-        setSelectedRate(data[0]); // Select first option by default
+        // The automatic quote keeps the rate the customer chose when it is still offered.
+        const kept = auto && keep ? data.find((r) => isSameRate(r, keep)) : null;
+        setSelectedRate(kept || data[0]);
+        // The button selects the first rate, as before: that becomes the choice to keep.
+        if (!auto) preferredRateRef.current = data[0];
       }
     } catch (err) {
+      if (ctrl.signal.aborted || err?.name === "AbortError") return;
       console.error(err);
-      setRatesError(err.message || "Failed to calculate shipping. Please verify postal code format.");
+      const text = err.message || "Failed to calculate shipping. Please verify postal code format.";
+      setRatesError(auto ? `${text} You can try again with the Calculate Shipping Costs button.` : text);
     } finally {
-      setLoadingRates(false);
+      if (ratesInFlight.current?.ctrl === ctrl) ratesInFlight.current = null;
+      if (ratesAbort.current === ctrl) {
+        ratesAbort.current = null;
+        setLoadingRates(false);
+      } else if (ctrl.stale) {
+        // Stopped because the address changed (see the effect below), with no newer lookup running.
+        setLoadingRates(false);
+      }
     }
+  };
+
+  const handleCalculateShipping = async (e) => {
+    e.preventDefault();
+    if (!address || !city || !state || !zip || !phone || !email) {
+      setRatesError("Please complete all shipping address fields first.");
+      return;
+    }
+    // The button looks this address up now: no automatic lookup for it as well.
+    clearTimeout(autoRatesTimer.current);
+    lastAutoRatesKey.current = autoRatesKey;
+    await fetchShippingRates({ auto: false });
+  };
+
+  // A suggestion picked in the street address box (Google): fill in the rest. Every field can
+  // still be edited afterwards.
+  const handlePlaceSelect = (a) => {
+    if (!a) return;
+    if (a.street) setAddress(a.street);
+    // Suite, city and postal code come from the picked address only: a field Google didn't return
+    // is emptied (not left from the previous address), so the automatic quote waits for it.
+    setSuite(a.suite || "");
+    setCity(a.city || "");
+    const pickedCountry = COUNTRIES.some((c) => c.code === a.country) ? a.country : "";
+    const nextCountry = pickedCountry || country;
+    if (pickedCountry) setCountry(pickedCountry);
+    const regions = nextCountry === "CA" ? CANADIAN_PROVINCES : US_STATES;
+    if (a.province && regions.some((r) => r.code === a.province)) setState(a.province);
+    else if (pickedCountry && pickedCountry !== country) setState(pickedCountry === "CA" ? "ON" : "NY");
+    setZip(a.postalCode ? formatPostalCode(a.postalCode, nextCountry) : "");
   };
 
   // JSON headers plus the signed-in customer's ID token, so the server can check
@@ -277,18 +386,68 @@ export default function CartPage() {
   }, [hasPickupOnly, hasShippingOnly, fulfillmentMethod, shippingRates]);
 
   const isPickup = fulfillmentMethod === "pickup";
+
+  // ── Automatic shipping quote ──────────────────────────────────────────────────────────────
+  // When the address is complete (what the button needs, plus a full postal code / ZIP), the rates
+  // are fetched AUTO_RATES_DELAY_MS after the last change: once per address (and cart), never in
+  // pickup mode, and not again after an error until the address changes or the button is used.
+  // Each line's id and quantity, plus what changes its weight when edited in place (the garment,
+  // colour, sizes, print options), so "Edit design" or moving pieces between sizes re-quotes.
+  const cartRatesKey = cart.map((i) => {
+    const colorName = i.color && typeof i.color === "object" ? i.color.name : i.colorName;
+    const shape = JSON.stringify([i.productId, colorName || "", i.sizeBreakdown || null, i.selectedOptionMap || i.selectedOptions || i.options || null]);
+    return `${i.id ?? i.productId}:${i.quantity || 1}:${shape}`;
+  }).join(",");
+  const autoRatesKey = `${shippingAddressKey({ address, city, state, zip, country })}#${cartRatesKey}#${autoRatesRetry}`;
+  const autoRatesReady = !isPickup && cart.length > 0 && isShippingAddressComplete({ address, city, state, zip, country, phone, email });
+
+  // A lookup still running for an address that has since changed (or became incomplete, or the
+  // customer chose pickup) is stopped, so its rates are never shown for the new address. A lookup
+  // from the button is left running while the address is only incomplete.
+  useEffect(() => {
+    const f = ratesInFlight.current;
+    if (!f) return;
+    if (isPickup || f.key !== autoRatesKey || (f.auto && !autoRatesReady)) {
+      f.ctrl.stale = true;
+      f.ctrl.abort();
+      if (ratesAbort.current === f.ctrl) ratesAbort.current = null;
+      ratesInFlight.current = null;
+      // That address never got its rates: let the automatic quote ask again when it is complete.
+      lastAutoRatesKey.current = "";
+    }
+  }, [autoRatesKey, autoRatesReady, isPickup]);
+
+  useEffect(() => {
+    if (!autoRatesReady || autoRatesKey === lastAutoRatesKey.current) return undefined;
+    autoRatesTimer.current = setTimeout(() => {
+      lastAutoRatesKey.current = autoRatesKey;
+      fetchShippingRates({ auto: true });
+    }, AUTO_RATES_DELAY_MS);
+    return () => clearTimeout(autoRatesTimer.current);
+    // fetchShippingRates reads the latest form values each render; the key decides when to run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRatesReady, autoRatesKey]);
+
+  // Leaving the page: stop a lookup still in flight.
+  useEffect(() => () => ratesAbort.current?.abort(), []);
   const subtotal = cart.reduce((acc, item) => acc + (parseFloat(item.price) * item.quantity), 0);
   const discountAmount = appliedPromo ? parseFloat(appliedPromo.discountAmount || 0) : 0;
   const discountedSubtotal = Math.max(0, subtotal - discountAmount);
   const shipping = isPickup ? 0 : (selectedRate ? parseFloat(selectedRate.price) : 0);
   
-  // For pickup, facility is in Ontario (13% HST). For shipping, use destination province.
-  const effectiveProvince = isPickup ? "ON" : state;
-  const taxRate = effectiveProvince ? (["ON", "ONTARIO"].includes(effectiveProvince.toUpperCase().trim()) ? 0.13 : (["NS", "NOVA SCOTIA", "NB", "NEW BRUNSWICK", "NL", "NEWFOUNDLAND", "PE", "PRINCE EDWARD ISLAND"].includes(effectiveProvince.toUpperCase().trim()) ? 0.15 : 0.05)) : 0.13;
+  // Ontario HST (13%) on every order, wherever in Canada it goes (same as app/api/checkout/route.js).
+  const taxRate = 0.13;
   const tax = (discountedSubtotal + shipping) * taxRate;
   const grandTotal = discountedSubtotal + shipping + tax;
 
   const handleCheckout = async () => {
+    if (linesUpdating) {
+      setCheckoutError(linesPricing
+        ? "Please wait for your size changes to be priced before checking out."
+        : "Please fix the sizes marked in red (or undo the change) before checking out.");
+      return;
+    }
+
     if (hasFulfillmentConflict) {
       setCheckoutError("Cart contains items that can only be picked up and items that can only be delivered. Please order them separately.");
       return;
@@ -370,6 +529,8 @@ export default function CartPage() {
             ShipCountry: isPickup ? "CA" : country,
             ShipMethod: isPickup ? "Store Pickup (Free)" : (selectedRate?.serviceName || "Standard Courier"),
           },
+          // The whole rate as quoted, including a live rate's signed quoteToken, so checkout can
+          // honour the price shown here.
           selectedShippingRate: activeRate,
           userId: user ? user.uid : null,
           promoCode: appliedPromo || null,
@@ -392,6 +553,8 @@ export default function CartPage() {
         if (data.code === "shipping_changed") {
           setShippingRates([]);
           setSelectedRate(null);
+          // Let the automatic quote run again for this same address.
+          setAutoRatesRetry((n) => n + 1);
         }
         throw new Error(data.error || "Failed to initialize checkout.");
       }
@@ -449,7 +612,7 @@ export default function CartPage() {
                 <div key={item.id} className="card checkout-card-padding" style={{ padding: "1.5rem" }}>
                   <div className="cart-item-card-inner" style={{ display: "grid", gridTemplateColumns: "80px 1fr", gap: "1.25rem", alignItems: "start" }}>
                     <img
-                      src={item.images?.[0] || "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?q=80&w=600&auto=format&fit=crop"}
+                      src={cartItemImage(item) || "/Apex-Workwear-Logo-Horizontal.webp"}
                       alt={item.name}
                       className="cart-item-img"
                       style={{ width: "80px", height: "80px", objectFit: "contain", border: "1px solid hsl(var(--border-hsl))", padding: "0.25rem", borderRadius: "var(--radius-sm)", backgroundColor: "white", flexShrink: 0 }}
@@ -469,40 +632,32 @@ export default function CartPage() {
 
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "0.5rem", flexWrap: "wrap", gap: "0.5rem" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                          <span style={{ fontSize: "0.85rem", fontWeight: 600 }}>Qty:</span>
-                          {item.isApparel ? (
-                            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                              <div style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "0.35rem",
-                                padding: "0.3rem 0.65rem",
-                                borderRadius: "var(--radius-sm)",
-                                backgroundColor: "hsl(var(--secondary-hsl) / 0.4)",
-                                border: "1px solid hsl(var(--border-hsl))",
-                                fontSize: "0.85rem",
-                                fontWeight: 700,
-                                color: "hsl(var(--foreground-hsl))",
-                              }}>
-                                <svg width="11" height="13" viewBox="0 0 11 13" fill="none" style={{ flexShrink: 0, opacity: 0.6 }} aria-hidden="true">
-                                  <rect x="1" y="5" width="9" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.5"/>
-                                  <path d="M3.5 5V3.5a2 2 0 1 1 4 0V5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
-                                </svg>
-                                {item.quantity}
-                              </div>
-                              <span style={{ fontSize: "0.72rem", color: "hsl(var(--muted-hsl))", lineHeight: 1.3 }}>
-                                Fixed MOQ
-                              </span>
-                            </div>
-                          ) : (
-                            <input
-                              type="number"
-                              className="input"
-                              min="1"
-                              value={item.quantity}
-                              onChange={(e) => updateQuantity(item.id, parseInt(e.target.value) || 1)}
-                              style={{ width: "70px", padding: "0.3rem 0.5rem", fontSize: "0.85rem" }}
+                          {isDesignedApparel(item) ? (
+                            <CartApparelEditor
+                              item={item}
+                              onUpdate={(patch) => updateCartItem(item.id, patch)}
+                              onBusyChange={setLineBusy}
                             />
+                          ) : (
+                            <>
+                              <span style={{ fontSize: "0.85rem", fontWeight: 600 }}>Qty:</span>
+                              <input
+                                type="number"
+                                className="input"
+                                min="1"
+                                max={MAX_JOBS}
+                                aria-label={`Number of ${item.name} jobs`}
+                                value={item.quantity}
+                                onChange={(e) => updateQuantity(item.id, Math.min(MAX_JOBS, Math.max(1, parseInt(e.target.value) || 1)))}
+                                style={{ width: "70px", padding: "0.3rem 0.5rem", fontSize: "0.85rem" }}
+                              />
+                              <Link
+                                href={`/products/${encodeURIComponent(item.productId)}?edit=${encodeURIComponent(item.id)}`}
+                                style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.8rem", fontWeight: 700, color: "hsl(var(--accent-hsl))" }}
+                              >
+                                <Pencil size={13} /> Edit options
+                              </Link>
+                            </>
                           )}
                         </div>
                         <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
@@ -521,9 +676,10 @@ export default function CartPage() {
                           <span style={{ fontWeight: 800, color: item.originalPrice && item.originalPrice > item.price ? "#DC2626" : "hsl(var(--accent-hsl))", fontSize: "1rem" }}>
                             ${(parseFloat(item.price) * item.quantity).toFixed(2)} CAD
                           </span>
-                          {item.embroiderySetupFee && parseFloat(item.embroiderySetupFee) > 0 && (
-                            <span style={{ fontSize: "0.72rem", color: "#7C3AED", fontWeight: 700, marginTop: "0.15rem" }}>
-                              Incl. ${parseFloat(item.embroiderySetupFee).toFixed(2)} Embroidery Setup Fee
+                          {setupFeeOf(item) > 0 && (
+                            <span style={{ fontSize: "0.72rem", color: "#7C3AED", fontWeight: 700, marginTop: "0.15rem", textAlign: "right" }}>
+                              Incl. ${setupFeeOf(item).toFixed(2)} {item.decorationMethod === "screen" ? "Screen Print" : "Embroidery"} Setup
+                              {item.setupLabel ? ` (${item.setupLabel})` : ""}
                             </span>
                           )}
                         </div>
@@ -543,7 +699,7 @@ export default function CartPage() {
                             <FileText size={15} /> Your artwork
                           </span>
                           
-                          <div style={{ position: "relative" }}>
+                          {!isDesignedApparel(item) && <div style={{ position: "relative" }}>
                             <input
                               type="file"
                               accept=".pdf,.jpg,.jpeg,.png,.webp"
@@ -556,11 +712,20 @@ export default function CartPage() {
                               {uploadingItemIds[item.id] ? <Loader2 size={12} className="animate-spin" style={{ animation: "spin 1s linear infinite" }} /> : <Upload size={12} />}
                               {item.artworkFiles?.length ? "Add another file" : "Upload artwork"}
                             </button>
-                          </div>
+                          </div>}
                         </div>
 
+                        {/* Apparel: the logos are placed (and priced) in the designer, so they're shown here but not changed. */}
+                        {isDesignedApparel(item) && (
+                          <div style={{ fontSize: "0.78rem", lineHeight: 1.5, color: "hsl(var(--muted-hsl))" }}>
+                            {item.artworkFiles?.length
+                              ? "To change your logos, colour or decoration, use Edit design above."
+                              : "No logos placed yet. Place your order now and send your artwork to us later, or design it on the product page."}
+                          </div>
+                        )}
+
                         {/* Uploaded files list */}
-                        {(!item.artworkFiles || item.artworkFiles.length === 0) ? (
+                        {isDesignedApparel(item) && !item.artworkFiles?.length ? null : (!item.artworkFiles || item.artworkFiles.length === 0) ? (
                           <div style={{ fontSize: "0.82rem", lineHeight: 1.5, color: "hsl(var(--muted-hsl))", backgroundColor: "hsl(var(--secondary-hsl) / 0.4)", padding: "0.6rem 0.75rem", borderRadius: "6px" }}>
                             No artwork yet? No problem. Upload it here, or place your order now and send it to us later.
                           </div>
@@ -574,9 +739,11 @@ export default function CartPage() {
                                 <a href={file.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline", color: "hsl(var(--accent-hsl))", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
                                   {file.name || `artwork-${idx + 1}`}
                                 </a>
-                                <button onClick={() => handleRemoveArtwork(item.id, idx)} style={{ background: "none", border: "none", color: "hsl(var(--destructive-hsl))", cursor: "pointer", display: "flex", alignItems: "center", flexShrink: 0 }} aria-label="Remove artwork">
-                                  <Trash2 size={12} />
-                                </button>
+                                {!isDesignedApparel(item) && (
+                                  <button onClick={() => handleRemoveArtwork(item.id, idx)} style={{ background: "none", border: "none", color: "hsl(var(--destructive-hsl))", cursor: "pointer", display: "flex", alignItems: "center", flexShrink: 0 }} aria-label="Remove artwork">
+                                    <Trash2 size={12} />
+                                  </button>
+                                )}
                               </div>
                             ))}
                           </div>
@@ -751,7 +918,15 @@ export default function CartPage() {
                   <>
                     <div>
                       <label className="label">Street Address</label>
-                      <input className="input" placeholder="123 Print Ave" value={address} onChange={(e) => setAddress(e.target.value)} required={!isPickup} />
+                      <AddressAutocomplete
+                        className="input"
+                        placeholder="123 Print Ave"
+                        value={address}
+                        onChange={setAddress}
+                        onSelect={handlePlaceSelect}
+                        required={!isPickup}
+                        aria-label="Street Address"
+                      />
                     </div>
 
                     <div>
@@ -832,6 +1007,17 @@ export default function CartPage() {
             style={{ display: "flex", flexDirection: "column", gap: "1.75rem" }}
           >
             
+            {/* Shipping rates being looked up (automatic quote or the button) */}
+            {/* Always in the page, so screen readers announce the text when it changes. */}
+            <span className="sr-only" role="status" aria-live="polite">
+              {!isPickup && loadingRates ? "Calculating shipping…" : ""}
+            </span>
+            {!isPickup && loadingRates && (
+              <div className="card checkout-card-padding" aria-hidden="true" style={{ padding: "1rem 1.25rem", display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.88rem", color: "hsl(var(--muted-hsl))" }}>
+                <Loader2 size={16} className="animate-spin" style={{ animation: "spin 1s linear infinite" }} /> Calculating shipping…
+              </div>
+            )}
+
             {/* Shipping Rates list card (Only for Delivery) */}
             {!isPickup && shippingRates.length > 0 && (
               <div className="card checkout-card-padding" style={{ padding: "2rem" }}>
@@ -851,21 +1037,21 @@ export default function CartPage() {
                         gap: "0.75rem",
                         flexWrap: "wrap",
                         cursor: "pointer",
-                        borderColor: selectedRate?.serviceName === rate.serviceName ? "hsl(var(--accent-hsl))" : "hsl(var(--border-hsl))",
-                        backgroundColor: selectedRate?.serviceName === rate.serviceName ? "hsl(var(--accent-hsl) / 0.05)" : "transparent"
+                        borderColor: isSameRate(selectedRate, rate) ? "hsl(var(--accent-hsl))" : "hsl(var(--border-hsl))",
+                        backgroundColor: isSameRate(selectedRate, rate) ? "hsl(var(--accent-hsl) / 0.05)" : "transparent"
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "flex-start", gap: "0.75rem", flex: "1 1 180px", minWidth: 0 }}>
                         <input
                           type="radio"
                           name="shipping_rate"
-                          checked={selectedRate?.serviceName === rate.serviceName}
-                          onChange={() => setSelectedRate(rate)}
+                          checked={isSameRate(selectedRate, rate)}
+                          onChange={() => { setSelectedRate(rate); preferredRateRef.current = rate; }}
                           style={{ cursor: "pointer", marginTop: "0.25rem" }}
                         />
                         <div style={{ textAlign: "left", minWidth: 0, flex: 1 }}>
                           <p style={{ fontWeight: 700, fontSize: "0.9rem", wordBreak: "break-word" }}>{rate.serviceName}</p>
-                          <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))", marginTop: "0.15rem" }}>Delivery: {rate.deliveryDays} business days</p>
+                          <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))", marginTop: "0.15rem" }}>Delivery: {deliveryText(rate)}</p>
                         </div>
                       </div>
                       <div style={{ fontWeight: 850, fontSize: "1.05rem", color: "hsl(var(--accent-hsl))", whiteSpace: "nowrap", marginLeft: "auto" }}>
@@ -997,7 +1183,7 @@ export default function CartPage() {
                 </div>
 
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: "hsl(var(--muted-hsl))" }}>GST/HST Sales Tax ({(taxRate * 100).toFixed(0)}%{isPickup ? " ON" : ""})</span>
+                  <span style={{ color: "hsl(var(--muted-hsl))" }}>GST/HST Sales Tax ({(taxRate * 100).toFixed(0)}%)</span>
                   <span style={{ fontWeight: 600 }}>${tax.toFixed(2)}</span>
                 </div>
 
@@ -1028,9 +1214,15 @@ export default function CartPage() {
                   onClick={handleCheckout}
                   className="btn btn-primary"
                   style={{ width: "100%", padding: "0.85rem", fontSize: "1rem", justifyContent: "center" }}
-                  disabled={checkoutLoading || cartCount === 0}
+                  disabled={checkoutLoading || cartCount === 0 || linesUpdating}
                 >
-                  {checkoutLoading ? (
+                  {linesPricing ? (
+                    <>
+                      <Loader2 size={18} className="animate-spin" style={{ animation: "spin 1s linear infinite" }} /> Updating price…
+                    </>
+                  ) : linesUpdating ? (
+                    "Check the sizes in your cart"
+                  ) : checkoutLoading ? (
                     <>
                       <Loader2 size={18} className="animate-spin" style={{ animation: "spin 1s linear infinite" }} /> Initializing Checkout...
                     </>

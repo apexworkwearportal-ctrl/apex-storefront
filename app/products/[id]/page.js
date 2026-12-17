@@ -89,8 +89,16 @@ export default function ProductDetailPage({ params: paramsPromise }) {
   const params = use(paramsPromise);
   const productId = params.id;
   const router = useRouter();
-  const { addToCart } = useCart();
+  const { addToCart, replaceCartItem, cart, isLoaded: cartLoaded } = useCart();
   const { user, isAdmin } = useAuth();
+  // ?edit=<cart line id>: "Edit" from the cart reopens this page with that line's options and
+  // artwork; the button then replaces that line. Read from the address after load, so the page
+  // itself stays the same for everyone (and cacheable).
+  const [editId, setEditId] = useState("");
+  const [editState, setEditState] = useState("idle"); // idle | none | restored | missing | changed
+  const editLine = editId && editState === "restored"
+    ? cart.find((i) => i.id === editId && String(i.productId) === String(productId) && !i.isApparel) || null
+    : null;
 
   const initialProduct = useInitialProduct(); // from the server layout (SEO summary + page config)
   const [start] = useState(() => startingState(initialProduct?.config));
@@ -193,9 +201,45 @@ export default function ProductDetailPage({ params: paramsPromise }) {
       isApparel: false
     };
 
-    addToCart(cartItem);
+    // Editing a cart line: the new choices take that line's place, keeping its number of jobs.
+    if (editLine) replaceCartItem(editLine.id, { ...cartItem, quantity: editLine.quantity || 1 });
+    else addToCart(cartItem);
     router.push("/cart");
   };
+
+  // Editing from the cart: once the options are loaded, open them on the line's choices (once;
+  // done while rendering, React's way to set state from other state without an extra effect).
+  // The address is read only once the saved cart has loaded (after the first render), so the
+  // server and the first browser render always match.
+  if (editState === "idle" && cartLoaded && product && !loadingOptions) {
+    const wanted = new URLSearchParams(window.location.search).get("edit") || "";
+    const line = wanted ? cart.find((i) => i.id === wanted && String(i.productId) === String(productId) && !i.isApparel) : null;
+    let restored = null;
+    if (wanted) setEditId(wanted);
+    if (!wanted) {
+      setEditState("none");
+    } else if (!line) {
+      setEditState("missing");
+    } else if (rollLabel) {
+      restored = line.rollLabelSelection && typeof line.rollLabelSelection === "object" ? { ...line.rollLabelSelection } : null;
+    } else {
+      const saved = line.selectedOptionMap && typeof line.selectedOptionMap === "object" ? line.selectedOptionMap : {};
+      const groups = Object.keys(optionGroups);
+      // Only when every option is still offered (the product's options can change after it was added).
+      const valid = groups.length > 0 && groups.every((g) => (optionGroups[g] || []).some((o) => String(o.id) === String(saved[g])));
+      if (valid) restored = Object.fromEntries(groups.map((g) => [g, String(saved[g])]));
+    }
+    if (line && !restored) {
+      setEditState("changed");
+    } else if (line) {
+      setCorrectionNote("");
+      setSelectedOptions(restored);
+      const files = (Array.isArray(line.artworkFiles) ? line.artworkFiles : []).filter((f) => f?.url).map(({ name, url }) => ({ name, url }));
+      setArtworkFiles(files);
+      setArtworkLater(files.length === 0);
+      setEditState("restored");
+    }
+  }
 
   useEffect(() => {
     if (start) return; // the server sent everything (startingState)
@@ -870,6 +914,18 @@ export default function ProductDetailPage({ params: paramsPromise }) {
                 </div>
               )}
 
+            {editState === "restored" && editLine && (
+              <p role="status" style={{ margin: "0 0 0.75rem", fontSize: "0.85rem", color: "hsl(var(--muted-hsl))" }}>
+                You&apos;re editing an item in your cart. Change anything above, then choose <strong>Update cart item</strong>.
+              </p>
+            )}
+            {(editState === "missing" || editState === "changed") && (
+              <p role="status" style={{ margin: "0 0 0.75rem", fontSize: "0.85rem", color: "#9A3412" }}>
+                {editState === "missing"
+                  ? "This item is no longer in your cart, so your choices will be added as a new item."
+                  : "This product's options have changed since you added it, so please choose them again. Adding it will create a new cart item; remove the old one from your cart."}
+              </p>
+            )}
             {/* Add to Cart CTA */}
             <button
               type="button"
@@ -891,7 +947,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
             >
               <ShoppingBag size={20} />
               {displayStatus === "ok"
-                ? (uploadingFile ? "Uploading your file…" : artworkLater ? "Add to cart without artwork" : "Add to cart")
+                ? (uploadingFile ? "Uploading your file…" : editLine ? "Update cart item" : artworkLater ? "Add to cart without artwork" : "Add to cart")
                 : displayStatus === "unavailable" || displayStatus === "error"
                   ? "Option combination unavailable"
                   : "Updating price…"}
