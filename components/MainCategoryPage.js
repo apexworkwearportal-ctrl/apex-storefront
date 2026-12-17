@@ -194,7 +194,7 @@ export default function MainCategoryPage({ page }) {
         .mcp-cta:hover { background: #EA580C; color: #FFFFFF; }
         .mcp-cta:focus-visible, .mcp-ghost:focus-visible, .mcp-buy:focus-visible,
         .mcp-tile:focus-visible, .mcp-rel:focus-visible, .mcp-viewall:focus-visible,
-        .mcp-root summary:focus-visible, .mcp-card-link:focus-visible {
+        .mcp-subbtn:focus-visible, .mcp-root summary:focus-visible, .mcp-card-link:focus-visible {
           outline: 3px solid #F97015; outline-offset: 2px;
         }
 
@@ -242,6 +242,15 @@ export default function MainCategoryPage({ page }) {
           transition: border-color .15s ease, color .15s ease, box-shadow .15s ease;
         }
         .mcp-viewall:hover { border-color: #F97015; color: #EA580C; box-shadow: 0 4px 12px rgba(15, 23, 42, .06); }
+
+        .mcp-subbtn {
+          display: inline-flex; align-items: center; gap: 5px;
+          padding: 5px 12px; border-radius: 8px;
+          border: 1px solid #CBD5E1; background: #FFFFFF; color: #0F172A;
+          font-size: 12.8px; font-weight: 600; text-decoration: none; white-space: nowrap;
+          transition: border-color .15s ease, color .15s ease, background .15s ease;
+        }
+        .mcp-subbtn:hover { border-color: #F97015; color: #EA580C; background: #FFF7ED; }
 
         .mcp-rel {
           display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px;
@@ -482,15 +491,23 @@ export default function MainCategoryPage({ page }) {
                       </p>
                     )}
                   </div>
-                  <span style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: "6px", padding: "7px 12px", borderRadius: "8px", background: "#FFFFFF", border: "1px solid #E2E8F0", fontSize: "13.5px", fontWeight: 600, color: "#64748B" }}>
-                    {sec.totalCount} {sec.totalCount === 1 ? "option" : "options"}
-                    {sec.minPrice != null && (
-                      <>
-                        {" · from "}
-                        <b style={{ color: "#0F172A" }}>{money(sec.minPrice)}</b>
-                      </>
+                  <div style={{ flex: "none", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "7px 12px", borderRadius: "8px", background: "#FFFFFF", border: "1px solid #E2E8F0", fontSize: "13.5px", fontWeight: 600, color: "#64748B" }}>
+                      {sec.totalCount} {sec.totalCount === 1 ? "option" : "options"}
+                      {sec.minPrice != null && (
+                        <>
+                          {" · from "}
+                          <b style={{ color: "#0F172A" }}>{money(sec.minPrice)}</b>
+                        </>
+                      )}
+                    </span>
+                    {sec.href && sec.href !== page.path && (
+                      <Link href={sec.href} className="mcp-subbtn" style={{ padding: "7px 13px", fontSize: "13px" }}>
+                        View {sec.name}
+                        <ArrowRight size={13} strokeWidth={2} aria-hidden="true" />
+                      </Link>
                     )}
-                  </span>
+                  </div>
                 </div>
 
                 {/* Sub-groups (Level-3 dividers) OR flat grid */}
@@ -498,14 +515,20 @@ export default function MainCategoryPage({ page }) {
                   sec.subGroups.map((sg, sgIdx) => (
                     <div key={sg.slug} style={{ marginBottom: "28px" }}>
                       {sg.name && (
-                        <div style={{ display: "flex", alignItems: "center", gap: "14px", margin: "0 0 16px" }}>
+                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px 14px", margin: "0 0 16px" }}>
                           <h3 style={{ margin: 0, fontSize: "14.5px", fontWeight: 600, color: "#334155", whiteSpace: "nowrap" }}>
                             {sg.name}
                           </h3>
-                          <span style={{ flex: 1, height: "1px", background: "#E2E8F0" }} />
+                          <span style={{ flex: "1 1 40px", height: "1px", background: "#E2E8F0" }} />
                           <span style={{ fontSize: "13px", color: "#64748B", whiteSpace: "nowrap" }}>
                             {(sg.totalCount ?? sg.products.length)} {(sg.totalCount ?? sg.products.length) === 1 ? "option" : "options"}
                           </span>
+                          {sg.href && sg.href !== page.path && (
+                            <Link href={sg.href} className="mcp-subbtn">
+                              View {sg.name}
+                              <ArrowRight size={13} strokeWidth={2} aria-hidden="true" />
+                            </Link>
+                          )}
                         </div>
                       )}
                       <div className={productGridClass}>
