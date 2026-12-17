@@ -1,360 +1,279 @@
 "use client";
-
-import { useEffect, useState } from "react";
-import { db } from "@/lib/firebase";
-import { collection, getDocs } from "firebase/firestore";
-import { 
-  ShoppingBag, 
-  Layers, 
-  RefreshCw, 
-  ArrowRight, 
-  AlertCircle, 
-  Plus, 
-  CheckCircle2, 
-  FileText, 
-  Package, 
-  Sparkles 
-} from "lucide-react";
+// Admin dashboard: money and performance. Sales figures come worked out from the server
+// (GET /api/admin/dashboard, lib/admin-dashboard.js), so the browser never downloads every order.
+// The catalogue counts, sync status and "needs information" list that used to be here are on
+// Admin → Sync operations (/admin/sync).
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { ArrowRight, Loader2, RefreshCw, Search, TrendingDown, TrendingUp, Users } from "lucide-react";
+import { adminFetch } from "@/lib/admin-fetch";
+
+const RANGES = [7, 30, 90];
+
+async function fetchJson(url, fallback) {
+  const res = await adminFetch(url);
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || fallback);
+  return json;
+}
+const PRINT = "hsl(var(--primary-hsl))";
+const APPAREL = "hsl(var(--accent-hsl))";
+const muted = { color: "hsl(var(--muted-hsl))" };
+const label = { fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", ...muted };
+
+const money = (n, dp = 0) => (Number(n) || 0).toLocaleString("en-CA", { style: "currency", currency: "CAD", minimumFractionDigits: dp, maximumFractionDigits: dp });
+const shortDay = (key) => new Date(`${key}T12:00:00`).toLocaleDateString("en-CA", { month: "short", day: "numeric" });
+// Order time in Toronto; "Today"/"Yesterday" by Toronto calendar day (the server sends the day keys).
+const when = (o, data) => {
+  const d = new Date(o.at);
+  const time = d.toLocaleTimeString("en-CA", { timeZone: "America/Toronto", hour: "numeric", minute: "2-digit" });
+  if (o.day === data.today) return `Today, ${time}`;
+  if (o.day === data.yesterday) return `Yesterday, ${time}`;
+  return d.toLocaleDateString("en-CA", { timeZone: "America/Toronto", month: "short", day: "numeric" });
+};
+
+function Change({ value, days }) {
+  if (value === null || value === undefined) return <span style={{ ...muted, fontSize: "0.78rem" }}>No sales in the previous {days} days</span>;
+  const up = value >= 0;
+  const Icon = up ? TrendingUp : TrendingDown;
+  return (
+    <span style={{ fontSize: "0.78rem", fontWeight: 700, color: up ? "hsl(var(--success-hsl))" : "hsl(var(--destructive-hsl))", display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
+      <Icon size={14} style={{ flexShrink: 0 }} /> {up ? "Up" : "Down"} {Math.abs(value)}% vs previous {days} days
+    </span>
+  );
+}
+
+function Kpi({ name, value, children }) {
+  return (
+    <div className="card" style={{ padding: "1.25rem", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+      <span style={label}>{name}</span>
+      <span style={{ fontSize: "1.9rem", fontWeight: 900, lineHeight: 1.1, fontVariantNumeric: "tabular-nums" }}>{value}</span>
+      <div>{children}</div>
+    </div>
+  );
+}
+
+function RevenueChart({ series }) {
+  const W = 720, H = 200;
+  const max = Math.max(1, ...series.map((d) => d.print + d.apparel));
+  const bw = W / series.length;
+  const gap = Math.min(6, bw * 0.25);
+  const [hover, setHover] = useState(null);
+  const h = hover !== null ? series[hover] : null;
+  return (
+    <div style={{ position: "relative" }}>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Revenue by day, print and apparel" style={{ display: "block" }} onMouseLeave={() => setHover(null)}>
+        {[0, 0.5, 1].map((t) => <line key={t} x1="0" x2={W} y1={1 + t * (H - 2)} y2={1 + t * (H - 2)} stroke="hsl(var(--border-hsl))" strokeWidth="1" />)}
+        {series.map((d, i) => {
+          const k = (H - 8) / max, a = d.apparel * k, p = d.print * k, x = i * bw + gap / 2, w = Math.max(1, bw - gap);
+          return (
+            <g key={d.day} onMouseEnter={() => setHover(i)}>
+              <rect x={i * bw} y="0" width={bw} height={H} fill="transparent" />
+              <rect x={x} y={H - 1 - p} width={w} height={p} fill={PRINT} opacity={hover === null || hover === i ? 1 : 0.45} />
+              <rect x={x} y={H - 1 - p - a - (a && p ? 1 : 0)} width={w} height={a} fill={APPAREL} opacity={hover === null || hover === i ? 1 : 0.45} />
+            </g>
+          );
+        })}
+      </svg>
+      <div style={{ position: "absolute", top: 4, left: 4, fontSize: "0.7rem", ...muted, background: "rgb(255 255 255 / 0.85)", padding: "0 0.25rem" }}>{money(max)} a day</div>
+      <div style={{ display: "flex", justifyContent: "space-between", marginTop: "0.4rem", fontSize: "0.75rem", ...muted }}>
+        <span>{shortDay(series[0].day)}</span><span>{shortDay(series[Math.floor(series.length / 2)].day)}</span><span>{shortDay(series[series.length - 1].day)}</span>
+      </div>
+      <div aria-live="polite" style={{ minHeight: "1.3rem", marginTop: "0.25rem", fontSize: "0.8rem", fontWeight: 600 }}>
+        {h ? `${shortDay(h.day)}: ${money(h.print + h.apparel, 2)} (print ${money(h.print, 2)}, apparel ${money(h.apparel, 2)})` : <span style={muted}>Point at a day to see its sales.</span>}
+      </div>
+    </div>
+  );
+}
+
+function Row({ children, href }) {
+  const style = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", padding: "0.6rem 0", borderTop: "1px solid hsl(var(--border-hsl))", fontSize: "0.88rem", color: "inherit", textDecoration: "none" };
+  return href ? <Link href={href} style={style}>{children}</Link> : <div style={style}>{children}</div>;
+}
+
+function PerfCard({ icon: Icon, name, connected, href, children }) {
+  const body = (
+    <>
+      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+        <Icon size={17} style={muted} /><strong style={{ fontSize: "0.95rem" }}>{name}</strong>
+        {!connected && <span style={{ marginLeft: "auto", fontSize: "0.72rem", fontWeight: 700, padding: "0.15rem 0.5rem", borderRadius: 99, background: "hsl(var(--secondary-hsl))", ...muted }}>Not connected</span>}
+      </div>
+      {children}
+    </>
+  );
+  const style = { padding: "1.1rem 1.25rem", display: "flex", flexDirection: "column", gap: "0.4rem", color: "inherit", textDecoration: "none" };
+  return href ? <Link href={href} className="card" style={style}>{body}</Link> : <div className="card" style={style}>{body}</div>;
+}
+
+/** Search Console figures (Admin → Google Search); loads on its own. */
+function PerformanceCards({ refreshKey, freshRef }) {
+  const [perf, setPerf] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    fetchJson(`/api/admin/search-console?part=summary${freshRef.current ? "&fresh=1" : ""}`, "")
+      .then((json) => { if (alive) setPerf(json); })
+      .catch(() => { if (alive) setPerf({ failed: true }); });
+    return () => { alive = false; };
+  }, [refreshKey, freshRef]);
+  const s = perf?.search;
+  const clicksChange = s?.change?.clicks;
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "1rem" }}>
+      <PerfCard icon={Search} name="Google search" connected={s?.connected} href="/admin/search-console">
+        {!perf ? <span style={{ ...muted, fontSize: "0.8rem" }}>Loading…</span> : s?.connected ? (
+          <>
+            <span style={{ fontSize: "1.5rem", fontWeight: 900 }}>{(s.clicks || 0).toLocaleString("en-CA")} <span style={{ fontSize: "0.85rem", fontWeight: 600, ...muted }}>clicks</span>{clicksChange !== null && clicksChange !== undefined && <span style={{ fontSize: "0.8rem", fontWeight: 700, marginLeft: "0.4rem", color: clicksChange >= 0 ? "hsl(var(--success-hsl))" : "hsl(var(--destructive-hsl))" }}>{clicksChange >= 0 ? "up" : "down"} {Math.abs(clicksChange)}%</span>}</span>
+            <span style={{ ...muted, fontSize: "0.8rem" }}>{(s.impressions || 0).toLocaleString("en-CA")} times shown · position {s.position ?? "—"} · last {s.days} days vs the {s.days} before</span>
+          </>
+        ) : <p style={{ ...muted, fontSize: "0.8rem", margin: 0 }}>{perf.failed ? "Couldn't load." : s?.reason === "no_property" ? "Choose your Search Console property in Google Search → Settings." : "Search Console can't be read right now. Open Google Search for details."}</p>}
+      </PerfCard>
+      <PerfCard icon={Users} name="Visitors" connected={false}>
+        <p style={{ ...muted, fontSize: "0.8rem", margin: 0 }}>Google Analytics: needs the property ID and read access for the site&apos;s Google account.</p>
+      </PerfCard>
+    </div>
+  );
+}
 
 export default function AdminDashboardPage() {
+  const [days, setDays] = useState(30);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [stats, setStats] = useState({
-    totalProducts: 0,
-    printProducts: 0,
-    customProducts: 0,
-    visibleProducts: 0,
-    hiddenProducts: 0,
-    needsAttention: 0,
-    totalCategories: 0,
-    parentCategories: 0,
-    subCategories: 0,
-    leafCategories: 0,
-    totalOrders: 0
-  });
 
-  const [attentionList, setAttentionList] = useState([]);
-
+  // Loading is switched on by whatever asks for new figures (first view, period, refresh).
+  const [reloadKey, setReloadKey] = useState(0);
+  const freshRef = useRef(false); // set by the Refresh button for its own request only
   useEffect(() => {
-    const loadDashboardStats = async () => {
-      setLoading(true);
-      try {
-        // Load categories
-        const catSnap = await getDocs(collection(db, "categories"));
-        let parents = 0;
-        let subs = 0;
-        let leafs = 0;
+    let alive = true;
+    // The refresh button asks for new figures (fresh=1); the first view and period changes may use
+    // the server's copy from the last minute.
+    const fresh = freshRef.current;
+    freshRef.current = false;
+    fetchJson(`/api/admin/dashboard?days=${days}${fresh ? "&fresh=1" : ""}`, "Could not load the dashboard figures.")
+      .then((json) => { if (alive) { setError(""); setData(json); } })
+      .catch((e) => { if (alive) setError(e.message); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [days, reloadKey]);
 
-        const catMap = {};
-        catSnap.forEach(d => {
-          catMap[d.id] = d.data();
-        });
-
-        Object.keys(catMap).forEach(id => {
-          const cat = catMap[id];
-          if (!cat.parentId) {
-            parents++;
-          } else {
-            const p = catMap[cat.parentId];
-            if (!p || !p.parentId) {
-              subs++;
-            } else {
-              leafs++;
-            }
-          }
-        });
-
-        // Load products
-        const prodSnap = await getDocs(collection(db, "products"));
-        let totalProd = 0;
-        let printProd = 0;
-        let customProd = 0;
-        let visibleProd = 0;
-        let hiddenProd = 0;
-        let attentionProd = 0;
-        const attentionItems = [];
-
-        prodSnap.forEach(d => {
-          const data = d.data();
-          totalProd++;
-          if (data.isCustom) {
-            customProd++;
-          } else {
-            printProd++;
-          }
-
-          if (data.isVisible) {
-            visibleProd++;
-          } else {
-            hiddenProd++;
-          }
-
-          if (data.needsAttention) {
-            attentionProd++;
-            if (attentionItems.length < 5) {
-              attentionItems.push({ id: d.id, ...data });
-            }
-          }
-        });
-
-        // Load orders
-        const ordersSnap = await getDocs(collection(db, "orders"));
-        const totalOrd = ordersSnap.size;
-
-        setStats({
-          totalProducts: totalProd,
-          printProducts: printProd,
-          customProducts: customProd,
-          visibleProducts: visibleProd,
-          hiddenProducts: hiddenProd,
-          needsAttention: attentionProd,
-          totalCategories: catSnap.size,
-          parentCategories: parents,
-          subCategories: subs,
-          leafCategories: leafs,
-          totalOrders: totalOrd
-        });
-
-        setAttentionList(attentionItems);
-      } catch (err) {
-        console.error("Error loading dashboard stats:", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadDashboardStats();
-  }, []);
-
-  if (loading) {
-    return (
-      <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "60vh", color: "hsl(var(--muted-hsl))" }}>
-        Loading dashboard metrics...
-      </div>
-    );
-  }
+  const todo = data?.todo;
+  const todoRows = todo ? [
+    ["Print orders in proof review", todo.proofs, "/admin/orders?type=print&tab=proofs"],
+    ["Print orders not sent to SinaLite", todo.toSinalite, "/admin/orders?type=print&tab=unsubmitted"],
+    ["Apparel orders waiting for blanks", todo.blanks, "/admin/orders?type=apparel"],
+    ["Apparel orders open", todo.apparelOpen, "/admin/orders?type=apparel"],
+    ["Abandoned checkouts, last 7 days", todo.abandoned, "/admin/orders?type=all&tab=abandoned"],
+  ] : [];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "2.5rem" }}>
-      {/* Welcome Header */}
-      <div>
-        <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", color: "hsl(var(--accent-hsl))", letterSpacing: "0.05em", display: "block", marginBottom: "0.25rem" }}>
-          Administrative Console
-        </span>
-        <h1 style={{ fontSize: "2rem", fontWeight: 900, color: "hsl(var(--primary-hsl))", letterSpacing: "-0.02em", margin: 0 }}>
-          Apex Workwear Dashboard
-        </h1>
-        <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.95rem", fontWeight: 500, marginTop: "0.25rem" }}>
-          Real-time summary statistics, database counts, catalog sync metrics, and shortcut operations.
-        </p>
-      </div>
-
-      {/* KPI Cards Grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "1.5rem" }}>
-        {/* Products KPI */}
-        <div className="card card-hover" style={{ padding: "1.5rem", display: "flex", flexDirection: "column", gap: "1rem", border: "1px solid hsl(var(--border-hsl))", position: "relative", overflow: "hidden" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-              Total Products
-            </span>
-            <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--accent-hsl) / 0.1)", display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--accent-hsl))" }}>
-              <Package size={16} />
-            </div>
-          </div>
-          <div>
-            <h2 style={{ fontSize: "2.25rem", fontWeight: 900, margin: 0, lineHeight: 1 }}>{stats.totalProducts}</h2>
-            <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem", fontSize: "0.75rem", fontWeight: 650 }}>
-              <Link href="/admin/products?type=synced" style={{ color: "hsl(var(--primary-hsl))", textDecoration: "none" }}>
-                {stats.printProducts} Synced API
-              </Link>
-              <span style={{ color: "hsl(var(--muted-hsl))" }}>•</span>
-              <Link href="/admin/products?type=custom" style={{ color: "hsl(var(--accent-hsl))", textDecoration: "none" }}>
-                {stats.customProducts} Custom
-              </Link>
-            </div>
-          </div>
-          <div style={{ borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "0.75rem", display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>
-            <span>Visible: {stats.visibleProducts}</span>
-            <span>Hidden: {stats.hiddenProducts}</span>
-          </div>
+    <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: "1rem" }}>
+        <div>
+          <h1 style={{ fontSize: "2rem", fontWeight: 900, color: "hsl(var(--primary-hsl))", letterSpacing: "-0.02em", margin: 0 }}>Dashboard</h1>
+          <p style={{ ...muted, fontSize: "0.9rem", margin: "0.25rem 0 0" }}>
+            Sales and performance{data ? `, ${shortDay(data.from)} to ${shortDay(data.to)}` : ""}. Revenue is product sales after discounts, before shipping and tax.
+          </p>
         </div>
-
-        {/* Categories KPI */}
-        <div className="card card-hover" style={{ padding: "1.5rem", display: "flex", flexDirection: "column", gap: "1rem", border: "1px solid hsl(var(--border-hsl))", position: "relative", overflow: "hidden" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-              Categories Taxonomy
-            </span>
-            <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--primary-hsl) / 0.15)", display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--primary-hsl))" }}>
-              <Layers size={16} />
-            </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <div role="group" aria-label="Period" style={{ display: "flex", border: "1px solid hsl(var(--border-hsl))", borderRadius: "8px", overflow: "hidden" }}>
+            {RANGES.map((r) => (
+              <button key={r} type="button" aria-pressed={days === r} onClick={() => { if (r !== days) { setLoading(true); setDays(r); } }}
+                style={{ padding: "0.5rem 0.85rem", border: "none", cursor: "pointer", fontSize: "0.82rem", fontWeight: 700, background: days === r ? "hsl(var(--primary-hsl))" : "white", color: days === r ? "white" : "hsl(var(--foreground-hsl))" }}>
+                {r} days
+              </button>
+            ))}
           </div>
-          <div>
-            <h2 style={{ fontSize: "2.25rem", fontWeight: 900, margin: 0, lineHeight: 1 }}>{stats.totalCategories}</h2>
-            <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem", fontSize: "0.75rem", fontWeight: 650 }}>
-              <span style={{ color: "hsl(var(--muted-hsl))" }}>{stats.parentCategories} L1</span>
-              <span style={{ color: "hsl(var(--muted-hsl))" }}>•</span>
-              <span style={{ color: "hsl(var(--muted-hsl))" }}>{stats.subCategories} L2</span>
-              <span style={{ color: "hsl(var(--muted-hsl))" }}>•</span>
-              <span style={{ color: "hsl(var(--muted-hsl))" }}>{stats.leafCategories} L3</span>
-            </div>
-          </div>
-          <div style={{ borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "0.75rem", display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>
-            <span>Database Taxonomy Restructured</span>
-          </div>
-        </div>
-
-        {/* Sync Status KPI */}
-        <div className="card card-hover" style={{ padding: "1.5rem", display: "flex", flexDirection: "column", gap: "1rem", border: "1px solid hsl(var(--border-hsl))", position: "relative", overflow: "hidden" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-              Catalog Sync Status
-            </span>
-            <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--success-hsl) / 0.1)", display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--success-hsl))" }}>
-              <RefreshCw size={16} />
-            </div>
-          </div>
-          <div>
-            <h2 style={{ fontSize: "2.25rem", fontWeight: 900, margin: 0, lineHeight: 1 }}>
-              {stats.totalProducts > 0 ? Math.round(((stats.totalProducts - stats.needsAttention) / stats.totalProducts) * 100) : 100}%
-            </h2>
-            <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem", fontSize: "0.75rem", fontWeight: 650 }}>
-              <span style={{ color: "hsl(var(--success-hsl))" }}>SinaLite Online</span>
-            </div>
-          </div>
-          <div style={{ borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "0.75rem", display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>
-            <span style={{ color: stats.needsAttention > 0 ? "hsl(var(--destructive-hsl))" : "inherit", fontWeight: stats.needsAttention > 0 ? 700 : "normal" }}>
-              {stats.needsAttention} products need attention
-            </span>
-          </div>
-        </div>
-
-        {/* Orders KPI */}
-        <div className="card card-hover" style={{ padding: "1.5rem", display: "flex", flexDirection: "column", gap: "1rem", border: "1px solid hsl(var(--border-hsl))", position: "relative", overflow: "hidden" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-              Storefront Orders
-            </span>
-            <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--primary-hsl) / 0.1)", display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--primary-hsl))" }}>
-              <ShoppingBag size={16} />
-            </div>
-          </div>
-          <div>
-            <h2 style={{ fontSize: "2.25rem", fontWeight: 900, margin: 0, lineHeight: 1 }}>{stats.totalOrders}</h2>
-            <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem", fontSize: "0.75rem", fontWeight: 650 }}>
-              <span style={{ color: "hsl(var(--muted-hsl))" }}>Connected with Stripe</span>
-            </div>
-          </div>
-          <div style={{ borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "0.75rem", display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>
-            <span>Active Checkout Sessions</span>
-          </div>
+          <button type="button" onClick={() => { freshRef.current = true; setLoading(true); setReloadKey((k) => k + 1); }} className="btn btn-outline" aria-label="Refresh figures" style={{ padding: "0.5rem 0.65rem" }} disabled={loading}>
+            {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
+          </button>
         </div>
       </div>
 
-      {/* Main Grid: Shortcuts & Attention List */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1.2fr", gap: "2.5rem" }} className="catalog-grid">
-        
-        {/* Shortcuts Column */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-          <h3 style={{ fontSize: "1.1rem", fontWeight: 800, textTransform: "uppercase", color: "hsl(var(--muted-hsl))", letterSpacing: "0.05em", margin: 0 }}>
-            Operational Shortcuts
-          </h3>
+      {error && <div className="card" style={{ padding: "1rem", color: "hsl(var(--destructive-hsl))" }}>{error}</div>}
+      {!data && !error && <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", padding: "3rem 0", justifyContent: "center", ...muted }}><Loader2 size={18} className="animate-spin" /> Loading sales figures…</div>}
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "1rem" }}>
-            {/* Catalog Syncer shortcut */}
-            <Link href="/admin/sync" className="card card-hover" style={{ textDecoration: "none", color: "inherit", padding: "1.25rem", border: "1px solid hsl(var(--border-hsl))", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <div>
-                <p style={{ fontWeight: 700, color: "hsl(var(--primary-hsl))" }}>SinaLite Sync Operations</p>
-                <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", marginTop: "0.15rem" }}>Trigger background catalog updates from supplier API.</p>
-              </div>
-              <ArrowRight size={18} style={{ color: "hsl(var(--accent-hsl))" }} />
-            </Link>
-
-            {/* Category manager shortcut */}
-            <Link href="/admin/categories" className="card card-hover" style={{ textDecoration: "none", color: "inherit", padding: "1.25rem", border: "1px solid hsl(var(--border-hsl))", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <div>
-                <p style={{ fontWeight: 700, color: "hsl(var(--primary-hsl))" }}>Category Taxonomy Editor</p>
-                <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", marginTop: "0.15rem" }}>Edit hierarchy trees, hero images, descriptions, and FAQs.</p>
-              </div>
-              <ArrowRight size={18} style={{ color: "hsl(var(--accent-hsl))" }} />
-            </Link>
-
-            {/* Custom apparel product creator shortcut */}
-            <Link href="/admin/products/new" className="card card-hover" style={{ textDecoration: "none", color: "inherit", padding: "1.25rem", border: "1px solid hsl(var(--border-hsl))", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <div>
-                <p style={{ fontWeight: 700, color: "hsl(var(--primary-hsl))" }}>Add New Custom Apparel</p>
-                <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", marginTop: "0.15rem" }}>Upload custom hat, shirt, or jacket items to Firestore database.</p>
-              </div>
-              <ArrowRight size={18} style={{ color: "hsl(var(--accent-hsl))" }} />
-            </Link>
-
-            {/* Order dashboard shortcut */}
-            <Link href="/admin/orders" className="card card-hover" style={{ textDecoration: "none", color: "inherit", padding: "1.25rem", border: "1px solid hsl(var(--border-hsl))", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <div>
-                <p style={{ fontWeight: 700, color: "hsl(var(--primary-hsl))" }}>Customer Order Manager</p>
-                <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", marginTop: "0.15rem" }}>Track checkouts, shipping labels, and payment completions.</p>
-              </div>
-              <ArrowRight size={18} style={{ color: "hsl(var(--accent-hsl))" }} />
-            </Link>
-
-            {/* Browse catalog list shortcut */}
-            <Link href="/admin/products" className="card card-hover" style={{ textDecoration: "none", color: "inherit", padding: "1.25rem", border: "1px solid hsl(var(--border-hsl))", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <div>
-                <p style={{ fontWeight: 700, color: "hsl(var(--primary-hsl))" }}>Browse Full Products List</p>
-                <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", marginTop: "0.15rem" }}>Configure tags, toggle visibility, and edit specific custom details.</p>
-              </div>
-              <ArrowRight size={18} style={{ color: "hsl(var(--accent-hsl))" }} />
-            </Link>
+      {data && (
+        <>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "1rem", opacity: loading ? 0.6 : 1 }}>
+            <Kpi name="Revenue" value={money(data.revenue)}><Change value={data.change.revenue} days={data.days} /></Kpi>
+            <Kpi name="Paid orders" value={data.orders}><Change value={data.change.orders} days={data.days} /></Kpi>
+            <Kpi name="Average order" value={money(data.aov, 2)}><Change value={data.change.aov} days={data.days} /></Kpi>
+            <Kpi name="Print · Apparel" value={<span style={{ fontSize: "1.35rem" }}>{money(data.print)} · {money(data.apparel)}</span>}>
+              <span style={{ ...muted, fontSize: "0.78rem" }}>Plus {money(data.shipping, 2)} shipping and {money(data.tax, 2)} tax collected</span>
+            </Kpi>
           </div>
-        </div>
 
-        {/* Attention Items Column */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-          <h3 style={{ fontSize: "1.1rem", fontWeight: 800, textTransform: "uppercase", color: "hsl(var(--muted-hsl))", letterSpacing: "0.05em", margin: 0 }}>
-            Attention Required ({stats.needsAttention} Items)
-          </h3>
-
-          <div className="card" style={{ padding: 0, border: "1px solid hsl(var(--border-hsl))", overflow: "hidden" }}>
-            {attentionList.length === 0 ? (
-              <div style={{ padding: "3rem", textAlign: "center", color: "hsl(var(--muted-hsl))" }}>
-                <CheckCircle2 size={36} style={{ color: "hsl(var(--success-hsl))", marginBottom: "0.5rem", display: "inline-block" }} />
-                <p style={{ fontSize: "0.9rem", fontWeight: 600 }}>All items synced and complete!</p>
-              </div>
-            ) : (
-              <div>
-                <div style={{ padding: "1rem 1.25rem", borderBottom: "1px solid hsl(var(--border-hsl))", backgroundColor: "hsl(var(--secondary-hsl) / 0.1)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>PRODUCT DETAILS</span>
-                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>ACTION</span>
-                </div>
-                <div style={{ display: "flex", flexDirection: "column" }}>
-                  {attentionList.map(item => (
-                    <div key={item.id} style={{ padding: "1rem 1.25rem", borderBottom: "1px solid hsl(var(--border-hsl))", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1.5rem" }}>
-                      <div style={{ flex: 1 }}>
-                        <p style={{ fontWeight: 700, fontSize: "0.9rem" }}>{item.name || item.sinalite?.name}</p>
-                        <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))", marginTop: "0.1rem" }}>
-                          SKU: {item.sku || item.sinalite?.sku} • {item.sinalite?.category || "Unknown Category"}
-                        </p>
-                      </div>
-                      <Link 
-                        href={`/admin/products/${item.id}`} 
-                        className="btn btn-outline" 
-                        style={{ padding: "0.4rem 0.75rem", fontSize: "0.75rem", display: "flex", alignItems: "center", gap: "0.25rem", whiteSpace: "nowrap" }}
-                      >
-                        Add Info <ArrowRight size={12} />
-                      </Link>
-                    </div>
-                  ))}
-                </div>
-                <div style={{ padding: "1rem", textAlign: "center", backgroundColor: "hsl(var(--secondary-hsl) / 0.05)" }}>
-                  <Link href="/admin/products?attention=true" style={{ fontSize: "0.8rem", fontWeight: 700, color: "hsl(var(--accent-hsl))", textDecoration: "none" }}>
-                    View all items requiring info ({stats.needsAttention}) →
-                  </Link>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(260px, 1fr)", gap: "1rem" }} className="catalog-grid">
+            <section className="card" style={{ padding: "1.25rem" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.85rem" }}>
+                <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Revenue by day</h2>
+                <div style={{ display: "flex", gap: "1rem", fontSize: "0.8rem", ...muted }}>
+                  <span style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}><span style={{ width: 10, height: 10, borderRadius: 2, background: PRINT }} />Print</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}><span style={{ width: 10, height: 10, borderRadius: 2, background: APPAREL }} />Apparel</span>
                 </div>
               </div>
-            )}
+              <RevenueChart series={data.series} />
+            </section>
+
+            <section className="card" style={{ padding: "1.25rem" }}>
+              <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: "0 0 0.4rem" }}>Needs you</h2>
+              {todoRows.map(([name, count, href]) => (
+                <Row key={name} href={href}>
+                  <span>{name}</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontWeight: 800, color: count ? "hsl(var(--accent-hsl))" : "hsl(var(--muted-hsl))" }}>{count} <ArrowRight size={13} /></span>
+                </Row>
+              ))}
+            </section>
           </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(260px, 1fr)", gap: "1rem" }} className="catalog-grid">
+            <section className="card" style={{ padding: "1.25rem", minWidth: 0 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "0.5rem" }}>
+                <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Recent orders</h2>
+                <Link href="/admin/orders?type=print" style={{ fontSize: "0.82rem", fontWeight: 700, color: "hsl(var(--accent-hsl))" }}>All orders</Link>
+              </div>
+              {data.recent.length === 0 ? <p style={{ ...muted, margin: "1rem 0" }}>No paid orders yet.</p> : (
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.86rem", minWidth: 520 }}>
+                    <thead>
+                      <tr>{["Order", "Customer", "Type", "Total", "Placed"].map((h, i) => <th key={h} scope="col" style={{ ...label, textAlign: i === 3 ? "right" : "left", padding: "0.5rem 0.5rem 0.5rem 0", borderBottom: "1px solid hsl(var(--border-hsl))" }}>{h}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                      {data.recent.map((o) => (
+                        <tr key={o.id}>
+                          <td style={{ padding: "0.55rem 0.5rem 0.55rem 0", borderBottom: "1px solid hsl(var(--border-hsl))" }}><Link href={o.href} style={{ fontWeight: 700, color: "hsl(var(--primary-hsl))" }}>{o.code}</Link></td>
+                          <td style={{ padding: "0.55rem 0.5rem 0.55rem 0", borderBottom: "1px solid hsl(var(--border-hsl))" }}>{o.customer}</td>
+                          <td style={{ padding: "0.55rem 0.5rem 0.55rem 0", borderBottom: "1px solid hsl(var(--border-hsl))", ...muted }}>{o.kind}{o.status === "Done" ? " · done" : ""}</td>
+                          <td style={{ padding: "0.55rem 0.5rem 0.55rem 0", borderBottom: "1px solid hsl(var(--border-hsl))", textAlign: "right", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{money(o.total, 2)}</td>
+                          <td style={{ padding: "0.55rem 0", borderBottom: "1px solid hsl(var(--border-hsl))", ...muted, whiteSpace: "nowrap" }}>{when(o, data)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <section className="card" style={{ padding: "1.25rem" }}>
+              <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: "0 0 0.4rem" }}>Best sellers</h2>
+              {data.topProducts.length === 0 ? <p style={{ ...muted, margin: "0.5rem 0" }}>No sales in this period.</p> : data.topProducts.map((p) => (
+                <Row key={p.name}>
+                  <span style={{ minWidth: 0 }}><span style={{ fontWeight: 600 }}>{p.name}</span><br /><span style={{ ...muted, fontSize: "0.75rem" }}>{p.apparel ? "Apparel" : "Print"} · {p.quantity.toLocaleString("en-CA")} sold</span></span>
+                  <span style={{ fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{money(p.revenue)}</span>
+                </Row>
+              ))}
+            </section>
+          </div>
+          {data.testOrdersLeftOut > 0 && <p style={{ ...muted, fontSize: "0.78rem", margin: 0 }}>{data.testOrdersLeftOut} test order{data.testOrdersLeftOut === 1 ? "" : "s"} placed without payment in this period are left out of these figures.</p>}
+        </>
+      )}
+      <section>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
+          <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Search and visitors</h2>
+          <Link href="/admin/search-console" style={{ fontSize: "0.82rem", fontWeight: 700, color: "hsl(var(--accent-hsl))" }}>Open Google Search →</Link>
         </div>
-      </div>
+        <PerformanceCards refreshKey={reloadKey} freshRef={freshRef} />
+      </section>
     </div>
   );
 }

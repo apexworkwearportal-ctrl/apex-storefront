@@ -3,6 +3,17 @@ import { AuthProvider } from "@/lib/auth-context";
 import { CartProvider } from "@/lib/cart-context";
 import Script from "next/script";
 import CacheBadge from "@/components/CacheBadge";
+import NavigationProgress from "@/components/NavigationProgress";
+import { Suspense } from "react";
+
+// Phones: the page always fits the screen width; no pinch zoom, and no zoom when a text box is
+// tapped (iPhone zooms into boxes with text under 16px; globals.css also keeps them at 16px).
+export const viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+};
 
 export const metadata = {
   title: "Apex Workwear | Custom Printing Storefront",
@@ -27,6 +38,7 @@ export default function RootLayout({ children }) {
         <link rel="icon" href="/favicon.ico" sizes="any" />
       </head>
       <body>
+        <Suspense fallback={null}><NavigationProgress /></Suspense>
         {/* Google Tag Manager */}
         <Script
           src="https://www.googletagmanager.com/gtag/js?id=GT-578B9MQH"

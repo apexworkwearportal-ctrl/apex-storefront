@@ -505,7 +505,7 @@ export default function SsCatalogPage() {
                   </label>
                   <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                     <span style={label}>Embroidery setup</span>
-                    <input className="input" type="number" min="0" step="0.01" defaultValue={p.embroiderySetupFee || ""} placeholder={`Global (${Number(settings?.embroidery?.setupFee ?? 50).toFixed(2)})`} onBlur={(e) => Number(e.target.value || 0) !== Number(p.embroiderySetupFee || 0) && patchProduct(p.id, { embroiderySetupFee: e.target.value || 0 })} style={{ width: 120 }} title="This product's own embroidery setup fee per design. Leave empty to use the global fee (Decoration tab)." />
+                    <input className="input" type="number" min="0" step="0.01" defaultValue={p.embroiderySetupFee || ""} placeholder={`Global (${Number(settings?.embroidery?.setupFee ?? 50).toFixed(2)})`} onBlur={(e) => Number(e.target.value || 0) !== Number(p.embroiderySetupFee || 0) && patchProduct(p.id, { embroiderySetupFee: e.target.value || 0 })} style={{ width: 120 }} title="This product's own embroidery setup fee per location (front + back = 2 × the fee). Leave empty to use the global fee (Decoration tab)." />
                   </label>
                   <DecorationTicks product={p} disabled={Boolean(rowBusy)} onPatch={(patch) => patchProduct(p.id, patch)} />
                   <button type="button" className="btn btn-secondary" aria-expanded={openRow === p.id} onClick={() => setOpenRow((r) => (r === p.id ? "" : p.id))} style={{ padding: "0.45rem 0.75rem", fontSize: "0.8rem", display: "inline-flex", gap: 4, alignItems: "center" }}>

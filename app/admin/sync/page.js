@@ -6,6 +6,7 @@ import { db } from "@/lib/firebase";
 import { collection, getDocs, query, orderBy, limit } from "firebase/firestore";
 import { RefreshCw, Play, Clock, CheckCircle2, AlertTriangle, AlertCircle, DollarSign, Loader2, ChevronDown, ChevronUp } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
+import SyncOverview from "@/components/admin/SyncOverview";
 
 export default function AdminSyncPage() {
   const { user } = useAuth();
@@ -20,6 +21,7 @@ export default function AdminSyncPage() {
   const [priceCalcResult, setPriceCalcResult] = useState(null);
   const [priceCalcError, setPriceCalcError] = useState("");
   const [showPriceDetails, setShowPriceDetails] = useState(false);
+  const [overviewKey, setOverviewKey] = useState(0); // reloads the overview after a run
   const [calcProgress, setCalcProgress] = useState({ current: 0, total: 0, currentName: "" });
 
   const fetchLogs = async () => {
@@ -72,6 +74,7 @@ export default function AdminSyncPage() {
       setSyncResult(data);
       // Refresh historical logs
       await fetchLogs();
+      setOverviewKey((k) => k + 1);
     } catch (err) {
       console.error(err);
       setError(err.message || "An unexpected error occurred during sync.");
@@ -156,17 +159,27 @@ export default function AdminSyncPage() {
       setPriceCalcError(err.message || "An unexpected error occurred.");
     } finally {
       setCalcPrices(false);
+      setOverviewKey((k) => k + 1);
     }
   };
 
   return (
     <div>
       {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "2rem" }}>
+      <div style={{ marginBottom: "1.5rem" }}>
+        <h1 style={{ fontSize: "2rem", marginBottom: "0.25rem" }}>Sync operations</h1>
+        <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.95rem" }}>
+          Every supplier sync, when it runs and how it last went. Times are Toronto time.
+        </p>
+      </div>
+
+      <SyncOverview refreshKey={overviewKey} />
+
+      <div id="sinalite-sync" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem", marginBottom: "1.5rem", scrollMarginTop: "80px" }}>
         <div>
-          <h1 style={{ fontSize: "2rem", marginBottom: "0.25rem" }}>SinaLite Sync Engine</h1>
+          <h2 style={{ fontSize: "1.4rem", marginBottom: "0.25rem" }}>SinaLite catalogue sync</h2>
           <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.95rem" }}>
-            Trigger manual catalog updates and inspect execution logs.
+            Runs by itself every week. Sync now to pull new and changed SinaLite products straight away.
           </p>
         </div>
         <button
@@ -178,7 +191,7 @@ export default function AdminSyncPage() {
           <RefreshCw size={18} className={syncing ? "spin-animation" : ""} style={{
             animation: syncing ? "spin 1.5s linear infinite" : "none"
           }} />
-          {syncing ? "Syncing Catalog..." : "Sync Now"}
+          {syncing ? "Syncing catalogue..." : "Sync SinaLite now"}
         </button>
       </div>
 
@@ -252,7 +265,7 @@ export default function AdminSyncPage() {
       )}
 
       {/* ─── Calculate Starting Prices Section ─────────────────────────── */}
-      <div className="card" style={{ marginBottom: "2rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
+      <div id="starting-prices" className="card" style={{ marginBottom: "2rem", display: "flex", flexDirection: "column", gap: "1rem", scrollMarginTop: "80px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "1rem" }}>
           <div>
             <h2 style={{ fontSize: "1.2rem", fontWeight: 800, display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.25rem" }}>
@@ -376,7 +389,7 @@ export default function AdminSyncPage() {
       </div>
 
       {/* History Log */}
-      <h2 style={{ fontSize: "1.4rem", marginBottom: "1rem" }}>Run History</h2>
+      <h2 style={{ fontSize: "1.4rem", marginBottom: "1rem" }}>SinaLite catalogue run history</h2>
       {loadingLogs ? (
         <div style={{ textAlign: "center", padding: "3rem", color: "hsl(var(--muted-hsl))" }}>
           Loading execution history...

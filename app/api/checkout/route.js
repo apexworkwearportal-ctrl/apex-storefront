@@ -8,6 +8,7 @@ import { validatePromo, getVerifiedUid } from "@/lib/promo-validation";
 import { isLocalMachine } from "@/lib/local-preview";
 import { priceCart } from "@/lib/checkout-pricing";
 import { computeShippingRates } from "@/lib/shipping-rates";
+import { STORE_ADDRESS_LINE } from "@/lib/store-address";
 
 async function recordPromoUsage(order) {
   if (!order.promoCode || !order.promoCode.code || !adminDb) return;
@@ -54,11 +55,10 @@ async function recordPromoUsage(order) {
   }
 }
 
-function calculateTaxRate(province) {
-  const p = province ? province.toUpperCase().trim() : "";
-  if (["ON", "ONTARIO"].includes(p)) return 0.13;
-  if (["NS", "NOVA SCOTIA", "NB", "NEW BRUNSWICK", "NL", "NEWFOUNDLAND", "PE", "PRINCE EDWARD ISLAND"].includes(p)) return 0.15;
-  return 0.05; // Standard GST for other provinces
+// Apex charges Ontario HST (13%) on every order, wherever in Canada it ships or is picked up
+// (owner decision, 2026-12-17), so the destination province no longer changes the rate.
+function calculateTaxRate() {
+  return 0.13;
 }
 
 async function saveAddressToUserIfNeeded(userId, shippingAddress) {
@@ -132,10 +132,12 @@ export async function POST(req) {
     }
     const items = priced.items;
 
-    // Shipping: the chosen rate is worked out again here (same code as /api/shipping).
+    // Shipping: the chosen rate is worked out again here (same code as /api/shipping). A live
+    // eShipper rate comes back with a signed quote token: while it is valid for this address and
+    // these parcels, its price stands (live prices can move); otherwise eShipper is asked again.
     let effectiveShippingRate = { serviceName: "Store Pickup (Free)", price: 0 };
     if (!pickupOrder) {
-      const shippingResult = await computeShippingRates(items, shippingAddress);
+      const shippingResult = await computeShippingRates(items, shippingAddress, { selectedRate: selectedShippingRate, priced: true });
       if (shippingResult.error) return Response.json({ error: shippingResult.error, code: "shipping_changed" }, { status: 409 });
       const wantName = String(selectedShippingRate?.serviceName || "");
       const wantClass = selectedShippingRate?.classId || null;
@@ -198,7 +200,7 @@ export async function POST(req) {
       paymentStatus: "pending",
       isPickup: pickupOrder,
       fulfillmentMethod: pickupOrder ? "pickup" : "shipping",
-      pickupAddress: pickupOrder ? "1515 Britannia Rd E, Unit 14-15, Mississauga, ON L4W 4K1" : null,
+      pickupAddress: pickupOrder ? STORE_ADDRESS_LINE : null,
       items: items.map(i => {
         const cleanImages = (i.images || []).filter(img => typeof img === "string" && !img.startsWith("data:image/"));
         const cleanArtworkFiles = (i.artworkFiles || []).map(af => ({
@@ -269,11 +271,12 @@ export async function POST(req) {
         ShipCountry: shippingAddress.ShipCountry,
         ShipMethod: effectiveShippingRate.serviceName,
       },
-      // Which shipping the customer picked: a SinaLite rate, or one of the in-house classes from
-      // Admin → Settings (apparel / custom print shipping classes). Labels only; amounts are in totals.
+      // Which shipping the customer picked: a SinaLite rate, local next-day delivery ("local") or a
+      // live eShipper rate ("eshipper") for apparel / in-house print, or (older orders) one of the
+      // in-house shipping classes. Labels only; amounts are in totals.
       shippingMethod: String(effectiveShippingRate.serviceName || "").slice(0, 120) || null,
       shippingClassId: pickupOrder ? null : (typeof effectiveShippingRate.classId === "string" ? effectiveShippingRate.classId.slice(0, 60) : null),
-      shippingClassType: pickupOrder ? "pickup" : (["apparel", "custom_print", "sinalite"].includes(effectiveShippingRate.classType) ? effectiveShippingRate.classType : null),
+      shippingClassType: pickupOrder ? "pickup" : (["apparel", "custom_print", "sinalite", "local", "eshipper"].includes(effectiveShippingRate.classType) ? effectiveShippingRate.classType : null),
       // Part of the shipping price that covers the apparel in a print + apparel cart (admin only).
       shippingApparelSurcharge: pickupOrder ? 0 : Math.max(0, Math.min(parseFloat(effectiveShippingRate.apparelSurcharge) || 0, 50)),
       shippingDeliveryDays: pickupOrder ? null : (effectiveShippingRate.deliveryDays ? String(effectiveShippingRate.deliveryDays).slice(0, 40) : null),

@@ -3,6 +3,8 @@ import { adminDb } from "@/lib/firebase-admin";
 import { getShippingEstimate } from "@/lib/sinalite";
 import { normalizeCountryCode, normalizeStateCode, formatPostalCode } from "@/lib/location-data";
 import { orderKind } from "@/lib/order-splitter";
+import { getShippingZones } from "@/lib/shipping-zones-store";
+import { cartPackages } from "@/lib/shipping-weights";
 
 // In-house orders ship with the classes from Admin → Settings (read only here).
 const DEFAULT_CLASSES = {
@@ -22,12 +24,18 @@ async function inHouseMethods(ord, kind) {
   const snap = await adminDb.collection("settings").doc(doc).get();
   const saved = snap.exists && Array.isArray(snap.data().classes) ? snap.data().classes : [];
   const classes = (saved.length ? saved : DEFAULT_CLASSES[kind]).filter((c) => c.active !== false);
-  const qty = (ord.items || []).reduce((acc, i) => acc + (parseInt(i.quantity) || 1), 0);
+  // Charged per box, the same way the cart does: base + "Per Addl Box" × (boxes − 1), with the
+  // boxes worked out by lib/shipping-weights.js cartPackages (apparel by weight, in-house print
+  // one 10 lb box per 1,000 pieces / 5,000 business cards).
+  const items = ord.items || [];
+  const zones = await getShippingZones();
+  const packed = await cartPackages(kind === "apparel" ? items : [], kind === "apparel" ? [] : items, zones.boxLimitsKg);
+  const boxes = Math.max(1, packed.count || 1);
   return classes.map((c) => ({
     serviceName: c.name || "In-House Shipping",
     classId: c.id || null,
     classType: kind,
-    price: parseFloat((parseFloat(c.basePrice || 0) + parseFloat(c.perItemPrice || 0) * Math.max(0, qty - 1)).toFixed(2)),
+    price: parseFloat((parseFloat(c.basePrice || 0) + parseFloat(c.perItemPrice || 0) * (boxes - 1)).toFixed(2)),
     deliveryDays: c.deliveryDays || "3-5",
   }));
 }

@@ -1434,7 +1434,7 @@ export default function AdminApparelProductEditPage({ params: paramsPromise }) {
                 />
               </div>
               <span style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))", display: "block", marginTop: "0.35rem" }}>
-                If set (&gt; $0), this garment displays as an <strong>Embroidery</strong> product and charges this one-time setup fee in the customer&apos;s order total. If empty or 0, it displays as <strong>DTF Print</strong> with no setup charge.
+                If set (&gt; $0), this garment displays as an <strong>Embroidery</strong> product and charges this setup fee once per embroidered location in the customer&apos;s order total (front and back = 2 × the fee). If empty or 0, it displays as <strong>DTF Print</strong> with no setup charge.
               </span>
             </div>
           </div>

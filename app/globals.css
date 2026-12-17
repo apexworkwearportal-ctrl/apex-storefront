@@ -56,6 +56,17 @@ html, body {
   min-height: 100%;
 }
 
+/* No sideways scrolling: clip anything wider than the screen (clip, unlike hidden, also stops
+   touch panning on iPhone and does not break sticky headers). */
+@supports (overflow-x: clip) {
+  html, body { overflow-x: clip; }
+}
+
+/* Phones and tablets: text boxes at 16px so tapping one never zooms the page in. */
+@media (max-width: 1024px), (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea { font-size: 16px !important; }
+}
+
 body {
   font-family: var(--font-sans);
   color: hsl(var(--foreground-hsl));
@@ -1006,3 +1017,31 @@ input[type="number"] {
   .home-apparel-card-body { padding: 0.75rem; }
   .home-apparel-card-body h4 { font-size: 0.82rem; }
 }
+
+/* Loading placeholders (components/PageSkeletons.js) and the page-change bar (components/NavigationProgress.js) */
+.skel {
+  display: block;
+  background: linear-gradient(90deg, hsl(220 16% 92%) 0%, hsl(220 16% 96.5%) 45%, hsl(220 16% 92%) 90%);
+  background-size: 200% 100%;
+  animation: skel-shimmer 1.3s ease-in-out infinite;
+}
+@keyframes skel-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.skel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1.25rem; }
+.skel-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid hsl(var(--border-hsl)); border-radius: 16px; background: #fff; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.nav-progress {
+  position: fixed; top: 0; left: 0; z-index: 9999; height: 3px; width: 0;
+  background: hsl(var(--accent-hsl)); box-shadow: 0 0 8px hsl(var(--accent-hsl) / 0.6);
+  pointer-events: none;
+}
+.nav-progress--loading { animation: nav-progress-grow 8s cubic-bezier(0.1, 0.7, 0.3, 1) forwards; }
+.nav-progress--done { width: 100%; opacity: 0; transition: width 0.2s ease, opacity 0.3s ease 0.15s; }
+@keyframes nav-progress-grow { 0% { width: 0; } 10% { width: 35%; } 100% { width: 92%; } }
+@media (prefers-reduced-motion: reduce) {
+  .skel { animation: none; }
+  .nav-progress--loading { animation: none; width: 60%; }
+}
+/* Placeholders fade in after a short pause, so pages that open quickly don't flicker. */
+.skel-page { animation: skel-appear 0.25s ease 0.15s both; }
+@keyframes skel-appear { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .skel-page { animation: none; } }

@@ -1,5 +1,6 @@
 import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
+import { orderKind } from "@/lib/order-splitter";
 
 /**
  * POST /api/admin/orders/update-shipping
@@ -73,6 +74,11 @@ export async function POST(req) {
     // Apparel / in-house print orders: remember which shipping class from Settings was chosen.
     if (newShippingClassId !== undefined) {
       updatePayload.shippingClassId = typeof newShippingClassId === "string" ? newShippingClassId.slice(0, 60) : null;
+      // Paid as local delivery or a live eShipper rate, re-shipped with a class: label it as a class.
+      const kind = orderKind(ord);
+      if (["local", "eshipper"].includes(ord.shippingClassType) && (kind === "apparel" || kind === "custom_print")) {
+        updatePayload.shippingClassType = kind;
+      }
     }
 
     await orderRef.update(updatePayload);
