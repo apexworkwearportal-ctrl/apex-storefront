@@ -18,7 +18,7 @@ export async function GET(req, { params }) {
       method: Object.values(single)[0]?.method || "dtf",
       minQty: Object.values(single)[0]?.minQty || 1,
     };
-    return Response.json({ product: { ...toPublicSsProduct(product, settings), singlePieceOffer } }, { headers: { "Cache-Control": "public, max-age=60" } });
+    return Response.json({ product: { ...toPublicSsProduct(product, settings), singlePieceOffer } }, { headers: { "Cache-Control": "private, max-age=60" } });
   } catch (err) {
     console.error("[S&S] public product failed:", err.message);
     return Response.json({ error: "Could not load this product." }, { status: 502 });

@@ -3,7 +3,7 @@
 // Used by /apparel (whole shop, filters in the address) and by every apparel category page
 // (/apparel/<category>, embedded under that page's hero, where a category click opens that page).
 
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { db } from "@/lib/firebase";
@@ -30,11 +30,11 @@ import {
   Tag
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { getApparelCardPricing } from "@/lib/apparel-pricing";
-import { getProductImage } from "@/lib/product-image";
+import ApparelCard, { formatCategoryName } from "@/components/ApparelCard";
 import { searchProducts, searchedColor } from "@/lib/catalog-search";
 import { pageList } from "@/lib/page-list";
 import { SimpleListPicker } from "@/components/product-options/ProductOptions";
+import { ApparelCardBlock } from "@/components/PageSkeletons";
 
 // Sort menu: the same dropdown as the category pages and product options.
 const SORT_GROUP = { key: "sort", label: "Sort by", options: [
@@ -43,27 +43,18 @@ const SORT_GROUP = { key: "sort", label: "Sort by", options: [
   { id: "price-high", label: "Price: High to Low" },
   { id: "name", label: "Product Name (A-Z)" },
 ] };
-import { APPAREL_AUDIENCES, APPAREL_TAXONOMY, COLOR_FAMILIES, FABRIC_WEIGHTS, apparelFacets, getFabricWeight, getApparelAudience, getColorFamily, matchesApparelFilters, parseTaxonomyKey, pathWithin, taxonomyKey, taxonomyLabel } from "@/lib/apparel-taxonomy";
+import { APPAREL_AUDIENCES, COLOR_FAMILIES, FABRIC_WEIGHTS, apparelCategoryTree, apparelFacets, getFabricWeight, getApparelAudience, getColorFamily, matchesApparelFilters, parseTaxonomyKey, taxonomyKey, taxonomyLabel, unpackFacets } from "@/lib/apparel-taxonomy";
 
 // "?category=" value -> { top, sub, leaf } in the apparel category tree (ids, names and old names work).
 const parseCategoryParam = (value, subValue) => parseTaxonomyKey(value, subValue);
 const categoryKey = (sel) => (sel ? taxonomyKey(sel) : "all");
 
-function formatCategoryName(name) {
-  if (!name) return "";
-  let cleaned = name.replace(/[-_\s]+$/g, "").trim();
-  if (cleaned === cleaned.toUpperCase() && cleaned.length > 3) {
-    cleaned = cleaned.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-  }
-  return cleaned;
-}
 
 /** Tells the header search box what this page is searching for (it keeps it in step). */
 const syncHeaderSearch = (q) => { try { window.dispatchEvent(new CustomEvent("apex-search-sync", { detail: q || "" })); } catch {} };
 
-function ApparelCatalogContent({ lockedCategory = null, fallback = null }) {
+function ApparelCatalogContent({ lockedCategory = null, initial = null, searchParams }) {
   const embedded = !!lockedCategory;
-  const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
   // Every filter lives in the URL (?category=, ?audience=, ?color=, ?new=1), so menu links, the
@@ -81,8 +72,27 @@ function ApparelCatalogContent({ lockedCategory = null, fallback = null }) {
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
 
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
+  // initial (category pages): this category's products with the page (card, search and filter
+  // fields, lib/apparel-browse.js) and every shop product's facets for the category tree counts.
+  // Search, filters, sort and pages all work on that list, so the grid the server drew stays (no
+  // download that replaces it). Only without it (the server couldn't read the shop) does the browser
+  // load the whole catalog itself (full).
+  const [full, setFull] = useState(null);
+  const [shopFacets] = useState(() => unpackFacets(initial?.facets));
+  // Category pages (initial.index, lib/apparel-browse.js): every product of the category as
+  // { id, _f, pr, nr, cr } (its facets and its place by price / name / date) for filters, counts,
+  // sort and pages; the cards themselves come for the first page and are fetched for the others
+  // (cards, by id). Search runs on the server (searchHit), where the long texts are.
+  const [indexRows] = useState(() => {
+    const ix = initial?.index;
+    if (!ix) return null;
+    return ix.ids.map((id, i) => ({ id, _f: shopFacets[ix.at[i]]?._f, pr: ix.pr[i], nr: ix.nr[i], cr: ix.cr[i] }));
+  });
+  const indexMode = !full && !!indexRows;
+  const [cards, setCards] = useState(() => new Map((initial?.cards || []).map((c) => [String(c.id), c])));
+  const products = full || indexRows || initial?.products || [];
+  const [loading, setLoading] = useState(!initial);
+  const fetchStarted = useRef(false);
 
   // Filter & Sort States
   const urlSearch = searchParams.get("search") || "";
@@ -168,10 +178,12 @@ function ApparelCatalogContent({ lockedCategory = null, fallback = null }) {
   };
 
   // Fetch apparel products from Firestore
+  const needFull = !initial;
   useEffect(() => {
+    if (!needFull || fetchStarted.current) return;
+    fetchStarted.current = true;
     async function fetchApparel() {
       try {
-        setLoading(true);
         const colRef = collection(db, "apparel_products");
         let snap;
         try {
@@ -206,7 +218,7 @@ function ApparelCatalogContent({ lockedCategory = null, fallback = null }) {
         // Category placement, gender/age, colours and "new" are worked out once per product.
         const now = Date.now();
         for (const item of items) item._f = apparelFacets(item, now);
-        setProducts([...items]);
+        setFull([...items]);
 
         // Apparel ignores site-wide / category / product sales: its deals come from volume tiers.
       } catch (err) {
@@ -216,29 +228,15 @@ function ApparelCatalogContent({ lockedCategory = null, fallback = null }) {
       }
     }
     fetchApparel();
-  }, []);
+  }, [needFull]);
 
   // Category tree with product counts, within the gender / colour / new filters.
   const shopFilters = { audience, color, isNew: onlyNew, weight };
   // (No useMemo: the React Compiler memoizes these.)
-  const inShopBy = products.filter((it) => matchesApparelFilters(it._f, shopFilters));
-  const categories = (() => {
-    const count = (path) => inShopBy.filter((it) => it._f.paths.some((p) => pathWithin(p, path))).length;
-    return APPAREL_TAXONOMY.map((top) => ({
-      id: top.id,
-      name: top.name,
-      shopBy: !!top.shopBy,
-      count: count({ top: top.id }),
-      children: top.children.map((sub) => ({
-        id: `${top.id}/${sub.id}`,
-        name: sub.name,
-        count: count({ top: top.id, sub: sub.id }),
-        children: (sub.children || [])
-          .map((leaf) => ({ id: `${top.id}/${sub.id}/${leaf.id}`, name: leaf.name, count: count({ top: top.id, sub: sub.id, leaf: leaf.id }) }))
-          .filter((c) => c.count > 0),
-      })).filter((c) => c.count > 0),
-    })).filter((c) => c.count > 0);
-  })();
+  // (The tree counts the whole shop: the page's packed facets, else the downloaded catalog.)
+  const inShopBy = (full || shopFacets).filter((it) => matchesApparelFilters(it._f, shopFilters));
+  const categories = apparelCategoryTree(inShopBy);
+  const shopTotal = inShopBy.length;
 
   // Selected node in the category tree ("all", "top", "top/sub" or "top/sub/leaf").
   const selectedNode = parseCategoryParam(selectedCategory);
@@ -269,10 +267,46 @@ function ApparelCatalogContent({ lockedCategory = null, fallback = null }) {
   // Filter products (a product can sit in more than one place, e.g. a polo is also activewear)
   const categoryFiltered = products.filter((item) => matchesApparelFilters(item._f, { ...shopFilters, path: selectedNode }));
   // Search: ranked, every word must match (lib/catalog-search.js)
-  const searchedProducts = searchQuery.trim() ? searchProducts(categoryFiltered, searchQuery) : categoryFiltered;
+  // (Category pages: the server's answer for this search and these filters; while a new one is on
+  // its way the last one stays, so the grid doesn't flash back to everything.)
+  const searchKey = JSON.stringify([searchQuery.trim(), audience, color, weight, onlyNew]);
+  const [searchHit, setSearchHit] = useState(null); // { key, ids }
+  const rowById = indexMode ? new Map(indexRows.map((r) => [String(r.id), r])) : null;
+  // Products the server no longer has (hidden or removed after this page was drawn): left out.
+  const [goneIds, setGoneIds] = useState(() => new Set());
+  const searchedProducts = (!searchQuery.trim() ? categoryFiltered
+    : !indexMode ? searchProducts(categoryFiltered, searchQuery)
+    // The last server answer, kept to the filters chosen now (a new answer may still be on its way).
+    : searchHit ? searchHit.ids.map((id) => rowById.get(String(id))).filter((r) => r && matchesApparelFilters(r._f, { ...shopFilters, path: selectedNode }))
+    : categoryFiltered).filter((p) => !goneIds.has(String(p.id)));
+  useEffect(() => {
+    if (!indexMode || !searchQuery.trim() || searchHit?.key === searchKey) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const qs = new URLSearchParams({ category: lockedCategory, q: searchQuery.trim() });
+        if (audience) qs.set("audience", audience);
+        if (color) qs.set("color", color);
+        if (weight) qs.set("weight", weight);
+        if (onlyNew) qs.set("new", "1");
+        const r = await fetch(`/api/apparel/browse?${qs}`, { signal: ctrl.signal });
+        if (!r.ok) return;
+        const d = await r.json();
+        setCards((prev) => { const next = new Map(prev); for (const c of d.cards || []) next.set(String(c.id), c); return next; });
+        setSearchHit({ key: searchKey, ids: d.ids || [] });
+      } catch { /* aborted or offline: the last results stay */ }
+    }, 120);
+    return () => { clearTimeout(timer); ctrl.abort(); };
+  }, [indexMode, searchKey, searchHit?.key, searchQuery, lockedCategory, audience, color, weight, onlyNew]);
 
-  // Sort products
+  // Sort products (index rows carry their place in each order instead of the values: same order).
   const sortedProducts = [...searchedProducts].sort((a, b) => {
+    if (indexMode) {
+      if (sortBy === "price-low") return a.pr - b.pr;
+      if (sortBy === "price-high") return b.pr - a.pr;
+      if (sortBy === "name") return a.nr - b.nr;
+      return searchQuery.trim() ? 0 : b.cr - a.cr;
+    }
     if (sortBy === "price-low") {
       const pA = parseFloat(a.basePrice || a.price || 0);
       const pB = parseFloat(b.basePrice || b.price || 0);
@@ -297,6 +331,33 @@ function ApparelCatalogContent({ lockedCategory = null, fallback = null }) {
     (currentPage - 1) * itemsPerPage,
     currentPage * itemsPerPage
   );
+
+  // Category pages: cards this page (and the next one, so it opens at once) still needs.
+  const pageIds = paginatedProducts.map((p) => String(p.id));
+  const nextIds = sortedProducts.slice(currentPage * itemsPerPage, (currentPage + 1) * itemsPerPage).map((p) => String(p.id));
+  const missingKey = indexMode ? [...pageIds, ...nextIds].filter((id) => !cards.has(id)).join(",") : "";
+  const [cardRetry, setCardRetry] = useState(0); // a failed fetch is tried again (twice at most)
+  useEffect(() => {
+    if (!missingKey) return;
+    const ctrl = new AbortController();
+    let retryTimer;
+    (async () => {
+      try {
+        const r = await fetch(`/api/apparel/browse?${new URLSearchParams({ category: lockedCategory, ids: missingKey })}`, { signal: ctrl.signal });
+        if (!r.ok) throw new Error(`browse ${r.status}`);
+        const d = await r.json();
+        const got = new Set((d.cards || []).map((c) => String(c.id)));
+        setCards((prev) => { const next = new Map(prev); for (const c of d.cards || []) next.set(String(c.id), c); return next; });
+        // Asked for but not sent back: no longer in the shop, so the grid drops them.
+        const gone = missingKey.split(",").filter((id) => !got.has(id));
+        if (gone.length) setGoneIds((prev) => new Set([...prev, ...gone]));
+      } catch {
+        if (ctrl.signal.aborted || cardRetry >= 2) return; // aborted, or tried enough: the placeholders stay
+        retryTimer = setTimeout(() => setCardRetry((n) => n + 1), 1500);
+      }
+    })();
+    return () => { ctrl.abort(); clearTimeout(retryTimer); };
+  }, [missingKey, lockedCategory, cardRetry]);
 
   return (
     <div style={embedded ? { display: "flex", flexDirection: "column" } : { minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "#F8FAFC" }}>
@@ -391,7 +452,7 @@ function ApparelCatalogContent({ lockedCategory = null, fallback = null }) {
               flexShrink: 0
             }}
           >
-            All ({inShopBy.length})
+            All ({shopTotal})
           </button>
           {categories.map((cat) => {
             const isSelected = isActiveCategory(cat);
@@ -491,7 +552,7 @@ function ApparelCatalogContent({ lockedCategory = null, fallback = null }) {
               >
                 <span>All Apparel Styles</span>
                 <span style={{ fontSize: "0.75rem", padding: "0.15rem 0.5rem", borderRadius: "100px", background: selectedCategory === "all" ? "#DBEAFE" : "#F1F5F9", color: selectedCategory === "all" ? "#1E40AF" : "#64748B", fontWeight: 600 }}>
-                  {inShopBy.length}
+                  {shopTotal}
                 </span>
               </button>
 
@@ -696,7 +757,7 @@ function ApparelCatalogContent({ lockedCategory = null, fallback = null }) {
     
     
 
-            {loading && fallback ? fallback : loading ? (
+            {loading ? (
               <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "350px", gap: "1rem" }}>
                 <Loader2 size={36} className="animate-spin" style={{ color: "#2563EB" }} />
                 <span style={{ fontSize: "0.95rem", color: "#64748B", fontWeight: 600 }}>Loading apparel catalog...</span>
@@ -780,239 +841,16 @@ function ApparelCatalogContent({ lockedCategory = null, fallback = null }) {
 
                 {/* Product Cards Grid */}
                 <div className="apl-grid">
-                  {paginatedProducts.map((product) => {
-                    const views = product.garmentViews || product.apparelViews || {};
-                    // S&S cards show S&S's on-model photo; the product page itself shows the flat garment.
-                    const searchColor = searchQuery.trim() ? searchedColor(product, searchQuery) : null;
-                    const frontImg = searchColor?.image || product.cardImage || product.heroImage || views.front?.image || getProductImage(product, "/images/apparel-placeholder.png");
-                    const brandLine = [product.brandName || product.brand, product.sku].filter(Boolean).join(" · ");
-                    const colorCount = Array.isArray(product.colors) ? product.colors.filter((c) => c && (c.name || c.hex)).length : 0;
-                    const swatches = Array.isArray(product.colors) ? product.colors.filter((c) => c && c.hex).slice(0, 6) : [];
-                    // Regular 1-piece price, crossed out by the best volume-tier price.
-                    const tierPricing = getApparelCardPricing(product);
-                    const displayPrice = tierPricing.regularPrice;
-                    const hasSale = tierPricing.hasTierDeal;
-                    const salePrice = hasSale ? tierPricing.bestPrice : null;
-                    const saleDiscountPercent = tierPricing.bestDiscountPercent;
-
+                  {paginatedProducts.map((row, i) => {
+                    const product = indexMode ? cards.get(String(row.id)) : row;
+                    if (!product) return <ApparelCardBlock key={row.id} />;
                     return (
-                      <Link
+                      <ApparelCard
                         key={product.id}
-                        href={`/apparel/${product.id}${searchColor ? `?color=${encodeURIComponent(searchColor.name)}` : ""}`}
-                        style={{ textDecoration: "none", color: "inherit" }}
-                      >
-                        <div
-                          className="apl-card"
-                          style={{
-                            background: "#FFFFFF",
-                            borderRadius: "14px",
-                            border: "1px solid #E2E8F0",
-                            overflow: "hidden",
-                            display: "flex",
-                            flexDirection: "column",
-                            height: "100%",
-                            transition: "all 0.2s ease-in-out",
-                            boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
-                            cursor: "pointer"
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.transform = "translateY(-4px)";
-                            e.currentTarget.style.boxShadow = "0 12px 24px -10px rgba(0,0,0,0.12)";
-                            e.currentTarget.style.borderColor = "#CBD5E1";
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.transform = "translateY(0)";
-                            e.currentTarget.style.boxShadow = "0 1px 3px rgba(0,0,0,0.03)";
-                            e.currentTarget.style.borderColor = "#E2E8F0";
-                          }}
-                        >
-                          {/* Image Container */}
-                          <div style={{
-                            position: "relative",
-                            width: "100%",
-                            paddingTop: "100%",
-                            backgroundColor: "#F8FAFC",
-                            overflow: "hidden",
-                            borderBottom: "1px solid #F1F5F9"
-                          }}>
-                            {frontImg ? (
-                              <img
-                                src={frontImg}
-                                alt={product.name}
-                                style={{
-                                  position: "absolute",
-                                  top: 0,
-                                  left: 0,
-                                  width: "100%",
-                                  height: "100%",
-                                  objectFit: "contain",
-                                  padding: "1rem",
-                                  transition: "transform 0.3s ease"
-                                }}
-                              />
-                            ) : (
-                              <div style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "#CBD5E1" }}>
-                                <Shirt size={48} />
-                              </div>
-                            )}
-
-                            {/* Number of colours available */}
-                            {colorCount > 0 && (
-                              <span style={{
-                                position: "absolute",
-                                bottom: "0.65rem",
-                                left: "0.65rem",
-                                background: "rgba(15,23,42,0.75)",
-                                backdropFilter: "blur(4px)",
-                                color: "#FFFFFF",
-                                fontSize: "0.7rem",
-                                fontWeight: 700,
-                                padding: "0.2rem 0.5rem",
-                                borderRadius: "4px"
-                              }}>
-                                {searchColor ? `${searchColor.name} · ${colorCount} ${colorCount === 1 ? "Color" : "Colors"}` : `${colorCount} ${colorCount === 1 ? "Color" : "Colors"}`}
-                              </span>
-                            )}
-
-                            {/* Category Tag */}
-                            {product.category && (
-                              <span className="apl-card-cat" style={{
-                                position: "absolute",
-                                top: "0.65rem",
-                                left: "0.65rem",
-                                background: "rgba(255,255,255,0.92)",
-                                backdropFilter: "blur(4px)",
-                                color: "#475569",
-                                fontSize: "0.7rem",
-                                fontWeight: 700,
-                                padding: "0.2rem 0.55rem",
-                                borderRadius: "4px",
-                                border: "1px solid rgba(226,232,240,0.8)"
-                              }}>
-                                {formatCategoryName(product.category)}
-                              </span>
-                            )}
-
-                            {/* Sale Badge */}
-                            {hasSale && (
-                              <span style={{
-                                position: "absolute",
-                                top: "0.65rem",
-                                right: "0.65rem",
-                                background: "#DC2626",
-                                color: "#FFFFFF",
-                                fontSize: "0.72rem",
-                                fontWeight: 800,
-                                padding: "0.2rem 0.55rem",
-                                borderRadius: "4px",
-                                boxShadow: "0 2px 4px rgba(220, 38, 38, 0.3)",
-                                letterSpacing: "0.02em"
-                              }}>
-                                Up to {saleDiscountPercent}% off
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Info Body */}
-                          <div className="apl-card-body" style={{ padding: "1.15rem", display: "flex", flexDirection: "column", flex: 1, justifyContent: "space-between" }}>
-                            <div>
-                              {brandLine && (
-                                <div className="apl-card-brand" style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748B", textTransform: "uppercase", letterSpacing: "0.02em", marginBottom: "0.2rem" }}>
-                                  {brandLine}
-                                </div>
-                              )}
-                              <h3 className="apl-card-title" style={{
-                                fontSize: "0.98rem",
-                                fontWeight: 800,
-                                color: "#0F172A",
-                                marginBottom: "0.35rem",
-                                lineHeight: 1.35,
-                                display: "-webkit-box",
-                                WebkitLineClamp: 2,
-                                WebkitBoxOrient: "vertical",
-                                overflow: "hidden"
-                              }}>
-                                {product.cardTitle || product.name}
-                              </h3>
-
-                              {swatches.length > 1 && (
-                                <div className="apl-swatches" aria-label={`${colorCount} colors available`}>
-                                  {swatches.map((c, i) => (
-                                    <span key={i} className="apl-swatch" style={{ background: c.hex }} title={c.name || ""} />
-                                  ))}
-                                  {colorCount > swatches.length && <span className="apl-swatch-more">+{colorCount - swatches.length}</span>}
-                                </div>
-                              )}
-
-
-                              {product.description && (
-                                <p className="apl-card-desc" style={{
-                                  fontSize: "0.8rem",
-                                  color: "#64748B",
-                                  lineHeight: 1.45,
-                                  marginBottom: "0.75rem",
-                                  display: "-webkit-box",
-                                  WebkitLineClamp: 2,
-                                  WebkitBoxOrient: "vertical",
-                                  overflow: "hidden"
-                                }}>
-                                  {product.description}
-                                </p>
-                              )}
-                            </div>
-
-                            {/* Footer info (MOQ & Price) */}
-                            <div className="apl-card-foot" style={{
-                              display: "flex",
-                              alignItems: "flex-end",
-                              justifyContent: "space-between",
-                              gap: "0.5rem",
-                              flexWrap: "wrap",
-                              paddingTop: "0.75rem",
-                              borderTop: "1px solid #F1F5F9",
-                              marginTop: "0.5rem"
-                            }}>
-                              <div>
-                                <span style={{ fontSize: "0.7rem", color: hasSale ? "#DC2626" : "#64748B", display: "block", textTransform: "uppercase", fontWeight: 700 }}>
-                                  {hasSale ? "As low as" : "Starting at"}
-                                </span>
-                                <div style={{ display: "flex", alignItems: "baseline", gap: "0.35rem", flexWrap: "wrap" }}>
-                                  {hasSale && (
-                                    <span style={{ fontSize: "0.85rem", textDecoration: "line-through", color: "#94A3B8", fontWeight: 600 }}>
-                                      ${displayPrice.toFixed(2)}
-                                    </span>
-                                  )}
-                                  <span style={{ fontSize: "1.15rem", fontWeight: 900, color: hasSale ? "#DC2626" : "#2563EB" }}>
-                                    ${(hasSale ? salePrice : displayPrice).toFixed(2)}
-                                  </span>
-                                  <span style={{ fontSize: "0.75rem", color: "#94A3B8" }}>
-                                    /ea
-                                  </span>
-                                </div>
-                                {/* What the price already covers (S&S prices include the decoration) */}
-                                {product.printIncluded ? (
-                                  <span className="apl-card-incl">printing included</span>
-                                ) : product.source === "ss" && (product.decorationMethods || []).join() === "embroidery" ? (
-                                  <span className="apl-card-incl">embroidery included</span>
-                                ) : null}
-                              </div>
-
-                              <div style={{ textAlign: "right" }}>
-                                <span style={{
-                                  fontSize: "0.72rem",
-                                  fontWeight: 700,
-                                  color: "#475569",
-                                  background: "#F1F5F9",
-                                  padding: "0.25rem 0.5rem",
-                                  borderRadius: "6px"
-                                }}>
-                                  {(product.minimumOrderQuantity || product.moq || 12) > 1 ? `Min: ${product.minimumOrderQuantity || product.moq || 12} pcs` : "No minimum"}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </Link>
+                        product={product}
+                        searchColor={searchQuery.trim() ? searchedColor(product, searchQuery) : null}
+                        eager={currentPage === 1 && i < 4}
+                      />
                     );
                   })}
                 </div>
@@ -1177,7 +1015,7 @@ function ApparelCatalogContent({ lockedCategory = null, fallback = null }) {
                 >
                   <span>All Apparel Styles</span>
                   <span style={{ fontSize: "0.8rem", fontWeight: 700, color: selectedCategory === "all" ? "#2563EB" : "#64748B" }}>
-                    {inShopBy.length}
+                    {shopTotal}
                   </span>
                 </button>
 
@@ -1230,15 +1068,22 @@ function ApparelCatalogContent({ lockedCategory = null, fallback = null }) {
   );
 }
 
-/** lockedCategory: a taxonomy key ("tops/t-shirts") for a category page; fallback: cards shown while loading. */
-export default function ApparelBrowser({ lockedCategory = null, fallback = null }) {
+function ApparelCatalogWithParams(props) {
+  return <ApparelCatalogContent {...props} searchParams={useSearchParams()} />;
+}
+
+const NO_PARAMS = new URLSearchParams();
+
+/**
+ * lockedCategory: a taxonomy key ("tops/t-shirts") for a category page.
+ * initial: { products, tree, total } from lib/apparel-browse.js, so the grid is drawn at once.
+ * While the address is not known yet (pages built ahead of time), the same shop is drawn without
+ * its ?filters, so the page looks the same before and after (no placeholder layout to swap out).
+ */
+export default function ApparelBrowser({ lockedCategory = null, initial = null }) {
   return (
-    <Suspense fallback={fallback || (
-      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#F8FAFC" }}>
-        <Loader2 className="animate-spin" size={32} style={{ color: "#2563EB" }} />
-      </div>
-    )}>
-      <ApparelCatalogContent lockedCategory={lockedCategory} fallback={fallback} />
+    <Suspense fallback={<ApparelCatalogContent lockedCategory={lockedCategory} initial={initial} searchParams={NO_PARAMS} />}>
+      <ApparelCatalogWithParams lockedCategory={lockedCategory} initial={initial} />
     </Suspense>
   );
 }

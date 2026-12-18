@@ -2,18 +2,14 @@
 // plus a server-rendered summary (name, image, description, Google price, specs) that the client
 // page shows while its options and live pricing load. See components/InitialProduct.js.
 // It also carries the page configuration (options + the price of the combination it opens on, see
-// lib/product-page-config.js) so the cached page shows options and the right price immediately.
+// lib/product-page-config.js) so the page shows options and the right price immediately.
 import { jsonLdString, loadPrintProductForSeo, printJsonLd, printMetadata } from "@/lib/seo-server";
 import { InitialProductProvider } from "@/components/InitialProduct";
 import { getProductImage } from "@/lib/product-image";
 import { loadProductPageConfig } from "@/lib/product-page-config";
 
-// Cached until the site refresh clears it (lib/site-refresh.js), never by time, so the price in the
-// page is always the current one. Built on the first visit or by the refresh job.
-export const revalidate = false;
-export async function generateStaticParams() {
-  return [];
-}
+// Built for every visitor with live data (no cached copy of the page anywhere).
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }) {
   const { id } = await params;

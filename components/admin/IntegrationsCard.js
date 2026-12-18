@@ -4,6 +4,8 @@
 // suggestions on the cart). Saved encrypted on the server by app/api/admin/integrations; the browser
 // never gets them back, only "saved, ending in ••••abcd". Also the "Live eShipper labels" switch:
 // off (the default) = Generate Label on the order page runs in test mode; on = real, billed labels.
+// And the Backblaze B2 settings for customer artwork uploads (the Application Key is write-only: the
+// page only ever sees its last 4 characters), with a read-only "Test B2 connection".
 import { useEffect, useState } from "react";
 import { AlertTriangle, KeyRound, Loader2, Plug, Save, ShieldCheck, Trash2 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
@@ -12,17 +14,23 @@ const FIELDS = [
   { key: "eshipperUsername", label: "eShipper username", type: "text", placeholder: "Your eShipper login", autoComplete: "off" },
   { key: "eshipperPassword", label: "eShipper password", type: "password", placeholder: "Your eShipper password", autoComplete: "new-password" },
   { key: "googlePlacesKey", label: "Google Places API key", type: "password", placeholder: "AIza…", autoComplete: "off" },
+  { key: "b2KeyId", label: "B2 Key ID", type: "text", placeholder: "004a1b2c3d4e5f60000000001", autoComplete: "off", group: "b2" },
+  { key: "b2ApplicationKey", label: "B2 Application Key", type: "password", placeholder: "K004…", autoComplete: "new-password", group: "b2" },
+  { key: "b2Bucket", label: "B2 bucket name", type: "text", placeholder: "apex-customer-artwork", autoComplete: "off", group: "b2" },
+  { key: "b2Endpoint", label: "B2 S3 endpoint", type: "text", placeholder: "https://s3.us-west-004.backblazeb2.com", autoComplete: "off", group: "b2" },
+  { key: "b2Region", label: "B2 region", type: "text", placeholder: "us-west-004", autoComplete: "off", group: "b2" },
 ];
 
-const EMPTY = { eshipperUsername: "", eshipperPassword: "", googlePlacesKey: "" };
+const EMPTY = Object.fromEntries(FIELDS.map((f) => [f.key, ""]));
 
 const labelStyle = { fontSize: "0.72rem", fontWeight: 700, color: "#64748B", display: "block", marginBottom: 4 };
 
-function statusText(s) {
+function statusText(s, group) {
   if (!s) return "";
-  if (s.source === "settings" && s.ignored) return "Saved here, but not used until the eShipper username and password are both saved here";
-  if (s.source === "settings") return `Saved here (encrypted), ending in ${s.ending}`;
-  if (s.source === "env") return `From the server's environment, ending in ${s.ending}`;
+  if (s.source === "settings" && s.ignored) return group === "b2" ? "Saved here, but not used until all five B2 settings are saved here" : "Saved here, but not used until the eShipper username and password are both saved here";
+  const shown = s.display ? `: ${s.display}` : `, ending in ${s.ending}`;
+  if (s.source === "settings") return `Saved here (encrypted)${shown}`;
+  if (s.source === "env") return `From the server's environment${shown}`;
   if (s.source === "unreadable") return "Saved, but can't be read (the server's encryption key changed). Enter it again.";
   return "Not set";
 }
@@ -106,6 +114,21 @@ export default function IntegrationsCard() {
     }
   };
 
+  // One read-only HeadBucket call with the B2 settings in use (nothing written).
+  const testB2 = async () => {
+    setBusy("b2test");
+    setMsg({ type: "", text: "" });
+    try {
+      const res = await adminFetch("/api/admin/integrations/b2-test", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      setMsg({ type: data.ok ? "success" : "error", text: data.message || data.error || (data.ok ? "Connected." : "The test failed.") });
+    } catch {
+      setMsg({ type: "error", text: "The test could not be run." });
+    } finally {
+      setBusy("");
+    }
+  };
+
   // "Live eShipper labels": turning it on is confirmed, because labels then cost real money.
   const setLiveLabels = async (on) => {
     if (on && !window.confirm("Turn on Live eShipper labels?\n\nFrom now on, Generate Label on an order creates a REAL eShipper shipment that eShipper charges your account for, and books a real pickup.")) return;
@@ -148,10 +171,20 @@ export default function IntegrationsCard() {
 
       {status && (
         <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: "0.9rem" }} autoComplete="off">
-          {FIELDS.map((f) => {
+          {FIELDS.map((f, idx) => {
             const s = status[f.key];
+            const firstB2 = f.group === "b2" && FIELDS[idx - 1]?.group !== "b2";
             return (
               <div key={f.key}>
+                {firstB2 && (
+                  <div style={{ borderTop: "1px solid #E2E8F0", paddingTop: "0.8rem", marginBottom: "0.6rem" }}>
+                    <div style={{ fontWeight: 800, fontSize: "0.9rem" }}>Backblaze B2 (customer uploads)</div>
+                    <div style={{ fontSize: "0.74rem", color: "#64748B", marginTop: 2 }}>
+                      Where customers&apos; artwork files are stored (a private bucket). Use an application key restricted to that one bucket. The Application Key is never shown again after saving.
+                      {status.b2 === "invalid" ? " A B2 setting doesn't look right: uploads are off until it is fixed." : status.b2 === "none" ? " Not set up yet: customers are asked to email their files." : ""}
+                    </div>
+                  </div>
+                )}
                 <label style={labelStyle} htmlFor={`integration-${f.key}`}>{f.label}</label>
                 <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
                   <input
@@ -173,7 +206,7 @@ export default function IntegrationsCard() {
                   )}
                 </div>
                 <div style={{ fontSize: "0.72rem", marginTop: 4, color: s?.ignored ? "#B45309" : s?.configured ? "#166534" : s?.source === "unreadable" ? "#B91C1C" : "#64748B", display: "flex", alignItems: "center", gap: 4 }}>
-                  {s?.configured ? <ShieldCheck size={12} /> : <KeyRound size={12} />} {statusText(s)}
+                  {s?.configured ? <ShieldCheck size={12} /> : <KeyRound size={12} />} {statusText(s, f.group)}
                 </div>
               </div>
             );
@@ -206,6 +239,9 @@ export default function IntegrationsCard() {
               {status.store === "local" ? " · this computer only" : ""}
             </span>
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+              <button type="button" className="btn btn-outline" onClick={testB2} disabled={Boolean(busy) || !(status?.b2 === "settings" || status?.b2 === "env")} title="One read-only check that B2 accepts the key and can see the bucket; nothing is written" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                {busy === "b2test" ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />} Test B2 connection
+              </button>
               <button type="button" className="btn btn-outline" onClick={testLogin} disabled={Boolean(busy) || !eshipperReady} title={eshipperReady ? `Signs in to eShipper once with the ${status?.eshipperLogin === "settings" ? "login saved here" : "server's environment login"}; no quote or shipment is made` : "Save the eShipper username and password first"} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 {busy === "test" ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />} Test eShipper login
               </button>

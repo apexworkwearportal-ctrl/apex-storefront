@@ -3,10 +3,10 @@ import { adminDb } from "@/lib/firebase-admin";
 import { getApparelCardPricing } from "@/lib/apparel-pricing";
 import { getProductImage } from "@/lib/product-image";
 import { cardStartingPrice, withLocalStartingPrices } from "@/lib/starting-price-display";
-import { getStartingPrice, listStartingPrices, shownStartingPrice, startingPriceStoreMode } from "@/lib/starting-prices";
+import { cardStartingPrices, listStartingPrices, startingPriceStoreMode } from "@/lib/starting-prices";
+import { inOrderBy, listCollection } from "@/lib/live-lists";
+import { loadApparelSources, remembered } from "@/lib/apparel-browse";
 import { isShownPrintProduct, displayCategoryName, withCleanText } from "@/lib/print-visibility";
-import { getSsSettings, listSsProducts } from "@/lib/ss-store";
-import { toPublicSsProduct } from "@/lib/ss-catalog";
 import { apparelFacets, pathWithin, taxonomyKey } from "@/lib/apparel-taxonomy";
 
 export const metadata = { alternates: { canonical: "/" } };
@@ -42,23 +42,28 @@ function cardPriceFields(p, globalSaleDiscount) {
   };
 }
 
-// Cached until the site refresh clears it (lib/site-refresh.js): never by time, so a price shown here
-// is always the current one.
-export const revalidate = false;
+// Built for every visitor with live data (no cached copy of the page anywhere).
+export const dynamic = "force-dynamic";
 
-/** Print cards: the same starting price as the product page and category cards (shownStartingPrice). */
+/**
+ * Print cards: the same starting price as the product page and the category cards
+ * (lib/starting-prices.js cardStartingPrices).
+ */
 async function withShownPrintPrices(items) {
-  return Promise.all(items.map(async (it) => {
-    const m = String(it?.href || "").match(/^\/products\/([^/?#]+)/);
-    if (!m) return it;
-    const id = decodeURIComponent(m[1]);
-    const auto = await getStartingPrice(id);
-    const p = auto ? await shownStartingPrice(id, auto) : null;
+  const ids = items.map((it) => String(it?.href || "").match(/^\/products\/([^/?#]+)/)).map((m) => (m ? decodeURIComponent(m[1]) : null));
+  const wanted = new Set(ids.filter(Boolean));
+  const docs = wanted.size ? (await listCollection("products")).filter((d) => wanted.has(String(d.id))) : [];
+  const prices = await cardStartingPrices(docs).catch(() => new Map());
+  return items.map((it, i) => {
+    if (!ids[i]) return it;
+    const p = prices.get(ids[i]);
     if (!(p?.price > 0)) return { ...it, price: "", salePrice: null, saleDiscountPercent: null };
     const sale = p.salePrice > 0 && p.salePrice < p.price ? p.salePrice : null;
     return { ...it, price: `${p.price.toFixed(2)}`, salePrice: sale ? `${sale.toFixed(2)}` : null, saleDiscountPercent: sale ? p.saleDiscountPercent : null };
-  }));
+  });
 }
+
+const plainJson = (v) => JSON.parse(JSON.stringify(v, (k, x) => (x && typeof x === "object" && typeof x.toDate === "function" ? x.toDate().toISOString() : x)));
 
 async function getCategories() {
   const fallbackCategories = [
@@ -77,53 +82,63 @@ async function getCategories() {
   }
 
   try {
-    const snap = await adminDb.collection("categories").orderBy("displayOrder", "asc").get();
-    if (snap.empty) {
+    // The category list as read for the other shop pages (at most a minute old, lib/live-lists.js),
+    // in the order Firestore's orderBy("displayOrder") gave: only categories that have the field.
+    const rows = inOrderBy(await listCollection("categories"), "displayOrder");
+    if (!rows.length) {
       return fallbackCategories;
     }
-    const list = [];
-    snap.forEach(doc => {
-      list.push(withCleanText({ id: doc.id, ...doc.data(), name: displayCategoryName(doc.data().name) }));
-    });
-    return list;
+    // Plain JSON for the page (Firestore timestamps such as fulfillmentUpdatedAt become ISO strings;
+    // a Timestamp can't be passed to the page and broke the whole category section).
+    return rows.map(({ id, ...data }) => plainJson(withCleanText({ id, ...data, name: displayCategoryName(data.name) })));
   } catch (error) {
     console.warn("Firestore error fetching categories, serving fallback:", error);
     return fallbackCategories;
   }
 }
 
-async function getFeaturedProducts(homeCategories) {
+/** The admin's own home page picks (settings/homepageFeatured), or null. */
+async function getFeaturedSetting() {
+  if (!adminDb) return null;
+  try {
+    const featDoc = await adminDb.collection("settings").doc("homepageFeatured").get();
+    const items = featDoc.exists ? featDoc.data()?.items : null;
+    return Array.isArray(items) && items.length > 0 ? items : null;
+  } catch (e) {
+    console.warn("Could not load homepageFeatured settings:", e);
+    return null;
+  }
+}
+
+async function getFeaturedProducts(homeCategories, featuredSetting) {
   // 1. Check if admin configured custom homepage featured products
-  if (adminDb) {
-    try {
-      const featDoc = await adminDb.collection("settings").doc("homepageFeatured").get();
-      if (featDoc.exists && Array.isArray(featDoc.data()?.items) && featDoc.data().items.length > 0) {
-        const items = featDoc.data().items;
-        return withShownPrintPrices(await Promise.all(items.map(async (item) => {
-          const m = String(item?.href || "").match(/^\/apparel\/([^/?#]+)/);
-          if (!m) return item;
-          try {
-            const snap = await adminDb.collection("apparel_products").doc(decodeURIComponent(m[1])).get();
-            if (!snap.exists) return item;
-            const data = { ...snap.data(), isApparel: true };
-            return { ...item, ...cardPriceFields(data, null), image: item.image || getProductImage(data) };
-          } catch {
-            return item;
-          }
-        })));
-      }
-    } catch (e) {
-      console.warn("Could not load homepageFeatured settings:", e);
-    }
+  const items = await featuredSetting;
+  if (items) {
+    // Apparel picks are priced from the Apparel Catalog list (at most a minute old, lib/live-lists.js).
+    const wantsApparel = items.some((item) => /^\/apparel\//.test(String(item?.href || "")));
+    const apparelById = wantsApparel
+      ? new Map((await listCollection("apparel_products").catch(() => [])).map(({ id, ...data }) => [String(id), data]))
+      : new Map();
+    return withShownPrintPrices(items.map((item) => {
+      const m = String(item?.href || "").match(/^\/apparel\/([^/?#]+)/);
+      if (!m) return item;
+      let id = m[1];
+      try { id = decodeURIComponent(id); } catch { return item; }
+      const found = apparelById.get(id);
+      if (!found) return item;
+      const data = { ...found, isApparel: true };
+      return { ...item, ...cardPriceFields(data, null), image: item.image || getProductImage(data) };
+    }));
   }
 
   let allProducts = [];
   let globalSaleDiscount = null;
   if (adminDb) {
     try {
-      const [prodSnap, apparelSnap, pricingSnap] = await Promise.all([
-        adminDb.collection("products").get(),
-        adminDb.collection("apparel_products").get().catch(() => ({ forEach: () => {} })),
+      // The product lists as read for the shop pages (at most a minute old, lib/live-lists.js).
+      const [prodRows, apparelRows, pricingSnap] = await Promise.all([
+        listCollection("products"),
+        listCollection("apparel_products").catch(() => []),
         adminDb.collection("settings").doc("pricing").get().catch(() => null)
       ]);
 
@@ -134,10 +149,9 @@ async function getFeaturedProducts(homeCategories) {
         }
       }
       
-      prodSnap.forEach(doc => {
-        const data = doc.data();
+      prodRows.forEach(({ id, ...data }) => {
         if (isShownPrintProduct(data)) {
-          allProducts.push({ id: doc.id, isApparel: false, ...data });
+          allProducts.push({ id, isApparel: false, ...data });
         }
       });
 
@@ -147,11 +161,10 @@ async function getFeaturedProducts(homeCategories) {
         allProducts = withLocalStartingPrices(allProducts, Object.fromEntries(local));
       }
 
-      apparelSnap.forEach(doc => {
-        const data = doc.data();
+      apparelRows.forEach(({ id, ...data }) => {
         if (data.isVisible !== false) {
           allProducts.push({ 
-            id: doc.id, 
+            id, 
             isApparel: true, 
             ...data,
             image: getProductImage(data)
@@ -240,22 +253,16 @@ const HOME_APPAREL_TILES = [
 ];
 
 /** Apparel for the home page: { tiles, products } (shop cards, prices as on /apparel). */
+// Built from the shop's apparel data and remembered with it (lib/apparel-browse.js), so the work on
+// 470 products runs once per list read, not for every visitor.
 async function getApparelHome() {
-  const items = [];
-  try {
-    const [list, settings] = await Promise.all([listSsProducts(), getSsSettings()]);
-    for (const p of list) if (p.isVisible !== false) items.push(toPublicSsProduct(p, settings));
-  } catch (e) {
-    console.warn("[home] S&S apparel unavailable:", e.message);
-  }
-  if (adminDb) {
-    try {
-      const snap = await adminDb.collection("apparel_products").get();
-      snap.forEach((d) => { if (d.data().isVisible !== false) items.push(JSON.parse(JSON.stringify({ id: d.id, ...d.data() }, (k, x) => (x && typeof x === "object" && typeof x.toDate === "function" ? x.toDate().toISOString() : x)))); });
-    } catch (e) {
-      console.warn("[home] apparel products unavailable:", e.message);
-    }
-  }
+  const sources = await loadApparelSources();
+  return remembered("home", sources, async () => buildApparelHome(sources));
+}
+
+function buildApparelHome({ ss, inHouse }) {
+  const items = ss.map((s) => s.pub);
+  for (const p of inHouse) items.push(JSON.parse(JSON.stringify(p, (k, x) => (x && typeof x === "object" && typeof x.toDate === "function" ? x.toDate().toISOString() : x))));
   const cards = items.map((p) => {
     const views = p.garmentViews || p.apparelViews || {};
     const t = getApparelCardPricing(p);
@@ -294,6 +301,12 @@ async function getApparelHome() {
 }
 
 export default async function Home() {
+  // The apparel part doesn't depend on the categories: both are read side by side.
+  // The apparel part and the admin's featured picks don't depend on the categories: all three are
+  // read side by side.
+  const apparelPromise = getApparelHome();
+  apparelPromise.catch(() => {});
+  const featuredSetting = getFeaturedSetting();
   const categories = await getCategories();
   
   // Filter categories to show on home and sort by home page display order
@@ -305,7 +318,7 @@ export default async function Home() {
       return orderA - orderB;
     });
 
-  const [featuredProducts, apparel] = await Promise.all([getFeaturedProducts(homeCategories), getApparelHome()]);
+  const [featuredProducts, apparel] = await Promise.all([getFeaturedProducts(homeCategories, featuredSetting), apparelPromise]);
 
   return <HomeClient categories={homeCategories} featuredProducts={featuredProducts} apparel={apparel} />;
 }

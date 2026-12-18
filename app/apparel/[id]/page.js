@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, use } from "react";
+import { useCallback, useEffect, useState, use } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { db } from "@/lib/firebase";
@@ -28,6 +28,8 @@ import { getApparelCardPricing } from "@/lib/apparel-pricing";
 import { getProductImage } from "@/lib/product-image";
 import { useAuth } from "@/lib/auth-context";
 import { ProductBreadcrumbs, ProductSsrSummary, useInitialProduct } from "@/components/InitialProduct";
+import { dropHandedColor, isHydrated, takeHandedColor } from "@/lib/search-handoff";
+import { DEFAULT_FULFILLMENT, resolveFulfillment } from "@/lib/fulfillment";
 
 // A cart line's sizes as the designer keeps them ({ S: 5, M: 0, ... }).
 function editLineSizes(line) {
@@ -84,12 +86,35 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
   const { isAdmin } = useAuth();
 
 
-  const [product, setProduct] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const initialProduct = useInitialProduct(); // from the server layout (SEO summary)
+  const initialProduct = useInitialProduct(); // from the server layout (SEO summary + the whole product)
+  // The server layout sends the whole product, so the design studio is drawn straight away (no
+  // summary first, then a swap to the studio once the browser had downloaded it again).
+  const serverProduct = initialProduct?.full && String(initialProduct.full.id) === String(productId) ? initialProduct.full : null;
+  const [product, setProduct] = useState(serverProduct);
+  const [loading, setLoading] = useState(!serverProduct);
   const [error, setError] = useState("");
   const [relatedProducts, setRelatedProducts] = useState([]);
-  const [headerColor, setHeaderColor] = useState(initialColorName);
+  // A colour picked by the site search ("white hoodie" -> White), handed over without the address
+  // (lib/search-handoff.js). Opened from the search (a click inside the app), it is read before the
+  // designer first draws, so the designer starts in it. On a page the browser loads itself (a
+  // refresh), it can only be read after the server-drawn page has started, so the designer is
+  // redrawn once in it.
+  const [handedColor, setHandedColor] = useState(() => (!initialColorName && !editId && isHydrated() ? takeHandedColor(productId) : ""));
+  const [headerColor, setHeaderColor] = useState(initialColorName || handedColor);
+  useEffect(() => {
+    if (handedColor || initialColorName || editId) return;
+    const name = takeHandedColor(productId);
+    if (!name) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read the browser hand-off once after mount
+    setHandedColor(name);
+    setHeaderColor(name);
+  }, [productId, initialColorName, editId, handedColor]);
+  // The customer picked another colour: a refresh no longer goes back to the searched one.
+  const changeColor = useCallback((name) => {
+    setHeaderColor(name);
+    if (handedColor && name && name !== handedColor) dropHandedColor(productId);
+  }, [handedColor, productId]);
+  const startColorName = handedColor || initialColorName;
 
   // Fetch apparel product from `apparel_products` collection
   useEffect(() => {
@@ -143,7 +168,7 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
             }
           }
           if (!effectiveFulfillment || effectiveFulfillment === "inherit") {
-            effectiveFulfillment = "shipping_only";
+            effectiveFulfillment = DEFAULT_FULFILLMENT;
           }
 
           setProduct({ ...rawProduct, fulfillmentOption: effectiveFulfillment });
@@ -156,10 +181,10 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
       }
     }
 
-    if (productId) {
+    if (productId && !serverProduct) {
       fetchApparelProduct();
     }
-  }, [productId]);
+  }, [productId, serverProduct]);
 
   // Fetch related apparel products in the same category
   useEffect(() => {
@@ -205,7 +230,7 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
       originalPrice: mockupCartPayload.originalPrice,
       saleDiscountPercent: mockupCartPayload.saleDiscountPercent,
       ...mockupCartPayload,
-      fulfillmentOption: product.fulfillmentOption || "shipping_only",
+      fulfillmentOption: resolveFulfillment(product.fulfillmentOption),
       isApparel: true,
       isCustom: true
     };
@@ -377,17 +402,17 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
             </p>
           )}
           <ApparelVisualCustomizer
-            key={startLine ? `edit-${startLine.id}` : "new"}
+            key={startLine ? `edit-${startLine.id}` : `new-${handedColor}`}
             product={product}
             onAddToCart={handleApparelAddToCart}
-            initialColorName={startLine ? (startLine.color?.name || initialColorName) : initialColorName}
+            initialColorName={startLine ? (startLine.color?.name || initialColorName) : startColorName}
             initialQuantities={startLine ? editLineSizes(startLine) : null}
             initialMethod={startLine?.decorationMethod || ""}
             initialInkColors={startLine?.inkColors ?? null}
             initialLogosBySide={startLine ? editLineLogos(startLine) : null}
             initialNotes={startLine?.internalNotes || ""}
             editing={Boolean(editLine)}
-            onColorChange={setHeaderColor}
+            onColorChange={changeColor}
             intro={productIntro}
             belowPhoto={photoNote}
             priceHint={{ startPrice: singlePrice || (hasSale ? salePrice : startingPrice), savePct: hasSale ? headerSavePct : 0, saveQty: headerSaveQty }}

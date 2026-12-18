@@ -198,7 +198,7 @@ export default function DecorationSettings({ settings, onSave }) {
           <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Embroidery</h2>
           <p style={{ fontSize: "0.85rem", color: "#64748B", margin: "0.25rem 0 0" }}>
             Your cost per piece, per embroidered location, by stitch count and quantity. Stitches are estimated from the logo size the
-            customer sets (square inches × stitches per sq in). Price = cost × markup. Setup is charged per design (location).
+            customer sets (square inches × stitches per sq in), never fewer than the minimum stitches charged. Price = cost × markup. Setup is charged per design (location).
           </p>
         </div>
         <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
@@ -206,6 +206,7 @@ export default function DecorationSettings({ settings, onSave }) {
           {field("Minimum order", numberInput(emb.minQty, (v) => setEmb({ ...emb, minQty: v }), { min: 1 }))}
           {field("Markup (×)", numberInput(emb.markup, (v) => setEmb({ ...emb, markup: v }), { min: 1, step: "0.1" }))}
           {field("Stitches per sq in", numberInput(emb.stitchesPerSqIn, (v) => setEmb({ ...emb, stitchesPerSqIn: v }), { min: 100 }))}
+          {field("Minimum stitches charged", numberInput(emb.minStitches, (v) => setEmb({ ...emb, minStitches: v }), { min: 0, step: "100", title: "A smaller logo is priced as this many stitches (home and product page prices are for 9,000 stitches)" }))}
           {field("Above table, per 1,000 ($ cost)", numberInput(emb.extraPer1000, (v) => setEmb({ ...emb, extraPer1000: v }), { min: 0, step: "0.01" }))}
           {field("Contact us from (pcs)", numberInput(emb.contactFromQty, (v) => setEmb({ ...emb, contactFromQty: v }), { min: 1 }))}
         </div>

@@ -2,8 +2,9 @@
 
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { sortSizes } from "@/lib/size-order";
-import { apparelSetup } from "@/lib/apparel-pricing";
+import { apparelSetup, inHouseVolumeTiers } from "@/lib/apparel-pricing";
 import { estimatedReadyYmd, formatYmd, turnaroundFor } from "@/lib/turnaround";
+import { defaultSizeQuantities, ssQuoteBodyString } from "@/lib/apparel-start";
 import { 
   Shirt, 
   Ruler, 
@@ -43,9 +44,46 @@ import { computeLayout, resolveScale, placementFromCenter, clampCenter, canvasAs
 import { useAuth } from "@/lib/auth-context";
 import { db } from "@/lib/firebase";
 import { doc, updateDoc } from "firebase/firestore";
+import UploadProgress, { useArtworkUpload, ARTWORK_ACCEPT } from "@/components/UploadProgress";
+import { uploadArtwork } from "@/lib/upload-artwork";
+import { checkArtwork } from "@/lib/upload-rules";
+import { isLocalPreview, isUploadLink, logosForCart, logoFileUrl, restoredLogo } from "@/lib/upload-links";
+
+// Shown when a logo restored from the cart has expired on our file storage.
+const EXPIRED_LOGO_MESSAGE = "Your uploaded logo has expired. Please remove it and upload it again.";
 
 // Logos per order, all sides together: the same limit as the server's quote (lib/ss-catalog.js MAX_LOGOS).
 const MAX_LOGOS_PER_ORDER = 12;
+
+// S&S: the price summary of one quote (the server applies the volume tier; these fields only show it).
+function ssSummaryOf(q, { basePrice, activeTier, isEmbroidery }) {
+  const ssTierPct = q?.tierDiscountPercent || 0;
+  return {
+    basePrice,
+    hasSale: false,
+    saleDiscountPercent: null,
+    tierDiscountPercent: ssTierPct,
+    activeTier: ssTierPct > 0 ? activeTier : null,
+    effectiveDiscountPercent: ssTierPct,
+    hasDiscount: ssTierPct > 0,
+    regularUnitPrice: q?.regularAverageUnitPrice || q?.averageUnitPrice || 0,
+    regularGrandTotal: q?.regularGrandTotal || q?.grandTotal || 0,
+    locationUpcharge: 0,
+    totalSizeUpcharges: 0,
+    effectiveUnitPrice: q?.averageUnitPrice || 0,
+    garmentsSubtotal: q?.garmentsSubtotal || 0,
+    embroiderySetupFee: q?.embroiderySetupFee || 0,
+    isEmbroidery,
+    setupFee: q?.setupFee || 0,
+    setupLabel: q?.setupLabel || "",
+    decoration: q?.decoration || null,
+    grandTotal: q?.grandTotal || 0,
+    unitPriceBySize: q?.unitPriceBySize || {},
+    oversize: q?.oversize || [],
+    surchargePerGarment: q?.surchargePerGarment || 0,
+    includedPrintArea: q?.includedPrintArea || null,
+  };
+}
 
 const DEFAULT_SIZES = [
   { name: "S", priceUpcharge: 0 },
@@ -247,16 +285,10 @@ export default function ApparelVisualCustomizer({
   // Size quantities map: { S: 5, M: 10, L: 10, ... }
   const [sizeQuantities, setSizeQuantities] = useState(() => {
     if (initialQuantities) return initialQuantities;
-    const initialMap = {};
     const firstColor = (initialColorName && availableColors.find((c) => String(c.name).toLowerCase() === String(initialColorName).toLowerCase())) || availableColors[0];
-    const sizesInColor = availableSizes.filter((s) => sizeAvailableIn(firstColor, s.name)).length;
-    availableSizes.filter((s) => sizeAvailableIn(firstColor, s.name)).forEach((s, idx) => {
-      // Pre-fill first couple sizes to reach MOQ for pleasant initial state
-      if (idx === 0) initialMap[s.name] = sizesInColor === 1 ? moq : Math.ceil(moq / 2);
-      else if (idx === 1) initialMap[s.name] = Math.floor(moq / 2);
-      else initialMap[s.name] = 0;
-    });
-    return initialMap;
+    // Pre-fill the first couple of sizes to reach the minimum (lib/apparel-start.js; the server
+    // prices this same starting order for the first page load).
+    return defaultSizeQuantities({ sizes: availableSizes, color: firstColor, moq, isSs: isSsProduct });
   });
 
   // Sides with a photo (front / back): viewable in step 1, and both open for a logo in step 2.
@@ -308,9 +340,10 @@ export default function ApparelVisualCustomizer({
   const [exportingMockup, setExportingMockup] = useState(false);
 
   // Multi-logo state per side: { front: [ ... ], back: [ ... ] }
+  // Logos from a saved cart line keep their permanent link (fileUrl) and show a preview of it.
   const [logosBySide, setLogosBySide] = useState(() => ({
-    front: Array.isArray(initialLogosBySide?.front) ? initialLogosBySide.front : [],
-    back: Array.isArray(initialLogosBySide?.back) ? initialLogosBySide.back : []
+    front: Array.isArray(initialLogosBySide?.front) ? initialLogosBySide.front.map(restoredLogo) : [],
+    back: Array.isArray(initialLogosBySide?.back) ? initialLogosBySide.back.map(restoredLogo) : []
   }));
 
   // The print location follows the artwork: a logo on one side prints that side only, logos on
@@ -328,6 +361,66 @@ export default function ApparelVisualCustomizer({
   const [selectedLogoId, setSelectedLogoId] = useState(null);
   const [uploadingLogoSide, setUploadingLogoSide] = useState(null);
   const fileInputRef = useRef(null);
+  // Logo uploads go straight to our file storage (lib/upload-artwork.js) with a progress bar.
+  const logoUp = useArtworkUpload({ purpose: "logo" });
+  const uploadingLogoIdRef = useRef(null);
+
+  // Local blob: copies of logo files, for an instant preview that is safe to draw on a canvas.
+  // Each one is released when its logo goes away or the designer closes.
+  const blobUrlsRef = useRef(new Set());
+  const makeBlobUrl = useCallback((blob) => {
+    const url = URL.createObjectURL(blob);
+    blobUrlsRef.current.add(url);
+    return url;
+  }, []);
+  const dropBlobUrl = useCallback((url) => {
+    if (!url || !blobUrlsRef.current.has(url)) return;
+    blobUrlsRef.current.delete(url);
+    URL.revokeObjectURL(url);
+  }, []);
+  useEffect(() => {
+    const urls = blobUrlsRef.current;
+    return () => { urls.forEach((u) => URL.revokeObjectURL(u)); urls.clear(); };
+  }, []);
+
+  // Logos restored from a cart line whose file is gone (an unpaid upload is kept 30 days): the
+  // customer is asked to upload them again, and the design can't go back to the cart with them.
+  const [deadLogoIds, setDeadLogoIds] = useState(() => new Set());
+  const hasDeadLogo = ["front", "back"].some((side) => (logosBySide[side] || []).some((l) => deadLogoIds.has(l.id)));
+
+  // Logos restored from a cart line point at our file link (a redirect to the storage bucket).
+  // Fetch each once into a local copy, so the canvas snapshot and the PNG export can draw it.
+  useEffect(() => {
+    let cancelled = false;
+    const restored = ["front", "back"].flatMap((side) => (logosBySide[side] || [])
+      .filter((l) => isUploadLink(l.imageUrl) && !isLocalPreview(l.imageUrl))
+      .map((l) => ({ id: l.id, src: l.imageUrl })));
+    restored.forEach(async ({ id, src }) => {
+      try {
+        const res = await fetch(src);
+        if (res.status === 404 || res.status === 410) {
+          if (!cancelled) setDeadLogoIds((prev) => new Set([...prev, id]));
+          return;
+        }
+        if (!res.ok) return;
+        const blob = await res.blob();
+        if (cancelled) return;
+        const local = makeBlobUrl(blob);
+        setLogosBySide((prev) => {
+          const next = {};
+          for (const [side, list] of Object.entries(prev)) {
+            next[side] = (list || []).map((l) => (l.id === id && l.imageUrl === src ? { ...l, imageUrl: local } : l));
+          }
+          return next;
+        });
+      } catch {
+        // The preview keeps showing the link itself; only the canvas snapshot may miss this logo.
+      }
+    });
+    return () => { cancelled = true; };
+    // Once, for the logos the designer opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Viewport container width & image aspect ratio
   const containerRef = useRef(null);
@@ -415,12 +508,13 @@ export default function ApparelVisualCustomizer({
   // their own quantity steps with no garment discount); use the chosen method's.
   const methodTiers = isSsProduct ? product.tieredPricingByMethod?.[decoMethod] : null;
   const tieredPricing = useMemo(() => {
-    const list = Array.isArray(methodTiers) && methodTiers.length > 0 ? methodTiers : product.tieredPricing;
+    // In-house embroidered products never follow volume tiers (lib/apparel-pricing.js).
+    const list = Array.isArray(methodTiers) && methodTiers.length > 0 ? methodTiers : isSsProduct ? product.tieredPricing : inHouseVolumeTiers(product);
     if (Array.isArray(list) && list.length > 0) {
       return [...list].sort((a, b) => (Number(a.minQty) || 0) - (Number(b.minQty) || 0));
     }
     return null;
-  }, [methodTiers, product.tieredPricing]);
+  }, [methodTiers, product, isSsProduct]);
 
   // Active Tier matching total quantity
   const activeTier = useMemo(() => {
@@ -466,20 +560,12 @@ export default function ApparelVisualCustomizer({
   // S&S: the server prices the order (garments + decoration); only final prices come back.
   const ssQuoteBody = useMemo(() => {
     if (!isSsProduct) return "";
-    const sizes = Object.fromEntries(Object.entries(sizeQuantities).filter(([, q]) => (parseInt(q) || 0) > 0));
     // Each logo's size, centre and turn: oversize is priced on the combined area of the logos on a side.
     const logos = activeSides.flatMap((side) => (logosBySide[side] || []).map((l) => ({
       side, widthIn: l.widthIn || 6, heightIn: l.heightIn || 5, colors: inkColors,
       rotationDeg: l.rotationDeg || 0, placement: { offsetXIn: l.offsetXIn, offsetYIn: l.offsetYIn },
     })));
-    return JSON.stringify({
-      productId: product.id,
-      colorName: selectedColor?.name,
-      sizeQuantities: sizes,
-      logos,
-      method: decoMethod,
-      ...(decoMethod === "screen" ? { inkColors } : {}),
-    });
+    return ssQuoteBodyString({ productId: product.id, colorName: selectedColor?.name, sizeQuantities, logos, method: decoMethod, inkColors });
   }, [isSsProduct, product.id, selectedColor, sizeQuantities, activeSides, logosBySide, decoMethod, inkColors]);
   const [ssQuote, setSsQuote] = useState({ key: "", data: null, error: "" });
   useEffect(() => {
@@ -547,33 +633,8 @@ export default function ApparelVisualCustomizer({
   // Compute weighted price including size upcharges, location upcharges, tier/sale discount, and embroidery setup fee
   const pricingSummary = useMemo(() => {
     if (isSsProduct) {
-      const q = ssQuoteCurrent?.data || null;
-      // Volume tier discount is applied by the server; these fields only display it.
-      const ssTierPct = q?.tierDiscountPercent || 0;
       return {
-        basePrice,
-        hasSale: false,
-        saleDiscountPercent: null,
-        tierDiscountPercent: ssTierPct,
-        activeTier: ssTierPct > 0 ? activeTier : null,
-        effectiveDiscountPercent: ssTierPct,
-        hasDiscount: ssTierPct > 0,
-        regularUnitPrice: q?.regularAverageUnitPrice || q?.averageUnitPrice || 0,
-        regularGrandTotal: q?.regularGrandTotal || q?.grandTotal || 0,
-        locationUpcharge: 0,
-        totalSizeUpcharges: 0,
-        effectiveUnitPrice: q?.averageUnitPrice || 0,
-        garmentsSubtotal: q?.garmentsSubtotal || 0,
-        embroiderySetupFee: q?.embroiderySetupFee || 0,
-        isEmbroidery,
-        setupFee: q?.setupFee || 0,
-        setupLabel: q?.setupLabel || "",
-        decoration: q?.decoration || null,
-        grandTotal: q?.grandTotal || 0,
-        unitPriceBySize: q?.unitPriceBySize || {},
-        oversize: q?.oversize || [],
-        surchargePerGarment: q?.surchargePerGarment || 0,
-        includedPrintArea: q?.includedPrintArea || null,
+        ...ssSummaryOf(ssQuoteCurrent?.data || null, { basePrice, activeTier, isEmbroidery }),
         ssPending: !ssQuoteCurrent,
         ssError: ssQuoteCurrent?.error || "",
       };
@@ -621,16 +682,23 @@ export default function ApparelVisualCustomizer({
       grandTotal
     };
   }, [basePrice, selectedPrintLocation, sizeQuantities, availableSizes, totalQuantity, hasSale, saleDiscountPercent, tierDiscountPercent, activeTier, effectiveDiscountPercent, hasDiscount, inHouseSetup.fee, inHouseSetup.label, isEmbroidery, isSsProduct, ssQuoteCurrent]);
-  // Step bar price: the live quote, else the last one, else the page's starting price (first load).
+  // Step bar price: the live quote, else (faded, while a new quote loads) the last one, else the
+  // starting order the server priced for the first page load, else the page's starting price.
+  // Its badges and notes come from that same quote, so the price area keeps its size meanwhile.
   const shownPending = isSsProduct && pricingSummary.ssPending;
+  const startQuote = product.startQuote && product.startQuote.key === ssQuoteBody ? product.startQuote.data : null;
+  const shownQuote = shownPending ? (ssQuote.data || startQuote) : null;
+  const shownSummary = shownQuote ? { ...pricingSummary, ...ssSummaryOf(shownQuote, { basePrice, activeTier, isEmbroidery }) } : pricingSummary;
   const shownUnitPrice = shownPending
-    ? (Number(ssQuote.data?.averageUnitPrice) || Number(priceHint?.startPrice) || 0)
+    ? (Number(shownQuote?.averageUnitPrice) || Number(priceHint?.startPrice) || 0)
     : pricingSummary.effectiveUnitPrice;
   // What the price covers, for the sides that have artwork (front + back once both have a logo).
   const twoSided = activeSides.length === 2;
   const includedText = (isSsProduct ? decoMethod === "embroidery" : isEmbroidery)
     ? (twoSided ? "2-sided embroidery included" : "embroidery included")
     : `${twoSided ? "2-sided printing" : "printing"} included${isSsProduct && decoMethod === "dtf" ? ", no setup fee" : ""}`;
+  // A logo still uploading: its file link isn't known yet, so it can't go in the cart.
+  const logoUploading = logoUp.busy || Object.values(logosBySide).some((list) => (list || []).some((l) => l.uploading));
   const ssPriceBlocked = isSsProduct && (pricingSummary.ssPending || Boolean(pricingSummary.ssError) || pricingSummary.grandTotal <= 0);
 
   // S&S: choosing a colour clears quantities for sizes that colour isn't made in.
@@ -864,70 +932,100 @@ export default function ApparelVisualCustomizer({
     });
   };
 
-  // Add a new logo to the current side
+  // Patch one logo, wherever it is (the customer may switch sides while it uploads).
+  const patchLogoById = (logoId, patch) => {
+    setLogosBySide((prev) => {
+      const next = {};
+      for (const [side, list] of Object.entries(prev)) next[side] = (list || []).map((l) => (l.id === logoId ? { ...l, ...patch } : l));
+      return next;
+    });
+  };
+
+  // Add a new logo to the current side. It shows straight away from a local copy of the file while
+  // the file uploads (progress bar under the button); the order keeps the uploaded file's link.
   const handleAddLogoFile = async (file) => {
+    if (fileInputRef.current) fileInputRef.current.value = "";
     if (!file) return;
     // Same limit as the server's quote (lib/ss-catalog.js MAX_LOGOS): every logo is priced.
     const logoCount = Object.values(logosBySide).reduce((n, list) => n + (list?.length || 0), 0);
     if (logoCount >= MAX_LOGOS_PER_ORDER) {
       alert(`Up to ${MAX_LOGOS_PER_ORDER} logos per order. Please remove one before adding another.`);
-      if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
-    setUploadingLogoSide(currentEditingSide);
-
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to upload logo.");
-
-      // Calculate initial dimensions based on image aspect ratio
-      const img = new Image();
-      img.src = data.url;
-      await new Promise(r => { img.onload = r; img.onerror = r; });
-      const aspect = (img.naturalHeight && img.naturalWidth) ? (img.naturalHeight / img.naturalWidth) : 0.833;
-
-      const initialBaseW = maxAllowedLogoSizeIn ? Math.min(6, maxAllowedLogoSizeIn) : 6;
-      const baseWidthIn = initialBaseW;
-      let baseHeightIn = Math.round(baseWidthIn * aspect * 10) / 10 || 5;
-      if (maxAllowedLogoSizeIn && baseHeightIn > maxAllowedLogoSizeIn) {
-        baseHeightIn = maxAllowedLogoSizeIn;
-      }
-
-      const currentList = logosBySide[currentEditingSide] || [];
-      const newLogo = {
-        id: `logo-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-        label: `Logo ${currentList.length + 1}`,
-        imageUrl: data.url,
-        fileName: file.name,
-        widthIn: baseWidthIn,
-        heightIn: baseHeightIn,
-        aspect, // height ÷ width of the artwork: typing W or H keeps the logo's proportions
-        rotationDeg: 0,
-        positionX: 0.5,
-        positionY: 0.35,
-        offsetXIn: 0,
-        offsetYIn: 7.99
-      };
-
-      setLogosBySide(prev => ({
-        ...prev,
-        [currentEditingSide]: [...(prev[currentEditingSide] || []), newLogo]
-      }));
-      setSelectedLogoId(newLogo.id);
-    } catch (err) {
-      alert("Error adding logo: " + err.message);
-    } finally {
-      setUploadingLogoSide(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+    // A file we can't take (wrong type, too big): the progress bar says why, no preview.
+    if (!checkArtwork({ size: file.size, type: file.type, name: file.name }).ok) {
+      await logoUp.upload(file);
+      return;
     }
+
+    const side = currentEditingSide;
+    const logoId = `logo-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`;
+    setUploadingLogoSide(side);
+    uploadingLogoIdRef.current = logoId;
+    const uploading = logoUp.upload(file);
+
+    // Calculate initial dimensions based on image aspect ratio (a PDF can't be measured: 0.833).
+    const previewUrl = makeBlobUrl(file);
+    const img = new Image();
+    img.src = previewUrl;
+    await new Promise(r => { img.onload = r; img.onerror = r; });
+    const aspect = (img.naturalHeight && img.naturalWidth) ? (img.naturalHeight / img.naturalWidth) : 0.833;
+
+    const initialBaseW = maxAllowedLogoSizeIn ? Math.min(6, maxAllowedLogoSizeIn) : 6;
+    const baseWidthIn = initialBaseW;
+    let baseHeightIn = Math.round(baseWidthIn * aspect * 10) / 10 || 5;
+    if (maxAllowedLogoSizeIn && baseHeightIn > maxAllowedLogoSizeIn) {
+      baseHeightIn = maxAllowedLogoSizeIn;
+    }
+
+    const newLogo = {
+      id: logoId,
+      label: `Logo ${(logosBySide[side] || []).length + 1}`,
+      imageUrl: previewUrl, // local copy: instant, and safe to draw on a canvas
+      fileUrl: "", // the uploaded file's permanent link, once the upload is done
+      uploading: true,
+      fileName: file.name,
+      widthIn: baseWidthIn,
+      heightIn: baseHeightIn,
+      aspect, // height ÷ width of the artwork: typing W or H keeps the logo's proportions
+      rotationDeg: 0,
+      positionX: 0.5,
+      positionY: 0.35,
+      offsetXIn: 0,
+      offsetYIn: 7.99
+    };
+
+    // The upload may already have failed (e.g. an unsafe SVG): then no logo is added.
+    let finished = null;
+    let art = null;
+    uploading.then((a) => { finished = true; art = a; });
+    await Promise.resolve();
+    if (finished && !art) {
+      dropBlobUrl(previewUrl);
+      if (uploadingLogoIdRef.current === logoId) { uploadingLogoIdRef.current = null; setUploadingLogoSide(null); }
+      return;
+    }
+
+    setLogosBySide(prev => ({
+      ...prev,
+      [side]: [...(prev[side] || []), newLogo]
+    }));
+    setSelectedLogoId(logoId);
+
+    art = await uploading;
+    if (uploadingLogoIdRef.current === logoId) { uploadingLogoIdRef.current = null; setUploadingLogoSide(null); }
+    if (art) {
+      patchLogoById(logoId, { fileUrl: art.url, fileName: art.name, uploading: false });
+      return;
+    }
+    // Failed or cancelled: the progress bar says so; take the logo back off the garment.
+    setLogosBySide((prev) => {
+      const next = {};
+      for (const [s2, list] of Object.entries(prev)) next[s2] = (list || []).filter((l) => l.id !== logoId);
+      return next;
+    });
+    setSelectedLogoId((cur) => (cur === logoId ? null : cur));
+    dropBlobUrl(previewUrl);
   };
 
   // Update logo properties with maximum allowed size validation
@@ -974,6 +1072,10 @@ export default function ApparelVisualCustomizer({
 
   // Remove a logo
   const handleRemoveLogo = (logoId) => {
+    // Still uploading: stop the upload (the logo is taken off when it reports "cancelled").
+    if (uploadingLogoIdRef.current === logoId) logoUp.cancel();
+    const removed = (logosBySide[currentEditingSide] || []).find((l) => l.id === logoId);
+    if (removed && isLocalPreview(removed.imageUrl)) dropBlobUrl(removed.imageUrl);
     setLogosBySide(prev => {
       const sideList = prev[currentEditingSide] || [];
       const nextList = sideList.filter(item => item.id !== logoId);
@@ -1125,7 +1227,7 @@ export default function ApparelVisualCustomizer({
             }
           }
 
-          // Try uploading snapshot to Cloudinary via /api/upload
+          // Upload the snapshot to our file storage (no progress bar: it's small and quick).
           canvas.toBlob(async (blob) => {
             if (!blob) {
               resolve(garmentImgSrc);
@@ -1133,21 +1235,11 @@ export default function ApparelVisualCustomizer({
             }
 
             try {
-              const formData = new FormData();
-              formData.append("file", blob, `mockup-${sideKey}-${Date.now()}.jpg`);
-              const upRes = await fetch("/api/upload", {
-                method: "POST",
-                body: formData,
-              });
-              if (upRes.ok) {
-                const upData = await upRes.json();
-                if (upData.url) {
-                  resolve(upData.url);
-                  return;
-                }
-              }
+              const art = await uploadArtwork(new File([blob], `mockup-${sideKey}-${Date.now()}.jpg`, { type: "image/jpeg" }), { purpose: "mockup" });
+              resolve(art.url);
+              return;
             } catch (upErr) {
-              console.warn("Could not upload composite snapshot to cloud:", upErr);
+              console.warn("Could not upload composite snapshot:", upErr?.message || upErr);
             }
 
             // Fallback to garment image src if cloud upload failed - NEVER return multi-megabyte base64
@@ -1166,6 +1258,11 @@ export default function ApparelVisualCustomizer({
   // Final Add to Cart
   const handleFinalAddToCart = async () => {
     if (ssPriceBlocked) return; // S&S: only add a price the server confirmed for this exact order
+    if (logoUploading) return; // the logo's file must be uploaded first (the button says so)
+    if (hasDeadLogo) {
+      alert(EXPIRED_LOGO_MESSAGE);
+      return;
+    }
     setSubmittingToCart(true);
 
     try {
@@ -1182,7 +1279,7 @@ export default function ApparelVisualCustomizer({
         sideLogos.forEach(logo => {
           artworkFiles.push({
             name: logo.label || `${side.toUpperCase()} Logo`,
-            url: logo.imageUrl,
+            url: logoFileUrl(logo), // the uploaded file's permanent link (never the local preview)
             side: side,
             widthIn: logo.widthIn || 6,
             heightIn: logo.heightIn || 5,
@@ -1248,7 +1345,7 @@ export default function ApparelVisualCustomizer({
         // Visual placements & raw artwork for manufacturing
         artworkFiles,
         mockupSnapshots,
-        placementMetadata: logosBySide
+        placementMetadata: logosForCart(logosBySide)
       };
 
       onAddToCart(cartPayload);
@@ -1349,14 +1446,14 @@ export default function ApparelVisualCustomizer({
           {/* Live price per piece for the current choice (the order total is in the cart). While a new
               quote loads, the last price (or the page's starting price) stays, faded. */}
           <div className="avc-total-price" style={{ display: "flex", alignItems: "baseline", justifyContent: "flex-end", gap: "0.4rem", flexWrap: "wrap" }}>
-            {pricingSummary.hasDiscount && (
+            {shownSummary.hasDiscount && (
               <span style={{ fontSize: "0.7rem", fontWeight: 800, color: "#15803D", backgroundColor: "#DCFCE7", padding: "0.1rem 0.4rem", borderRadius: "4px", alignSelf: "center" }}>
-                -{pricingSummary.effectiveDiscountPercent}%
+                -{shownSummary.effectiveDiscountPercent}%
               </span>
             )}
-            {pricingSummary.hasDiscount && pricingSummary.regularUnitPrice > pricingSummary.effectiveUnitPrice && (
+            {shownSummary.hasDiscount && shownSummary.regularUnitPrice > shownSummary.effectiveUnitPrice && (
               <span style={{ fontSize: "0.95rem", textDecoration: "line-through", color: "#94A3B8", fontWeight: 700 }}>
-                ${pricingSummary.regularUnitPrice.toFixed(2)}
+                ${shownSummary.regularUnitPrice.toFixed(2)}
               </span>
             )}
             <span style={{ fontSize: "1.75rem", fontWeight: 800, color: "#0F172A", lineHeight: 1.1, opacity: shownPending ? 0.45 : 1, transition: "opacity 0.15s" }}>
@@ -1378,29 +1475,34 @@ export default function ApparelVisualCustomizer({
               Save up to {priceHint.savePct}% at {priceHint.saveQty}+ pcs
             </span>
           )}
+          {hasDeadLogo && (
+            <span role="alert" style={{ fontSize: "0.7rem", color: "#DC2626", fontWeight: 700, display: "block" }}>
+              {EXPIRED_LOGO_MESSAGE}
+            </span>
+          )}
           {isSsProduct && pricingSummary.ssError && (
             <span role="alert" style={{ fontSize: "0.7rem", color: "#DC2626", fontWeight: 700, display: "block" }}>
               {pricingSummary.ssError}
             </span>
           )}
-          {isSsProduct && pricingSummary.surchargePerGarment > 0 && (
+          {isSsProduct && shownSummary.surchargePerGarment > 0 && (
             <span style={{ fontSize: "0.7rem", color: "#B45309", fontWeight: 700, display: "block" }}>
-              Incl. ${pricingSummary.surchargePerGarment.toFixed(2)} per garment for oversize artwork
+              Incl. ${shownSummary.surchargePerGarment.toFixed(2)} per garment for oversize artwork
             </span>
           )}
           {!isSsProduct && pricingSummary.isEmbroidery && pricingSummary.embroiderySetupFee > 0 && (
             <span style={{ fontSize: "0.68rem", color: "#7C3AED", fontWeight: 700, display: "block" }}>
-              Incl. ${pricingSummary.embroiderySetupFee.toFixed(2)} embroidery setup{pricingSummary.setupLabel ? ` (${pricingSummary.setupLabel})` : ""}
+              Incl. ${pricingSummary.embroiderySetupFee.toFixed(2)} embroidery setup{shownSummary.setupLabel ? ` (${shownSummary.setupLabel})` : ""}
             </span>
           )}
-          {isSsProduct && pricingSummary.setupFee > 0 && (
+          {isSsProduct && shownSummary.setupFee > 0 && (
             <span style={{ fontSize: "0.68rem", color: "#7C3AED", fontWeight: 700, display: "block" }}>
-              Incl. ${pricingSummary.setupFee.toFixed(2)} one-time setup ({pricingSummary.setupLabel})
+              Incl. ${shownSummary.setupFee.toFixed(2)} one-time setup ({shownSummary.setupLabel})
             </span>
           )}
-          {isSsProduct && decoMethod === "embroidery" && pricingSummary.decoration?.length > 0 && (
+          {isSsProduct && decoMethod === "embroidery" && shownSummary.decoration?.length > 0 && (
             <span style={{ fontSize: "0.68rem", color: "#64748B", fontWeight: 600, display: "block" }}>
-              Priced at up to {pricingSummary.decoration.map((d) => `${Number(d.stitchBand || d.stitches).toLocaleString()} stitches ${d.side}`).join(" · ")}
+              Priced at up to {shownSummary.decoration.map((d) => `${Number(d.stitchBand || d.stitches).toLocaleString()} stitches ${d.side}`).join(" · ")}
             </span>
           )}
         </div>
@@ -2509,9 +2611,9 @@ export default function ApparelVisualCustomizer({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/png,image/jpeg,image/svg+xml,application/pdf"
+                accept={ARTWORK_ACCEPT}
                 style={{ display: "none" }}
-                onChange={(e) => handleAddLogoFile(e.target.files[0])}
+                onChange={(e) => handleAddLogoFile(e.target.files?.[0])}
               />
               <button
                 type="button"
@@ -2546,6 +2648,7 @@ export default function ApparelVisualCustomizer({
                   </>
                 )}
               </button>
+              <UploadProgress {...logoUp} compact style={{ marginTop: "0.5rem" }} />
             </div>
 
             {/* 2. Placement (from collar) Card - Positioned Directly Below Artwork */}
@@ -2753,7 +2856,7 @@ export default function ApparelVisualCustomizer({
               <button
                 type="button"
                 onClick={handleFinalAddToCart}
-                disabled={submittingToCart || ssPriceBlocked}
+                disabled={submittingToCart || ssPriceBlocked || logoUploading}
                 className="btn btn-primary"
                 style={{
                   flexGrow: 1,
@@ -2775,7 +2878,7 @@ export default function ApparelVisualCustomizer({
                 ) : (
                   <>
                     <ShoppingBag size={18} />
-                    <span>{isSsProduct && pricingSummary.ssPending ? "Updating price…" : editing ? `Update cart item: ${totalQuantity} Garments ($${pricingSummary.grandTotal.toFixed(2)})` : `Add ${totalQuantity} Garments to Cart${hasAnyLogo ? "" : " without Artwork"} ($${pricingSummary.grandTotal.toFixed(2)})`}</span>
+                    <span>{logoUploading ? "Uploading logo…" : isSsProduct && pricingSummary.ssPending ? "Updating price…" : editing ? `Update cart item: ${totalQuantity} Garments ($${pricingSummary.grandTotal.toFixed(2)})` : `Add ${totalQuantity} Garments to Cart${hasAnyLogo ? "" : " without Artwork"} ($${pricingSummary.grandTotal.toFixed(2)})`}</span>
                   </>
                 )}
               </button>
@@ -2809,8 +2912,8 @@ export default function ApparelVisualCustomizer({
             Continue
           </button>
         ) : (
-          <button type="button" className="btn btn-primary avc-sticky-btn" disabled={submittingToCart || ssPriceBlocked} onClick={handleFinalAddToCart}>
-            {submittingToCart ? (editing ? "Updating…" : "Adding…") : (editing ? "Update cart item" : "Add to cart")}
+          <button type="button" className="btn btn-primary avc-sticky-btn" disabled={submittingToCart || ssPriceBlocked || logoUploading} onClick={handleFinalAddToCart}>
+            {submittingToCart ? (editing ? "Updating…" : "Adding…") : logoUploading ? "Uploading logo…" : (editing ? "Update cart item" : "Add to cart")}
           </button>
         )}
       </div>

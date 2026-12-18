@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, Save, Truck } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
+import { localFsasFor } from "@/lib/local-fsa";
 
 const toForm = (s) => ({
   localCities: (s.localCities || []).join("\n"),
@@ -14,6 +15,7 @@ const toForm = (s) => ({
   medium: String(s.boxLimitsKg?.medium ?? ""),
   large: String(s.boxLimitsKg?.large ?? ""),
   markupPercent: String(s.markupPercent ?? ""),
+  localCourierCost: String(s.localCourierCost ?? ""),
 });
 
 const labelStyle = { fontSize: "0.72rem", fontWeight: 700, color: "#64748B", display: "block", marginBottom: 4 };
@@ -54,6 +56,7 @@ export default function ShippingZonesCard() {
           localCities: form.localCities,
           boxLimitsKg: { small: form.small, medium: form.medium, large: form.large },
           markupPercent: form.markupPercent,
+          localCourierCost: form.localCourierCost,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -68,7 +71,10 @@ export default function ShippingZonesCard() {
     }
   };
 
-  const cityCount = form ? form.localCities.split(/\r?\n/).filter((l) => l.trim()).length : 0;
+  const cityLines = form ? form.localCities.split(/\r?\n/).filter((l) => l.trim()) : [];
+  const cityCount = cityLines.length;
+  // Which postal-code areas count as local for these cities (lib/local-fsa.js), shown read-only.
+  const localArea = localFsasFor(cityLines);
 
   return (
     <section style={{ backgroundColor: "#FFFFFF", border: "1px solid #E2E8F0", borderRadius: 12, padding: "1.5rem", boxShadow: "0 1px 3px rgba(0,0,0,0.05)", display: "flex", flexDirection: "column", gap: "1rem" }}>
@@ -78,7 +84,7 @@ export default function ShippingZonesCard() {
         </h2>
         <p style={{ fontSize: "0.8rem", color: "#64748B", margin: "0.25rem 0 0" }}>
           For apparel and in-house print orders. Carts with a SinaLite print product keep SinaLite&apos;s own rates; store pickup is unchanged.
-          Ontario addresses in a local city, with a postal code starting L, M or N, get the shipping classes below (Custom Products Shipping Classes for in-house print,
+          Ontario addresses whose postal code is in a local city&apos;s area (its first three characters, listed under the cities) get the shipping classes below (Custom Products Shipping Classes for in-house print,
           Custom Apparel Shipping Classes for apparel; a cart with both uses the Custom Products classes when any is active). Everywhere else gets two live eShipper
           rates (the cheapest and the fastest), each the courier&apos;s price before tax plus the markup.
         </p>
@@ -100,6 +106,11 @@ export default function ShippingZonesCard() {
             <div>
               <label style={labelStyle}>Live rate markup (%)</label>
               <input className="input" type="number" min="0" max="100" step="0.1" value={form.markupPercent} onChange={set("markupPercent")} required />
+            </div>
+            <div>
+              <label style={labelStyle}>Local courier cost per delivery ($)</label>
+              <input className="input" type="number" min="0" max="500" step="0.01" value={form.localCourierCost} onChange={set("localCourierCost")} placeholder="7.00" />
+              <span style={{ fontSize: "0.7rem", color: "#94A3B8" }}>Your cost, for order profit only (never shown to customers).</span>
             </div>
           </div>
 
@@ -128,8 +139,17 @@ export default function ShippingZonesCard() {
             <label style={labelStyle}>Local cities ({cityCount}), one per line</label>
             <textarea className="input" rows={10} value={form.localCities} onChange={set("localCities")} style={{ fontFamily: "inherit", resize: "vertical" }} />
             <p style={{ fontSize: "0.72rem", color: "#64748B", margin: "0.35rem 0 0" }}>
-              Matched to the customer&apos;s city ignoring case, accents, punctuation, hyphens and &quot;St.&quot; / &quot;Saint&quot;. The whole name must match (&quot;Hamilton&quot; does not cover &quot;Hamilton Township&quot;).
+              Local is decided by the customer&apos;s postal code, not the city they type: an address counts as local when the first three characters of its postal code belong to one of these cities. A city typed with a postal code from somewhere else (e.g. &quot;Toronto&quot; with a Windsor N9A code) gets live rates. Rural codes (a 0 as the second character, e.g. N0B, L0R) cover many villages, so they only count when the customer also types one of these cities (or one of its own villages, e.g. Binbrook for Hamilton): Elora with N0B gets live rates.
             </p>
+            <div style={{ fontSize: "0.72rem", color: "#334155", margin: "0.5rem 0 0", padding: "0.5rem 0.65rem", backgroundColor: "#F8FAFC", border: "1px solid #E2E8F0", borderRadius: 8 }}>
+              <strong>Local postal codes ({localArea.fsas.length}):</strong>{" "}
+              {localArea.fsas.length ? localArea.fsas.map((f) => (f.length === 1 ? `every ${f} code` : f)).join(", ") : "none"}
+              {localArea.unmapped.length > 0 && (
+                <div style={{ color: "#B45309", marginTop: 4 }}>
+                  No postal codes known for: {localArea.unmapped.join(", ")}. Addresses there get live rates until the city is added to lib/local-fsa.js (ask your developer).
+                </div>
+              )}
+            </div>
           </div>
 
           {msg.text && (

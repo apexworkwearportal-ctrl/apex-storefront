@@ -76,7 +76,7 @@ export default function PrivacyPage() {
         For privacy questions or requests:<br />
         Email: <strong>support@apexworkwear.ca</strong><br />
         Phone: <strong>(647) 570-1249</strong><br />
-        Address: 1515 Britannia Rd E, Unit 14-15, Mississauga, ON L4W 4K1
+        Address: 1515 Britannia Rd E, Unit 15, Mississauga, ON L4W 4K1
       </p>
     </LegalLayout>
   );

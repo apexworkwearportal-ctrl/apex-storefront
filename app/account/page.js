@@ -1006,7 +1006,7 @@ export default function AccountDashboard() {
                                       🎉 Your Order is Ready for Pickup!
                                     </span>
                                     <span style={{ fontSize: "0.78rem", color: "#15803D" }}>
-                                      1515 Britannia Rd E, Unit 14-15, Mississauga, ON L4W 4K1 &bull; (647) 570-1249
+                                      1515 Britannia Rd E, Unit 15, Mississauga, ON L4W 4K1 &bull; (647) 570-1249
                                     </span>
                                   </div>
                                 </div>
@@ -1032,7 +1032,7 @@ export default function AccountDashboard() {
                                 color: "#475569"
                               }}>
                                 <MapPin size={14} style={{ color: "#2563EB" }} />
-                                <span>Fulfillment: <strong>Store Pickup</strong> (1515 Britannia Rd E, Unit 14-15, Mississauga) &bull; We will notify you when ready</span>
+                                <span>Fulfillment: <strong>Store Pickup</strong> (1515 Britannia Rd E, Unit 15, Mississauga) &bull; We will notify you when ready</span>
                               </div>
                             )
                           )}

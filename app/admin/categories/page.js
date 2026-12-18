@@ -24,6 +24,7 @@ import {
   Sparkles
 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
+import { DEFAULT_FULFILLMENT, resolveFulfillment } from "@/lib/fulfillment";
 
 function AdminCategoriesContent() {
   const { user } = useAuth();
@@ -60,7 +61,7 @@ function AdminCategoriesContent() {
   const [markupType, setMarkupType] = useState("percentage"); // "percentage" or "tiers"
   const [markupPercent, setMarkupPercent] = useState(30);
   const [setupCharge, setSetupCharge] = useState(0);
-  const [fulfillmentOption, setFulfillmentOption] = useState("shipping_only"); // "both" | "shipping_only" | "pickup_only"
+  const [fulfillmentOption, setFulfillmentOption] = useState(DEFAULT_FULFILLMENT); // "both" | "shipping_only" | "pickup_only"
   const [quantityTiers, setQuantityTiers] = useState([
     { minQty: 1, maxQty: 25, markupPercent: 45 },
     { minQty: 26, maxQty: 100, markupPercent: 35 },
@@ -81,7 +82,7 @@ function AdminCategoriesContent() {
   const [newMarkupType, setNewMarkupType] = useState("percentage");
   const [newMarkupPercent, setNewMarkupPercent] = useState(30);
   const [newSetupCharge, setNewSetupCharge] = useState(0);
-  const [newFulfillmentOption, setNewFulfillmentOption] = useState("shipping_only"); // "both" | "shipping_only" | "pickup_only"
+  const [newFulfillmentOption, setNewFulfillmentOption] = useState(DEFAULT_FULFILLMENT); // "both" | "shipping_only" | "pickup_only"
   const [newQuantityTiers, setNewQuantityTiers] = useState([
     { minQty: 1, maxQty: 25, markupPercent: 45 },
     { minQty: 26, maxQty: 100, markupPercent: 35 },
@@ -172,7 +173,7 @@ function AdminCategoriesContent() {
     setMarkupType(cat.markupType || "percentage");
     setMarkupPercent(cat.markupPercent !== undefined ? cat.markupPercent : 30);
     setSetupCharge(cat.setupCharge || 0);
-    setFulfillmentOption(cat.fulfillmentOption || "shipping_only");
+    setFulfillmentOption(resolveFulfillment(cat.fulfillmentOption));
     setQuantityTiers(cat.quantityTiers || [
       { minQty: 1, maxQty: 25, markupPercent: 45 },
       { minQty: 26, maxQty: 100, markupPercent: 35 },
@@ -243,7 +244,7 @@ function AdminCategoriesContent() {
         markupType,
         markupPercent: parseFloat(markupPercent) || 0,
         setupCharge: parseFloat(setupCharge) || 0,
-        fulfillmentOption: fulfillmentOption || "shipping_only",
+        fulfillmentOption: resolveFulfillment(fulfillmentOption),
         quantityTiers: quantityTiers || []
       });
       
@@ -291,7 +292,7 @@ function AdminCategoriesContent() {
         markupType: newMarkupType,
         markupPercent: parseFloat(newMarkupPercent) || 0,
         setupCharge: parseFloat(newSetupCharge) || 0,
-        fulfillmentOption: newFulfillmentOption || "shipping_only",
+        fulfillmentOption: resolveFulfillment(newFulfillmentOption),
         quantityTiers: newQuantityTiers || []
       });
 
@@ -309,8 +310,7 @@ function AdminCategoriesContent() {
       setNewMarkupType("percentage");
       setNewMarkupPercent(30);
       setNewSetupCharge(0);
-      setNewFulfillmentOption("shipping_only");
-      setNewFulfillmentOption("both");
+      setNewFulfillmentOption(DEFAULT_FULFILLMENT);
       setShowCreateForm(false);
 
       await fetchCategories();

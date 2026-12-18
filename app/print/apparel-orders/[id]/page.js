@@ -8,9 +8,11 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { adminFetch } from "@/lib/admin-fetch";
 import { formatYmd } from "@/lib/turnaround";
+import { inlinePreviewLink, isImageLink } from "@/lib/upload-links";
 
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" }) : "—");
-const isImage = (url) => /\.(png|jpe?g|webp|gif)(\?|$)/i.test(url || "");
+// Pictures (also our own /api/upload/file links, whose file name is in the query) show on the sheet.
+const isImage = (url) => isImageLink(url || "");
 
 export default function ApparelWorkSheetPage() {
   const { id } = useParams();
@@ -177,7 +179,7 @@ export default function ApparelWorkSheetPage() {
                   {g.artwork.map((f, i) => (
                     <div key={f.url + i}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      {isImage(f.url) && <img src={f.url} alt={f.name} />}
+                      {isImage(f.url) && <img src={inlinePreviewLink(f.url)} alt={f.name} />}
                       <div style={{ fontWeight: 700, wordBreak: "break-all" }}>{f.name}</div>
                       <div>{[f.side, f.widthIn && f.heightIn ? `${f.widthIn}″×${f.heightIn}″` : null].filter(Boolean).join(" · ")}</div>
                     </div>

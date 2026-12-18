@@ -13,6 +13,7 @@ import Link from "next/link";
 import { ArrowLeft, ShoppingBag, Loader2, Sparkles, FileText, Calculator, Upload, Trash2, Mail } from "lucide-react";
 import { motion } from "framer-motion";
 import ArtworkPreview from "@/components/ArtworkPreview";
+import UploadProgress, { useArtworkUpload, ARTWORK_ACCEPT } from "@/components/UploadProgress";
 import { ProductBreadcrumbs, ProductSsrSummary, useInitialProduct } from "@/components/InitialProduct";
 import HowPriceWasCalculatedModal from "@/components/HowPriceWasCalculatedModal";
 import { buildCustomModel, cheapestCustomSelection, computeCustomPrice as computeCustomPriceFor, normalizeCustomPrintSettings } from "@/lib/custom-product-options";
@@ -22,6 +23,7 @@ import RollLabelOptions from "@/components/product-options/RollLabelOptions";
 import { rollLabelIssues, rollLabelQuantity, rollLabelSupplierOptions, rollLabelSummary } from "@/lib/roll-labels";
 
 import { selectionKeyOf } from "@/lib/selection-key";
+import { DEFAULT_FULFILLMENT, resolveFulfillment } from "@/lib/fulfillment";
 
 const DEFAULT_CUSTOM_PRINT_SETTINGS = {
   colorClickCharge: 0.045,      // $/click for color
@@ -128,10 +130,11 @@ export default function ProductDetailPage({ params: paramsPromise }) {
   const [customPrintSettings, setCustomPrintSettings] = useState(start?.customPrintSettings ?? DEFAULT_CUSTOM_PRINT_SETTINGS);
 
   // Artwork is optional: upload now, or order without it and send it later.
-  const [uploadingFile, setUploadingFile] = useState(false);
+  // Files go straight to our file storage (lib/upload-artwork.js), with a progress bar.
+  const artworkUp = useArtworkUpload({ purpose: "artwork" });
+  const uploadingFile = artworkUp.busy;
   const [artworkFiles, setArtworkFiles] = useState([]); // Array of { name, url, previewUrl (this browser only) }
   const [artworkLater, setArtworkLater] = useState(false);
-  const [uploadError, setUploadError] = useState("");
   const [calculationModalOpen, setCalculationModalOpen] = useState(false);
 
   // Compute selection validation states
@@ -196,7 +199,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
       unitPrice: effectivePriceData.unitPrice || null,
       quantity: 1, // 1 ordered job bundle
       artworkFiles: artworkLater ? [] : artworkFiles.map(({ name, url }) => ({ name, url })),
-      fulfillmentOption: product.fulfillmentOption || "shipping_only",
+      fulfillmentOption: resolveFulfillment(product.fulfillmentOption),
       isCustom: !!product.isCustom,
       isApparel: false
     };
@@ -310,7 +313,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
           }
         }
         if (!effectiveFulfillment || effectiveFulfillment === "inherit") {
-          effectiveFulfillment = "shipping_only";
+          effectiveFulfillment = DEFAULT_FULFILLMENT;
         }
 
         const enrichedProduct = {
@@ -496,35 +499,12 @@ export default function ProductDetailPage({ params: paramsPromise }) {
   };
 
   const handleFileUpload = async (e) => {
-    const file = e.target.files[0];
+    const file = e.target.files?.[0];
+    // Reset so the same file can be chosen again
+    e.target.value = "";
     if (!file) return;
-
-    setUploadingFile(true);
-    setUploadError("");
-
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to upload file.");
-      }
-
-      setArtworkFiles(prev => [...prev, { name: file.name, url: data.url, previewUrl: URL.createObjectURL(file) }]);
-    } catch (err) {
-      console.error("Upload error:", err);
-      setUploadError(err.message || "File upload failed.");
-    } finally {
-      setUploadingFile(false);
-      // Reset so the same file can be chosen again
-      e.target.value = "";
-    }
+    const art = await artworkUp.upload(file); // null when it failed (the message shows below) or was cancelled
+    if (art) setArtworkFiles(prev => [...prev, { name: art.name, url: art.url, previewUrl: URL.createObjectURL(file) }]);
   };
 
   const handleRemoveArtwork = (index) => {
@@ -899,17 +879,20 @@ export default function ProductDetailPage({ params: paramsPromise }) {
                       : <><Upload size={16} /> {artworkFiles.length > 0 ? "Add another file" : "Choose a file"}</>}
                     <input
                       type="file"
-                      accept=".pdf,.jpg,.jpeg,.png,.webp"
+                      accept={ARTWORK_ACCEPT}
                       onChange={handleFileUpload}
                       disabled={uploadingFile}
                       aria-label="Upload artwork file"
                       style={{ position: "absolute", inset: 0, opacity: 0, width: "100%", cursor: "inherit" }}
                     />
                   </label>
-                  <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", margin: 0, textAlign: "center" }}>PDF, JPG, PNG or WEBP, up to 10 MB</p>
+                  <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", margin: 0, textAlign: "center" }}>PDF, PNG, JPG or SVG, up to 500 MB</p>
 
-                  {uploadError && (
-                    <p role="alert" style={{ fontSize: "0.85rem", color: "hsl(var(--destructive-hsl))", margin: 0 }}>{uploadError}</p>
+                  {/* Progress while uploading; a failed upload's message shows in the error line below. */}
+                  <UploadProgress {...artworkUp} phase={artworkUp.phase === "error" ? "idle" : artworkUp.phase} />
+
+                  {artworkUp.phase === "error" && artworkUp.error && (
+                    <p role="alert" style={{ fontSize: "0.85rem", color: "hsl(var(--destructive-hsl))", margin: 0 }}>{artworkUp.error}</p>
                   )}
                 </div>
               )}

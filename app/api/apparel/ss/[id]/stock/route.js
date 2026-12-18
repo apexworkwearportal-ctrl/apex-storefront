@@ -18,7 +18,7 @@ export async function GET(req, { params }) {
       const live = stock[c.name] || {};
       out[c.name] = Object.fromEntries(Object.keys(c.sizes || {}).map((s) => [s, Number.isFinite(live[s]) ? live[s] : null]));
     }
-    return Response.json({ stock: out, checkedAt }, { headers: { "Cache-Control": "public, max-age=300" } });
+    return Response.json({ stock: out, checkedAt }, { headers: { "Cache-Control": "private, max-age=300" } });
   } catch (err) {
     console.error("[S&S] stock failed:", err?.message || err);
     return Response.json({ error: "Stock is unavailable right now." }, { status: 502, headers: { "Cache-Control": "no-store" } });

@@ -6,8 +6,8 @@ import { useCart } from "@/lib/cart-context";
 import { cartItemImage } from "@/lib/cart-image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { searchProducts } from "@/lib/catalog-search";
-import { searchResultView } from "@/lib/search-results";
+import { handOffColor, markHydrated, saveSearch } from "@/lib/search-handoff";
+import { withAdParams } from "@/lib/ad-params";
 import { 
   ShoppingCart, 
   User, 
@@ -59,14 +59,30 @@ const ANNOUNCEMENTS = [
   "🛡️ 100% Quality Guarantee on all custom print & apparel products"
 ];
 
+/** The placeholder rows while the first results for the words typed are on their way. */
+function SearchResultsSkeleton({ padding }) {
+  return (
+    <div style={{ padding, display: "flex", flexDirection: "column", gap: "0.6rem" }} aria-busy="true">
+      <span className="sr-only" role="status">Searching…</span>
+      {[0, 1, 2].map((i) => (
+        <div key={i} style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
+          <span className="skel" aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 6, flex: "none" }} />
+          <span style={{ flex: 1 }}>
+            <span className="skel" aria-hidden="true" style={{ display: "block", width: "70%", height: 12, borderRadius: 6 }} />
+            <span className="skel" aria-hidden="true" style={{ display: "block", width: "40%", height: 10, borderRadius: 6, marginTop: 6 }} />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function Header() {
   const router = useRouter();
   const { user, userData, isAdmin, logout } = useAuth();
   const { cart, cartCount } = useCart();
   
   // State
-  const [categories, setCategories] = useState([]);
-  const [products, setProducts] = useState([]);
   const [megaMenu, setMegaMenu] = useState(() => withPrintMenuChanges(DEFAULT_MEGA_MENU));
   const [activeAnnouncement, setActiveAnnouncement] = useState(0);
   
@@ -80,27 +96,39 @@ export default function Header() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedSearchCat, setSelectedSearchCat] = useState("all");
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  
+  // Instant results for the dropdown (POST /api/search): { q, scope, top, total } for the words shown.
+  const [searchResults, setSearchResults] = useState(null);
+  const [activeResult, setActiveResult] = useState(-1); // keyboard highlight in the dropdown
+
   const searchRef = useRef(null);
   const megaMenuTimeoutRef = useRef(null);
+  const pathname = usePathname();
 
-  // The search box shows what the shop page is searching for (?search=… in the address, so going
-  // back from a product brings it back too). Picking another category there clears it.
+  // The search box shows what a shop page is searching for: the /search page and the apparel shop
+  // tell it (apex-search-sync). An old ?search= link (bookmarks) on a page that can't search is moved
+  // out of the address to the /search page (lib/search-handoff.js).
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get("search") || "";
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- read the address once after mount
-    if (q) setSearchQuery(q);
+    markHydrated(); // pages opened from now on may read the search hand-off while they first draw
+    const url = new URL(window.location.href);
+    const q = url.searchParams.get("search") || "";
+    if (q && (url.pathname === "/" || url.pathname === "/apparel")) {
+      saveSearch(q, "all");
+      router.replace(withAdParams("/search", url.searchParams)); // ad tags stay (lib/ad-params.js)
+    } else if (q && url.pathname !== "/search") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- read the address once after mount
+      setSearchQuery(q);
+    }
     const sync = (e) => setSearchQuery(typeof e.detail === "string" ? e.detail : "");
     window.addEventListener("apex-search-sync", sync);
     return () => window.removeEventListener("apex-search-sync", sync);
-  }, []);
-  const changeSearchQuery = (q) => setSearchQuery(q);
+  }, [router]);
+  const changeSearchQuery = (q) => { setSearchQuery(q); setActiveResult(-1); };
   // Another page (e.g. a category from the menu) starts empty; a shop page that is searching fills it back in.
-  const pathname = usePathname();
   const [searchPath, setSearchPath] = useState(pathname);
   if (pathname !== searchPath) {
     setSearchPath(pathname);
     setSearchQuery("");
+    setSearchResults(null);
   }
 
   // Cycle Announcements
@@ -121,20 +149,35 @@ export default function Header() {
     return () => { alive = false; };
   }, []);
 
-  // Search list: loaded the first time the search box is used (cached endpoint), not on every page.
-  const searchLoadRef = useRef(false);
-  const loadSearchIndex = () => {
-    if (searchLoadRef.current) return;
-    searchLoadRef.current = true;
-    fetch("/api/header/search")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!d) { searchLoadRef.current = false; return; }
-        setCategories(d.categories || []);
-        setProducts(d.products || []);
+  // Instant results while typing (desktop dropdown and the mobile menu): the server searches every
+  // product (lib/site-search.js). Asked 150 ms after the last key; an older request still on its way
+  // is cancelled. The words go in the request body, never in an address.
+  const searchOpen = isSearchFocused || menuOpen;
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q || !searchOpen) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      fetch("/api/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ q: searchQuery, scope: selectedSearchCat, limit: 6, live: true }),
+        signal: ctrl.signal,
+        cache: "no-store",
       })
-      .catch(() => { searchLoadRef.current = false; });
-  };
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!d) return;
+          setSearchResults({ q, scope: selectedSearchCat, top: d.top || [], total: d.total || 0 });
+          setActiveResult(-1); // the highlight belonged to the older list
+        })
+        .catch(() => {});
+    }, 150);
+    return () => { clearTimeout(timer); ctrl.abort(); };
+  }, [searchQuery, selectedSearchCat, searchOpen]);
+  const shownResults = searchQuery.trim() && searchResults ? searchResults : null;
+  const matchingProducts = shownResults?.top || [];
+  const resultsPending = !!searchQuery.trim() && (!searchResults || searchResults.q !== searchQuery.trim() || searchResults.scope !== selectedSearchCat);
 
   // Close search dropdown on click outside
   useEffect(() => {
@@ -147,33 +190,59 @@ export default function Header() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-
-  // Search: shared ranked matcher (every word must match name / category / tags / SKU)
-  const categoryFiltered = selectedSearchCat === "all" ? products : products.filter(p => {
-    const isApparelRoot = ["apparel", "custom-apparel", "apparel-promotional-wear"].includes(selectedSearchCat.toLowerCase());
-    if (isApparelRoot && p.isApparel) return true;
-    return p.categoryId === selectedSearchCat ||
-      (p.category && p.category.toLowerCase().includes(selectedSearchCat.toLowerCase()));
-  });
-  const allMatches = searchQuery.trim() ? searchProducts(categoryFiltered, searchQuery, { categories }) : [];
-  const matchingProducts = allMatches.slice(0, 6);
-
-  // Full results open in the shop that has them, with its search box filled in: the apparel shop
-  // (/apparel?search=…) when most matches are apparel, otherwise the print shop (/products?search=…).
-  const searchUrlFor = (q, matches) => {
-    const isApparelRoot = ["apparel", "custom-apparel", "apparel-promotional-wear"].includes(selectedSearchCat.toLowerCase());
-    if (selectedSearchCat !== "all" && !isApparelRoot) return `/products?search=${encodeURIComponent(q)}&category=${selectedSearchCat}`;
-    const apparel = matches.filter((p) => p.isApparel).length;
-    const goApparel = isApparelRoot || (apparel > 0 && apparel >= matches.length - apparel);
-    return goApparel ? `/apparel?search=${encodeURIComponent(q)}` : `/products?search=${encodeURIComponent(q)}`;
+  /** Open the results page for q (no query string: the words are handed over in this tab). */
+  const openSearchPage = (q, scope = selectedSearchCat) => {
+    setIsSearchFocused(false);
+    setMenuOpen(false);
+    setActiveResult(-1);
+    const scopeName = scope === "all" ? "" : megaMenu.find((c) => c.id === scope)?.name || "";
+    saveSearch(q, scope, scopeName);
+    if (pathname !== "/search") router.push("/search");
   };
   const handleSearchSubmit = (e) => {
     e?.preventDefault();
-    if (!searchQuery.trim() && selectedSearchCat === "all") return;
+    const q = searchQuery.trim();
+    if (!q && selectedSearchCat === "all") return;
+    if (!q) {
+      // No words, only a category picked: open that category.
+      setIsSearchFocused(false);
+      setMenuOpen(false);
+      router.push(/apparel/i.test(selectedSearchCat) ? "/apparel" : `/print/${encodeURIComponent(selectedSearchCat)}`);
+      return;
+    }
+    openSearchPage(q);
+  };
+  /** A result was picked: the product opens in the colour the search named (handed over, not in the address). */
+  const pickResult = (r, e = null) => {
+    if (r.colorName) handOffColor(r.id, r.colorName, e); // a plain click only (not a new tab)
     setIsSearchFocused(false);
     setMenuOpen(false);
-    if (!searchQuery.trim()) { router.push(`/products?category=${selectedSearchCat}`); return; }
-    router.push(searchUrlFor(searchQuery.trim(), allMatches));
+    setActiveResult(-1);
+  };
+  // Up / down move through the results (and "View all"), Enter opens the highlighted one, Esc closes.
+  const handleSearchKeyDown = (e) => {
+    const count = matchingProducts.length;
+    if (e.key === "Escape") {
+      setIsSearchFocused(false);
+      setActiveResult(-1);
+      e.currentTarget.blur();
+      return;
+    }
+    if (!count) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setIsSearchFocused(true);
+      setActiveResult((i) => (i + 1 > count ? 0 : i + 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveResult((i) => (i <= 0 ? count : i - 1));
+    } else if (e.key === "Enter" && activeResult >= 0 && activeResult < count && !resultsPending) {
+      // (While newer results are on their way the highlight may be an old one: Enter opens /search.)
+      e.preventDefault();
+      const r = matchingProducts[activeResult];
+      pickResult(r);
+      router.push(r.href);
+    }
   };
 
   const handleMouseEnterMegaMenu = (catId) => {
@@ -339,8 +408,13 @@ export default function Header() {
                     changeSearchQuery(e.target.value);
                     setIsSearchFocused(true);
                   }}
-                  onFocus={() => { loadSearchIndex(); setIsSearchFocused(true); }}
-                  onMouseEnter={loadSearchIndex}
+                  onFocus={() => setIsSearchFocused(true)}
+                  onKeyDown={handleSearchKeyDown}
+                  role="combobox"
+                  aria-expanded={isSearchFocused && !!searchQuery}
+                  aria-controls="header-search-results"
+                  aria-activedescendant={activeResult >= 0 ? `header-search-opt-${activeResult}` : undefined}
+                  aria-label="Search products"
                   placeholder="Search t-shirts, business cards, vinyl banners, hoodies..."
                   style={{
                     width: "100%",
@@ -425,8 +499,7 @@ export default function Header() {
                           key={tag}
                           onClick={() => {
                             changeSearchQuery(tag);
-                            router.push(searchUrlFor(tag, searchProducts(products, tag, { categories })));
-                            setIsSearchFocused(false);
+                            openSearchPage(tag, "all");
                           }}
                           style={{
                             padding: "0.3rem 0.65rem",
@@ -451,15 +524,18 @@ export default function Header() {
                 {searchQuery && (
                   <div>
                     {matchingProducts.length > 0 ? (
-                      <div>
+                      <div id="header-search-results" role="listbox" aria-label="Search results" style={{ opacity: resultsPending ? 0.6 : 1, transition: "opacity 0.15s ease" }}>
                         <div style={{ padding: "0.6rem 1rem", backgroundColor: "hsl(var(--secondary-hsl) / 0.5)", fontSize: "0.75rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>
-                          PRODUCT MATCHES ({allMatches.length})
+                          PRODUCT MATCHES ({shownResults.total})
                         </div>
-                        {matchingProducts.map((p) => { const v = searchResultView(p, searchQuery, categories); return (
+                        {matchingProducts.map((v, i) => (
                           <Link
-                            key={p.id}
+                            key={v.id}
+                            id={`header-search-opt-${i}`}
+                            role="option"
+                            aria-selected={activeResult === i}
                             href={v.href}
-                            onClick={() => setIsSearchFocused(false)}
+                            onClick={(e) => pickResult(v, e)}
                             style={{
                               display: "flex",
                               alignItems: "center",
@@ -468,7 +544,8 @@ export default function Header() {
                               borderBottom: "1px solid hsl(var(--border-hsl) / 0.4)",
                               textDecoration: "none",
                               color: "hsl(var(--foreground-hsl))",
-                              transition: "background-color 0.15s ease"
+                              transition: "background-color 0.15s ease",
+                              ...(activeResult === i ? { backgroundColor: "hsl(var(--secondary-hsl))" } : {})
                             }}
                             className="search-item-hover"
                           >
@@ -487,8 +564,10 @@ export default function Header() {
                             </div>
 
                           </Link>
-                        ); })}
+                        ))}
                         <button
+                          type="button"
+                          id={`header-search-opt-${matchingProducts.length}`}
                           onClick={handleSearchSubmit}
                           style={{
                             width: "100%",
@@ -505,9 +584,11 @@ export default function Header() {
                             gap: "0.35rem"
                           }}
                         >
-                          View all results for &quot;{searchQuery}&quot; <ArrowRight size={14} />
+                          View all {shownResults.total} results for &quot;{searchQuery}&quot; <ArrowRight size={14} />
                         </button>
                       </div>
+                    ) : resultsPending ? (
+                      <SearchResultsSkeleton padding="0.75rem 1rem" />
                     ) : (
                       <div style={{ padding: "1.5rem", textAlign: "center", color: "hsl(var(--muted-hsl))" }}>
                         <p style={{ fontWeight: 600, fontSize: "0.9rem" }}>No products found for &quot;{searchQuery}&quot;</p>
@@ -975,9 +1056,11 @@ export default function Header() {
             <div style={{ padding: "1rem", borderBottom: "1px solid hsl(var(--border-hsl))" }}>
               <form onSubmit={handleSearchSubmit} style={{ display: "flex", gap: "0.5rem" }}>
                 <input
-                  type="text"
+                  type="search"
                   value={searchQuery}
                   onChange={(e) => changeSearchQuery(e.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  aria-label="Search products"
                   placeholder="Search products..."
                   style={{
                     flex: 1,
@@ -988,10 +1071,39 @@ export default function Header() {
                     outline: "none"
                   }}
                 />
-                <button type="submit" style={{ backgroundColor: "hsl(var(--accent-hsl))", color: "#ffffff", border: "none", padding: "0 0.85rem", borderRadius: "var(--radius-sm)" }}>
+                <button type="submit" aria-label="Search" style={{ backgroundColor: "hsl(var(--accent-hsl))", color: "#ffffff", border: "none", padding: "0 0.85rem", borderRadius: "var(--radius-sm)" }}>
                   <Search size={16} />
                 </button>
               </form>
+              {searchQuery.trim() && (
+                <div style={{ marginTop: "0.6rem", opacity: resultsPending && matchingProducts.length ? 0.6 : 1 }} role="listbox" aria-label="Search results">
+                  {resultsPending && !matchingProducts.length && <SearchResultsSkeleton padding="0.25rem" />}
+                  {matchingProducts.map((v, i) => (
+                    <Link
+                      key={v.id}
+                      href={v.href}
+                      role="option"
+                      aria-selected={activeResult === i}
+                      onClick={(e) => pickResult(v, e)}
+                      style={{ display: "flex", alignItems: "center", gap: "0.7rem", padding: "0.5rem 0.25rem", borderBottom: "1px solid hsl(var(--border-hsl) / 0.4)", textDecoration: "none", color: "hsl(var(--foreground-hsl))", ...(activeResult === i ? { backgroundColor: "hsl(var(--secondary-hsl))" } : {}) }}
+                    >
+                      <img src={v.image} alt={v.title} style={{ width: "40px", height: "40px", objectFit: "contain", borderRadius: "6px", backgroundColor: "#f8fafc", padding: "2px", flex: "none" }} />
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: "block", fontWeight: 600, fontSize: "0.85rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{v.title}</span>
+                        <span style={{ display: "block", fontSize: "0.72rem", color: "hsl(var(--muted-hsl))" }}>{v.category}{v.colorName ? ` · ${v.colorName}` : ""}</span>
+                      </span>
+                    </Link>
+                  ))}
+                  {shownResults && shownResults.total > 0 && (
+                    <button type="button" onClick={handleSearchSubmit} style={{ width: "100%", marginTop: "0.5rem", padding: "0.6rem", background: "hsl(var(--secondary-hsl))", border: "none", borderRadius: "var(--radius-sm)", fontWeight: 700, fontSize: "0.82rem", color: "hsl(var(--accent-hsl))", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.35rem" }}>
+                      View all {shownResults.total} results <ArrowRight size={14} />
+                    </button>
+                  )}
+                  {!resultsPending && shownResults && shownResults.total === 0 && (
+                    <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", padding: "0.5rem 0.25rem" }}>No products found for &quot;{searchQuery}&quot;. Try t-shirts, business cards, banners or hoodies.</p>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Mobile Links */}

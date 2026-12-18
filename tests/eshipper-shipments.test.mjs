@@ -5,6 +5,7 @@ import {
   activeShipment, boxRowsFromPackages, buildShipRequest, cancelShipmentCall, cannotCreate, cleanBoxes, cleanPickup, createShipmentCall,
   createMismatch, defaultPickup, eshipperErrorMessage, isEshipperOrder, labelCall, labelFromAnswer, localTime, markCancelled, newTestShipment, newUnknownShipment,
   parseShipReply, quoteForService, quoteRequestFromShip, serviceIdOf, shippingPartIdOf, shipRequestHash, shipToOf, shipToProblem,
+  checkServiceChoice, defaultServiceId, LABEL_QUOTE_TTL_MS, labelEligibility, labelHostOf, liveSwitchMismatch, paidShippingOf, priceMoved, serviceChoices, shipsFromStore, signLabelQuote, verifyLabelQuote,
 } from "../lib/eshipper-shipments.js";
 import { STORE_ADDRESS } from "../lib/store-address.js";
 
@@ -69,8 +70,8 @@ test("box checks: counts, 1–108 in sides, 0.1–150 lb, 1–32 boxes", () => {
 });
 
 // ── Pickup ───────────────────────────────────────────────────────────────────────────────────
-test("pickup defaults: next business day in Toronto, 12:00–17:00, Shipping", () => {
-  assert.deepEqual(defaultPickup(NOW), { date: "2026-12-17", readyTime: "12:00", closeTime: "17:00", location: "Shipping", instructions: "" });
+test("pickup defaults: next business day in Toronto, 12:00–17:00, front door, Unit 15 inside Canada Copier", () => {
+  assert.deepEqual(defaultPickup(NOW), { date: "2026-12-17", readyTime: "12:00", closeTime: "17:00", location: "FrontDoor", instructions: "Unit 15, Inside Canada Copier" });
   // Friday Dec 18 → Monday Dec 21.
   assert.equal(defaultPickup(new Date("2026-12-18T15:00:00Z")).date, "2026-12-21");
   // Thursday Dec 24 → Christmas and Boxing Day (moved to Mon 28) are off → Tue Dec 29.
@@ -352,4 +353,204 @@ test("split mixed carts: a part whose shipping was paid on another part points a
   assert.equal(shippingPartIdOf({ ...apparel, isSplitOrder: false }), null);
   assert.equal(shippingPartIdOf({ ...apparel, shippingPaidOn: "../x" }), null);
   assert.equal(shippingPartIdOf(ORDER), null);
+});
+
+// ── Every order the shop ships outside the local cities gets the card ─────────────────────────
+const CITIES = ["Toronto", "Mississauga", "Hamilton"];
+const addr = (city, zip, state = "ON", country = "CA") => ({ ShipFName: "Sam", ShipLName: "Lee", ShipAddr: "1 King St", ShipCity: city, ShipState: state, ShipZip: zip, ShipCountry: country });
+const APPAREL_LINE = { productId: "ss-123", isApparel: true, quantity: 12, price: 20 };
+const PRINT_LINE = { productId: "custom-flyer", isCustom: true, quantity: 500, price: 0.4 };
+const SUPPLIER_LINE = { productId: "1234", quantity: 250, price: 0.2 };
+
+test("card eligibility: outside the local cities, whatever shipping the customer chose", () => {
+  const apparel = { id: "o1", items: [APPAREL_LINE], shippingClassType: "apparel", shippingClassId: "std-apparel", shippingAddress: addr("Ottawa", "K1A 0B1") };
+  assert.deepEqual(labelEligibility(apparel, CITIES), { eligible: true, reason: "outside_local", note: "" });
+  const print = { id: "o2", items: [PRINT_LINE], shippingClassType: "custom", shippingAddress: addr("Vancouver", "V6B 1A1", "BC") };
+  assert.equal(labelEligibility(print, CITIES).eligible, true);
+  // Paid with an eShipper rate: always (as before), even if the city is on the list.
+  assert.equal(labelEligibility({ ...ORDER, items: [APPAREL_LINE], shippingAddress: addr("Toronto", "M5V 2T6") }, CITIES).reason, "eshipper_paid");
+});
+
+test("card eligibility: local cities, pickups and print-supplier orders get no card", () => {
+  const local = { id: "o3", items: [APPAREL_LINE], shippingClassType: "apparel", shippingAddress: addr("Mississauga", "L4W 4K1") };
+  const r = labelEligibility(local, CITIES);
+  assert.equal(r.eligible, false);
+  assert.equal(r.reason, "local");
+  assert.match(r.note, /Local delivery/);
+  // A local city name with a far-away postal code is not local.
+  assert.equal(labelEligibility({ ...local, shippingAddress: addr("Mississauga", "K1A 0B1") }, CITIES).eligible, true);
+  assert.equal(labelEligibility({ ...local, isPickup: true }, CITIES).reason, "pickup");
+  assert.equal(labelEligibility({ ...local, fulfillmentMethod: "pickup", shippingAddress: addr("Ottawa", "K1A 0B1") }, CITIES).eligible, false);
+  const supplier = { id: "o4", items: [SUPPLIER_LINE], shippingClassType: "sinalite", shippingAddress: addr("Ottawa", "K1A 0B1") };
+  assert.equal(labelEligibility(supplier, CITIES).reason, "supplier");
+  assert.equal(shipsFromStore(supplier), false);
+  // Marked produced in-house: the shop ships it.
+  for (const flag of [{ isInHouse: true }, { isProducedInHouse: true }, { productionType: "in_house" }]) {
+    assert.equal(labelEligibility({ ...supplier, ...flag }, CITIES).eligible, true);
+  }
+  assert.equal(labelEligibility({ ...supplier, isInHouse: true, shippingAddress: addr("Hamilton", "L8P 4R5") }, CITIES).reason, "local");
+  assert.equal(labelEligibility(null, CITIES).eligible, false);
+});
+
+test("card eligibility: split parts by their kind", () => {
+  const base = { isSplitOrder: true, shippingAddress: addr("Calgary", "T2P 1J9", "AB") };
+  assert.equal(shipsFromStore({ ...base, splitType: "APPAREL", items: [] }), true);
+  assert.equal(shipsFromStore({ ...base, splitType: "CUSTOM", items: [] }), true);
+  assert.equal(shipsFromStore({ ...base, splitType: "SINALITE", items: [] }), false);
+  assert.equal(labelEligibility({ ...base, splitType: "APPAREL", items: [], shippingPaidOn: "m1-SINALITE" }, CITIES).eligible, true);
+});
+
+test("what the customer paid for shipping: the whole cart's on a split part", () => {
+  assert.deepEqual(paidShippingOf({ ...ORDER, totals: { shipping: "21.40" } }), { serviceId: "5000123", name: "Purolator Ground", amount: 21.4 });
+  assert.equal(paidShippingOf({ isSplitOrder: true, totals: { shipping: "0.00" }, parentTotals: { shipping: 30 } }).amount, 30);
+  assert.equal(paidShippingOf({ originalShippingCharged: 12.5, totals: { shipping: 15 } }).amount, 12.5);
+  assert.deepEqual(paidShippingOf({}), { serviceId: null, name: "", amount: null });
+});
+
+// ── Service choice ────────────────────────────────────────────────────────────────────────────
+const QUOTES = [
+  { serviceId: 5000123, carrierName: "Purolator", serviceName: "Ground", transitDays: 3, totalCharge: "21.40", totalChargedAmount: 24.18, currency: "CAD" },
+  { serviceId: 77, carrierName: "UPS", serviceName: "UPS Standard", transitDays: "4", totalCharge: 18.05, currency: "CAD" },
+  { serviceId: 9, carrierName: "FedEx", serviceName: "Priority", transitDays: 1, totalCharge: 44 },
+  { serviceId: "bad id", totalCharge: 5 },
+  { serviceId: 10, totalCharge: null },
+  { serviceId: 77, totalCharge: 1 },
+];
+
+test("services: every usable quote, cheapest first, eShipper's price without markup", () => {
+  const list = serviceChoices(QUOTES);
+  assert.deepEqual(list.map((s) => s.serviceId), ["77", "5000123", "9"]);
+  assert.deepEqual(list[1], { serviceId: "5000123", carrierName: "Purolator", serviceName: "Ground", name: "Purolator Ground", transitDays: 3, charge: 21.4, chargedWithTax: 24.18, currency: "CAD" });
+  assert.equal(list[0].name, "UPS Standard");
+  assert.equal(list[0].transitDays, 4);
+  assert.deepEqual(serviceChoices(null), []);
+});
+
+test("services: the customer's service is pre-selected when offered, else the cheapest", () => {
+  const list = serviceChoices(QUOTES);
+  assert.equal(defaultServiceId(list, "5000123"), "5000123");
+  assert.equal(defaultServiceId(list, "424242"), "77");
+  assert.equal(defaultServiceId(list, null), "77");
+  assert.equal(defaultServiceId([], "5000123"), "");
+});
+
+test("service choice: only a signed price note for this exact request and service", () => {
+  const secret = "test-secret";
+  const now = Date.parse("2026-12-16T15:00:00Z");
+  const hash = shipRequestHash(request());
+  const token = signLabelQuote({ hash, serviceId: "5000123", name: "Purolator Ground", charge: 21.4 }, secret, now);
+  assert.equal(checkServiceChoice({ token, serviceId: "5000123", hash, secret, now }).choice.charge, 21.4);
+  assert.match(checkServiceChoice({ token: "", serviceId: "5000123", hash, secret, now }).error, /Check live prices first/);
+  assert.match(checkServiceChoice({ token, serviceId: "77", hash, secret, now }).error, /doesn't match/);
+  assert.match(checkServiceChoice({ token, serviceId: "5000123", hash: "other", secret, now }).error, /boxes or pickup changed/);
+  assert.match(checkServiceChoice({ token, serviceId: "5000123", hash, secret: "another", now }).error, /run out|isn't valid/);
+  assert.match(checkServiceChoice({ token, serviceId: "5000123", hash, secret, now: now + LABEL_QUOTE_TTL_MS + 1 }).error, /run out/);
+  // A note edited in the browser (a cheaper price) fails the signature.
+  const [body, sig] = token.split(".");
+  const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, "base64url").toString()), charge: 1 })).toString("base64url");
+  assert.equal(verifyLabelQuote(`${forged}.${sig}`, secret, now), null);
+  assert.equal(signLabelQuote({ hash }, "", now), null);
+  // Changing the service changes the request (and so its fingerprint).
+  const other = buildShipRequest({ from: STORE_ADDRESS, to: shipToOf(ORDER), boxes: cleanBoxes([{ count: 2, lengthIn: 12, widthIn: 9, heightIn: 9, weightLb: 9.2 }]).boxes, pickup: PICKUP, serviceId: "77", reference: ORDER.orderCode, storeEmail: "shop@example.com" });
+  assert.notEqual(shipRequestHash(other), hash);
+});
+
+test("live label: refused when eShipper's price moved more than 1% (or wasn't confirmed)", () => {
+  assert.equal(priceMoved(21.4, 21.4), false);
+  assert.equal(priceMoved(21.4, 21.61), false, "under 1% is fine");
+  assert.equal(priceMoved(21.4, 21.7), true);
+  assert.equal(priceMoved(21.4, 20.9), true, "down counts too");
+  assert.equal(priceMoved(0.5, 0.51), false, "a cent is always fine");
+  assert.equal(priceMoved(null, 21.4), true);
+  assert.equal(priceMoved(21.4, undefined), true);
+});
+
+// ── Split mixed carts: ONE label for the parts the shop ships ─────────────────────────────────
+const LABEL = { status: "created", testMode: true, eshipperOrderId: "" };
+const splitCart = ({ sinaliteInHouse = false, labels = {} } = {}) => {
+  const ids = ["c1-SINALITE", "c1-CUSTOM", "c1-APPAREL"];
+  const splitParts = [
+    { id: ids[0], splitType: "SINALITE", label: "Print" },
+    { id: ids[1], splitType: "CUSTOM", label: "Custom print" },
+    { id: ids[2], splitType: "APPAREL", label: "Apparel" },
+  ];
+  const shipping = { "c1-SINALITE": "15.00", "c1-CUSTOM": "0.00", "c1-APPAREL": "10.00" };
+  return ids.map((id, i) => ({
+    id,
+    isSplitOrder: true,
+    splitType: splitParts[i].splitType,
+    splitParts,
+    splitSiblingIds: ids.filter((x) => x !== id),
+    shippingPaidOn: i === 0 ? null : ids[0],
+    shippingAddress: addr("Calgary", "T2P 1J9", "AB"),
+    items: [],
+    totals: { shipping: shipping[id] },
+    parentTotals: { shipping: "25.00" },
+    ...(i === 0 && sinaliteInHouse ? { isInHouse: true } : {}),
+    eshipperShipments: labels[id] ? [labels[id]] : [],
+  }));
+};
+
+test("split cart: the first part the shop ships holds the label and covers every shop part", () => {
+  const [sl, custom, apparel] = splitCart();
+  // The supplier ships the SinaLite part: custom print and apparel share one label, on custom print.
+  for (const page of [custom, apparel]) {
+    const r = labelHostOf(page, [sl, custom, apparel].filter((o) => o !== page));
+    assert.equal(r.host.id, "c1-CUSTOM");
+    assert.deepEqual(r.sharing.map((o) => o.id), ["c1-CUSTOM", "c1-APPAREL"]);
+  }
+  // The SinaLite part keeps its own (no card: the supplier ships it).
+  assert.equal(labelHostOf(sl, [custom, apparel]).host.id, "c1-SINALITE");
+  assert.equal(labelEligibility(sl, CITIES).reason, "supplier");
+  // Produced in-house: the SinaLite part ships with the rest and holds the label.
+  const [sl2, , apparel2] = splitCart({ sinaliteInHouse: true });
+  const r = labelHostOf(apparel2, [sl2]);
+  assert.equal(r.host.id, "c1-SINALITE");
+  // A normal order is its own host.
+  assert.equal(labelHostOf(ORDER, []).host, ORDER);
+});
+
+test("split cart: a label that already exists wins, so no second label and View / Cancel find it", () => {
+  // Made on the apparel part, then the SinaLite part was marked produced in-house.
+  const [sl, custom, apparel] = splitCart({ sinaliteInHouse: true, labels: { "c1-APPAREL": LABEL } });
+  for (const page of [sl, custom, apparel]) {
+    const r = labelHostOf(page, [sl, custom, apparel].filter((o) => o !== page));
+    assert.equal(r.host.id, "c1-APPAREL", `from ${page.id}`);
+    assert.match(cannotCreate(r.host.eshipperShipments), /already has a test shipment/);
+  }
+  // Made on the SinaLite part under the older rules (eShipper-paid cart): the apparel page finds it.
+  const [sl3, , apparel3] = splitCart({ labels: { "c1-SINALITE": LABEL } });
+  const r = labelHostOf(apparel3, [sl3]);
+  assert.equal(r.host.id, "c1-SINALITE");
+  assert.deepEqual(r.sharing.map((o) => o.id), ["c1-SINALITE"]);
+  // A cancelled label doesn't count.
+  const [sl4, custom4, apparel4] = splitCart({ labels: { "c1-APPAREL": { ...LABEL, status: "cancelled" } } });
+  assert.equal(labelHostOf(apparel4, [sl4, custom4]).host.id, "c1-CUSTOM");
+});
+
+test("what the customer paid: only the shipping of the parts this label covers", () => {
+  const [sl, custom, apparel] = splitCart();
+  // The supplier's part of the shipping is not this label's.
+  assert.equal(paidShippingOf(custom, [custom, apparel]).amount, 10);
+  // Every part shares the label: the whole cart's shipping.
+  const parts = splitCart({ sinaliteInHouse: true });
+  assert.equal(paidShippingOf(parts[0], parts).amount, 25);
+  // A part's edited shipping (originalShippingCharged) is what it was charged.
+  assert.equal(paidShippingOf(custom, [custom, { ...apparel, originalShippingCharged: 8 }]).amount, 8);
+  assert.equal(paidShippingOf(sl, [sl]).amount, 15);
+});
+
+test("eShipper rate on an order the print supplier ships: no card", () => {
+  const supplierPaid = { ...ORDER, id: "o9", items: [SUPPLIER_LINE], shippingAddress: addr("Ottawa", "K1A 0B1") };
+  assert.equal(isEshipperOrder(supplierPaid), true);
+  assert.equal(labelEligibility(supplierPaid, CITIES).reason, "supplier");
+  assert.equal(labelEligibility({ ...supplierPaid, isInHouse: true }, CITIES).reason, "eshipper_paid");
+});
+
+test("create: the live switch must be as the owner saw it", () => {
+  assert.equal(liveSwitchMismatch(false, false), null);
+  assert.equal(liveSwitchMismatch(true, true), null);
+  assert.match(liveSwitchMismatch(false, true), /switched ON.*REAL/);
+  assert.match(liveSwitchMismatch(true, false), /switched OFF/);
+  assert.match(liveSwitchMismatch(undefined, false), /check the price first/);
 });

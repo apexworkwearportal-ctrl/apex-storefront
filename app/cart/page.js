@@ -16,9 +16,15 @@ import { isShippingAddressComplete, shippingAddressKey } from "@/lib/places-addr
 import AddressAutocomplete from "@/components/AddressAutocomplete";
 import CartApparelEditor from "@/components/CartApparelEditor";
 import { cartItemImage } from "@/lib/cart-image";
+import UploadProgress, { useArtworkUpload, ARTWORK_ACCEPT } from "@/components/UploadProgress";
+import { isImageLink } from "@/lib/upload-links";
 
 // Automatic shipping quote: this long after the last change to a complete address.
 const AUTO_RATES_DELAY_MS = 600;
+// Applied promo code: checked again this long after the last change to the cart.
+const PROMO_RECHECK_DELAY_MS = 500;
+// ... and again this long after a check that failed (no connection, server error).
+const PROMO_RETRY_DELAY_MS = 5000;
 
 // A shipping choice is told apart by its name and class: two live rates can share a display name.
 const rateKey = (rate) => `${rate?.serviceName || ""}|${rate?.classId || ""}`;
@@ -93,9 +99,16 @@ export default function CartPage() {
   const ratesInFlight = useRef(null);
   const [autoRatesRetry, setAutoRatesRetry] = useState(0);
   
-  const [uploadingItemIds, setUploadingItemIds] = useState({}); // { [itemId]: boolean }
+  // Artwork uploads go straight to our file storage (lib/upload-artwork.js), one at a time, with
+  // a progress bar under the item being uploaded.
+  const artworkUp = useArtworkUpload({ purpose: "artwork" });
+  const [uploadItemId, setUploadItemId] = useState(null); // the item the progress bar belongs to
+  const cartRef = useRef(cart);
+  useEffect(() => { cartRef.current = cart; });
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
+  // Checkout found an uploaded file that expired (30 days): that item is outlined and asks again.
+  const [expiredItemId, setExpiredItemId] = useState(null);
 
   // Promo Code states
   const [promoCodeInput, setPromoCodeInput] = useState("");
@@ -103,6 +116,11 @@ export default function CartPage() {
   const [promoLoading, setPromoLoading] = useState(false);
   const [promoError, setPromoError] = useState("");
   const [promoSuccess, setPromoSuccess] = useState("");
+  // The cart (lines, quantities, prices) the applied discount was worked out for, and a counter so
+  // only the latest promo check is used (see the re-check effect below).
+  const [promoKey, setPromoKey] = useState("");
+  const promoSeq = useRef(0);
+  const promoCartKey = cart.map((i) => `${i.id ?? i.productId}:${i.productId}:${parseFloat(i.price) || 0}:${parseInt(i.quantity) || 1}:${i.categoryId || i.category || ""}`).join(",");
 
   // Pre-fill email from auth on load
   useEffect(() => {
@@ -134,35 +152,15 @@ export default function CartPage() {
   };
 
   const handleUploadArtwork = async (itemId, file) => {
-    if (!file) return;
-    
-    setUploadingItemIds(prev => ({ ...prev, [itemId]: true }));
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to upload artwork.");
-      }
-
-      // Add to item in cart context
-      const cartItem = cart.find(i => i.id === itemId);
-      if (cartItem) {
-        const currentArt = cartItem.artworkFiles || [];
-        cartItem.artworkFiles = [...currentArt, { name: data.name, url: data.url }];
-        // Trigger a force re-render in cart context (modifying quantity is a simple way or we can trigger it)
-        updateQuantity(itemId, cartItem.quantity);
-      }
-    } catch (e) {
-      alert("Upload failed: " + e.message);
-    } finally {
-      setUploadingItemIds(prev => ({ ...prev, [itemId]: false }));
+    if (!file || artworkUp.busy) return;
+    setUploadItemId(itemId);
+    const art = await artworkUp.upload(file); // null when it failed (the bar says why) or was cancelled
+    if (!art) return;
+    // The cart as it is now (the customer may have changed it while the file uploaded).
+    const cartItem = cartRef.current.find(i => i.id === itemId);
+    if (cartItem) {
+      updateCartItem(itemId, { artworkFiles: [...(cartItem.artworkFiles || []), { name: art.name, url: art.url }] });
+      if (expiredItemId === itemId) { setExpiredItemId(null); setCheckoutError(""); }
     }
   };
 
@@ -301,6 +299,53 @@ export default function CartPage() {
     return headers;
   };
 
+  // Ask the server for a promo code's discount on the cart as it is now (lib/promo-validation.js,
+  // the same rules checkout uses). Returns { promo, message }; throws with the reason it failed.
+  const requestPromo = async (code) => {
+    // Lightweight items for promo validation: only send fields needed for validation
+    const sanitizedItems = cart.map(item => ({
+      productId: item.productId,
+      name: item.name,
+      price: parseFloat(item.price) || 0,
+      quantity: parseInt(item.quantity) || 1,
+      categoryId: item.categoryId || item.category || null,
+      category: item.category || null,
+      isApparel: Boolean(item.isApparel),
+      isCustom: Boolean(item.isCustom)
+    }));
+
+    const res = await fetch("/api/promo/validate", {
+      method: "POST",
+      headers: await authJsonHeaders(),
+      body: JSON.stringify({
+        code,
+        items: sanitizedItems,
+        // Same sum as the subtotal shown (worked out here: that total is declared further down).
+        subtotal: sanitizedItems.reduce((acc, i) => acc + i.price * i.quantity, 0),
+        email: email || user?.email || "",
+        userId: user ? user.uid : null,
+      }),
+    });
+
+    let data;
+    const contentType = res.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      data = await res.json();
+    } else {
+      const text = await res.text();
+      throw new Error(text || `Promo validation failed (HTTP ${res.status})`);
+    }
+
+    if (!res.ok || !data.valid) {
+      const err = new Error(data.error || "Invalid promo code");
+      // A 4xx "valid: false" is the code's own rules saying no (minimum, expired, used up...);
+      // a 5xx is the server failing to check, which says nothing about the code.
+      err.ruleFailure = res.status >= 400 && res.status < 500 && data.valid === false;
+      throw err;
+    }
+    return data;
+  };
+
   // Promo code apply & remove handlers
   const handleApplyPromo = async (e) => {
     if (e) e.preventDefault();
@@ -309,61 +354,77 @@ export default function CartPage() {
     setPromoLoading(true);
     setPromoError("");
     setPromoSuccess("");
+    const key = promoCartKey;
+    const seq = ++promoSeq.current;
 
     try {
-      // Lightweight items for promo validation: only send fields needed for validation
-      const sanitizedItems = cart.map(item => ({
-        productId: item.productId,
-        name: item.name,
-        price: parseFloat(item.price) || 0,
-        quantity: parseInt(item.quantity) || 1,
-        categoryId: item.categoryId || item.category || null,
-        category: item.category || null,
-        isApparel: Boolean(item.isApparel),
-        isCustom: Boolean(item.isCustom)
-      }));
-
-      const res = await fetch("/api/promo/validate", {
-        method: "POST",
-        headers: await authJsonHeaders(),
-        body: JSON.stringify({
-          code: promoCodeInput.trim(),
-          items: sanitizedItems,
-          subtotal: subtotal,
-          email: email || user?.email || "",
-          userId: user ? user.uid : null,
-        }),
-      });
-
-      let data;
-      const contentType = res.headers.get("content-type") || "";
-      if (contentType.includes("application/json")) {
-        data = await res.json();
-      } else {
-        const text = await res.text();
-        throw new Error(text || `Promo validation failed (HTTP ${res.status})`);
-      }
-
-      if (!res.ok || !data.valid) {
-        throw new Error(data.error || "Invalid promo code");
-      }
-
+      const data = await requestPromo(promoCodeInput.trim());
+      if (seq !== promoSeq.current) return;
       setAppliedPromo(data.promo);
+      setPromoKey(key);
+      setPromoRetry(0);
       setPromoSuccess(data.message || `Promo code "${data.promo.code}" applied!`);
     } catch (err) {
+      if (seq !== promoSeq.current) return;
       setPromoError(err.message || "Failed to apply promo code");
       setAppliedPromo(null);
     } finally {
-      setPromoLoading(false);
+      if (seq === promoSeq.current) setPromoLoading(false);
     }
   };
 
   const handleRemovePromo = () => {
+    promoSeq.current += 1; // an update still in flight is ignored
     setAppliedPromo(null);
     setPromoCodeInput("");
     setPromoError("");
     setPromoSuccess("");
+    setPromoLoading(false);
+    setPromoRetry(0);
   };
+
+  // The discount shown is the one worked out for the cart as it was when the code was checked.
+  // When the lines, quantities or prices change, it is checked again (after a short pause), so the
+  // cart never shows an old discount. Until then the discount reads "updating" and checkout waits.
+  // If the code no longer applies (e.g. below its minimum now), it is removed and the reason shown.
+  // If the check itself fails (no connection, server error), the code is kept, still "updating"
+  // with checkout waiting, and checked again a few seconds later.
+  const promoStale = Boolean(appliedPromo) && promoKey !== promoCartKey;
+  const [promoRetry, setPromoRetry] = useState(0);
+  useEffect(() => {
+    if (!promoStale) return undefined;
+    const code = appliedPromo.code;
+    const key = promoCartKey;
+    const delay = promoRetry > 0 ? PROMO_RETRY_DELAY_MS : PROMO_RECHECK_DELAY_MS;
+    const timer = setTimeout(async () => {
+      const seq = ++promoSeq.current;
+      setPromoLoading(true);
+      try {
+        const data = await requestPromo(code);
+        if (seq !== promoSeq.current) return;
+        setAppliedPromo(data.promo);
+        setPromoKey(key);
+        setPromoError("");
+        setPromoRetry(0);
+      } catch (err) {
+        if (seq !== promoSeq.current) return;
+        if (err?.ruleFailure) {
+          setAppliedPromo(null);
+          setPromoSuccess("");
+          setPromoRetry(0);
+          setPromoError(`Promo code "${code}" was removed because your cart changed: ${err.message || "it no longer applies."}`);
+        } else {
+          setPromoError(`We couldn't check promo code "${code}" just now. Trying again…`);
+          setPromoRetry((n) => n + 1);
+        }
+      } finally {
+        if (seq === promoSeq.current) setPromoLoading(false);
+      }
+    }, delay);
+    return () => clearTimeout(timer);
+    // requestPromo reads the latest cart each render; the cart key (and a retry) decides when to run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [promoStale, promoCartKey, promoRetry]);
 
   // Math totals
   const pickupOnlyItems = cart.filter(i => i.fulfillmentOption === "pickup_only");
@@ -448,6 +509,11 @@ export default function CartPage() {
       return;
     }
 
+    if (promoStale || (appliedPromo && promoLoading)) {
+      setCheckoutError("Please wait a moment while your promo discount is updated for your cart.");
+      return;
+    }
+
     if (hasFulfillmentConflict) {
       setCheckoutError("Cart contains items that can only be picked up and items that can only be delivered. Please order them separately.");
       return;
@@ -480,6 +546,7 @@ export default function CartPage() {
 
     setCheckoutLoading(true);
     setCheckoutError("");
+    setExpiredItemId(null);
 
     try {
       const activeRate = isPickup ? { serviceName: "Store Pickup (Free)", price: 0 } : selectedRate;
@@ -521,7 +588,7 @@ export default function CartPage() {
             ShipLName: lastName,
             ShipPhone: phone,
             ShipEmail: email,
-            ShipAddr: isPickup ? "1515 Britannia Rd E, Unit 14-15" : address,
+            ShipAddr: isPickup ? "1515 Britannia Rd E, Unit 15" : address,
             ShipAddr2: isPickup ? "" : suite,
             ShipCity: isPickup ? "Mississauga" : city,
             ShipState: isPickup ? "ON" : state,
@@ -533,6 +600,8 @@ export default function CartPage() {
           // honour the price shown here.
           selectedShippingRate: activeRate,
           userId: user ? user.uid : null,
+          // Includes discountAmount: the discount shown here. Checkout works it out again and, if
+          // it differs, sends back the right one (promo_changed) before anything is charged.
           promoCode: appliedPromo || null,
         }),
       });
@@ -550,6 +619,23 @@ export default function CartPage() {
         // Nothing was charged. Show today's prices / ask for shipping again, then the customer
         // checks out again and pays exactly what they see.
         if (data.code === "cart_prices_changed") updateItemPrices(data.changes);
+        // The promo discount for this cart is not the one shown: show the server's, then the
+        // customer checks out again and pays exactly the total they see.
+        if (data.code === "promo_changed" && data.promo) {
+          promoSeq.current += 1;
+          setAppliedPromo(data.promo);
+          setPromoKey(promoCartKey);
+          setPromoLoading(false);
+        }
+        // An uploaded file expired: point at the item (items were sent in cart order).
+        if (data.code === "upload_expired") {
+          const line = Number.isInteger(data.itemIndex) ? cart[data.itemIndex] : null;
+          if (line) {
+            setExpiredItemId(line.id);
+            if (!artworkUp.busy) artworkUp.reset(); // an old "Uploaded" bar would only confuse
+            document.getElementById(`cart-item-${line.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        }
         if (data.code === "shipping_changed") {
           setShippingRates([]);
           setSelectedRate(null);
@@ -609,7 +695,7 @@ export default function CartPage() {
             {/* Cart Items List */}
             <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
               {cart.map((item) => (
-                <div key={item.id} className="card checkout-card-padding" style={{ padding: "1.5rem" }}>
+                <div key={item.id} id={`cart-item-${item.id}`} className="card checkout-card-padding" style={{ padding: "1.5rem", ...(expiredItemId === item.id ? { borderColor: "hsl(var(--destructive-hsl))" } : {}) }}>
                   <div className="cart-item-card-inner" style={{ display: "grid", gridTemplateColumns: "80px 1fr", gap: "1.25rem", alignItems: "start" }}>
                     <img
                       src={cartItemImage(item) || "/Apex-Workwear-Logo-Horizontal.webp"}
@@ -702,18 +788,28 @@ export default function CartPage() {
                           {!isDesignedApparel(item) && <div style={{ position: "relative" }}>
                             <input
                               type="file"
-                              accept=".pdf,.jpg,.jpeg,.png,.webp"
+                              accept={ARTWORK_ACCEPT}
                               aria-label={`Upload artwork for ${item.name}`}
-                              disabled={uploadingItemIds[item.id]}
-                              onChange={(e) => handleUploadArtwork(item.id, e.target.files[0])}
+                              disabled={artworkUp.busy}
+                              onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; handleUploadArtwork(item.id, file); }}
                               style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer" }}
                             />
-                            <button className="btn btn-outline" style={{ padding: "0.35rem 0.75rem", fontSize: "0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }} disabled={uploadingItemIds[item.id]}>
-                              {uploadingItemIds[item.id] ? <Loader2 size={12} className="animate-spin" style={{ animation: "spin 1s linear infinite" }} /> : <Upload size={12} />}
+                            <button className="btn btn-outline" style={{ padding: "0.35rem 0.75rem", fontSize: "0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }} disabled={artworkUp.busy}>
+                              {artworkUp.busy && uploadItemId === item.id ? <Loader2 size={12} className="animate-spin" style={{ animation: "spin 1s linear infinite" }} /> : <Upload size={12} />}
                               {item.artworkFiles?.length ? "Add another file" : "Upload artwork"}
                             </button>
                           </div>}
                         </div>
+
+                        {uploadItemId === item.id && <UploadProgress {...artworkUp} />}
+
+                        {expiredItemId === item.id && (
+                          <div role="alert" style={{ fontSize: "0.82rem", lineHeight: 1.5, fontWeight: 600, color: "hsl(var(--destructive-hsl))" }}>
+                            {isDesignedApparel(item)
+                              ? "Your uploaded logo for this item has expired. Please use Edit design above to upload it again."
+                              : "Your uploaded file for this item has expired. Please remove it and upload it again."}
+                          </div>
+                        )}
 
                         {/* Apparel: the logos are placed (and priced) in the designer, so they're shown here but not changed. */}
                         {isDesignedApparel(item) && (
@@ -733,7 +829,7 @@ export default function CartPage() {
                           <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
                             {item.artworkFiles.map((file, idx) => (
                               <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", backgroundColor: "hsl(var(--secondary-hsl) / 0.3)", padding: "0.4rem 0.75rem", borderRadius: "4px", fontSize: "0.8rem", gap: "0.5rem" }}>
-                                {/\.(jpe?g|png|webp)($|\?)/i.test(file.url || "") && (
+                                {isImageLink(file.url) && (
                                   <img src={file.url} alt="" style={{ width: "44px", height: "44px", objectFit: "contain", backgroundColor: "#fff", borderRadius: "4px", flexShrink: 0 }} />
                                 )}
                                 <a href={file.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "underline", color: "hsl(var(--accent-hsl))", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
@@ -862,7 +958,7 @@ export default function CartPage() {
                   </p>
                   <div style={{ backgroundColor: "#FFFFFF", border: "1px solid #BBF7D0", borderRadius: "6px", padding: "0.85rem", fontSize: "0.85rem", color: "#0F172A", lineHeight: 1.5 }}>
                     <div style={{ fontWeight: 700 }}>Apex Workwear & Print Facility</div>
-                    <div>1515 Britannia Rd E, Unit 14-15, Mississauga, ON L4W 4K1</div>
+                    <div>1515 Britannia Rd E, Unit 15, Mississauga, ON L4W 4K1</div>
                     <div style={{ color: "#2563EB", marginTop: "0.25rem", fontWeight: 600 }}>📞 (647) 570-1249</div>
                     <div style={{ fontSize: "0.78rem", color: "#64748B", marginTop: "0.35rem" }}>
                       Hours: Mon – Fri: 9:00 AM – 6:00 PM | Sat: 10:00 AM – 4:00 PM
@@ -1160,12 +1256,12 @@ export default function CartPage() {
                   <span style={{ fontWeight: 600 }}>${subtotal.toFixed(2)} CAD</span>
                 </div>
 
-                {appliedPromo && discountAmount > 0 && (
+                {appliedPromo && (discountAmount > 0 || promoStale) && (
                   <div style={{ display: "flex", justifyContent: "space-between", color: "#16A34A" }}>
                     <span style={{ display: "flex", alignItems: "center", gap: "0.3rem", fontWeight: 600 }}>
                       <Tag size={14} /> Discount ({appliedPromo.code})
                     </span>
-                    <span style={{ fontWeight: 700 }}>-${discountAmount.toFixed(2)} CAD</span>
+                    <span style={{ fontWeight: 700 }}>{promoStale ? "Updating…" : `-$${discountAmount.toFixed(2)} CAD`}</span>
                   </div>
                 )}
                 
@@ -1190,7 +1286,7 @@ export default function CartPage() {
                 <div style={{ borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "1rem", marginTop: "0.25rem", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <span style={{ fontWeight: 800, fontSize: "1.1rem" }}>Grand Total</span>
                   <span style={{ fontWeight: 900, fontSize: "1.5rem", color: "hsl(var(--accent-hsl))" }}>
-                    ${grandTotal.toFixed(2)} CAD
+                    {promoStale ? "Updating…" : `$${grandTotal.toFixed(2)} CAD`}
                   </span>
                 </div>
               </div>
@@ -1214,7 +1310,7 @@ export default function CartPage() {
                   onClick={handleCheckout}
                   className="btn btn-primary"
                   style={{ width: "100%", padding: "0.85rem", fontSize: "1rem", justifyContent: "center" }}
-                  disabled={checkoutLoading || cartCount === 0 || linesUpdating}
+                  disabled={checkoutLoading || cartCount === 0 || linesUpdating || promoStale}
                 >
                   {linesPricing ? (
                     <>

@@ -10,7 +10,7 @@ export async function GET(req, { params }) {
   try {
     const ctx = await getPricingContext(id);
     if (!ctx.product) return Response.json({ error: "Unknown product" }, { status: 404 });
-    return Response.json({ saleDiscountPercent: resolveSaleDiscount(ctx) }, { headers: { "Cache-Control": "public, max-age=60" } });
+    return Response.json({ saleDiscountPercent: resolveSaleDiscount(ctx) }, { headers: { "Cache-Control": "private, max-age=60" } });
   } catch {
     return Response.json({ saleDiscountPercent: null });
   }
