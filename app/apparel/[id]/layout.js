@@ -4,29 +4,36 @@
 // when the id is a category of the apparel taxonomy and not a product, the landing page is
 // rendered instead of the product page. Product URLs are unchanged.
 import { apparelJsonLd, apparelMetadata, jsonLdString, loadApparelForSeo } from "@/lib/seo-server";
-import { apparelCrumbsForPath, getApparelLanding, isApparelCategoryId, landingMetadata } from "@/lib/landing-pages";
+import { apparelCrumbsForPath, getApparelLanding, getMainApparelSubcategoryPage, isApparelCategoryId, landingMetadata } from "@/lib/landing-pages";
+import { isMainApparelSubcategorySlug } from "@/lib/main-category-config";
 import { apparelCategoryPaths } from "@/lib/apparel-taxonomy";
 import CategoryLanding from "@/components/CategoryLanding";
+import MainCategoryPage from "@/components/MainCategoryPage";
 import { InitialProductProvider } from "@/components/InitialProduct";
 
 async function categoryPageFor(id, loaded) {
   if (loaded || !isApparelCategoryId(id)) return null;
-  return getApparelLanding(id);
+  if (isMainApparelSubcategorySlug(id)) {
+    const mainPage = await getMainApparelSubcategoryPage(id);
+    if (mainPage) return { isMain: true, page: mainPage };
+  }
+  const page = await getApparelLanding(id);
+  return page ? { isMain: false, page } : null;
 }
 
 export async function generateMetadata({ params }) {
   const { id } = await params;
   const loaded = await loadApparelForSeo(id);
-  const category = await categoryPageFor(id, loaded);
-  if (category) return landingMetadata(category);
+  const hit = await categoryPageFor(id, loaded);
+  if (hit) return landingMetadata(hit.page);
   return apparelMetadata(loaded, id);
 }
 
 export default async function ApparelProductLayout({ children, params }) {
   const { id } = await params;
   const loaded = await loadApparelForSeo(id);
-  const category = await categoryPageFor(id, loaded);
-  if (category) return <CategoryLanding page={category} />;
+  const hit = await categoryPageFor(id, loaded);
+  if (hit) return hit.isMain ? <MainCategoryPage page={hit.page} /> : <CategoryLanding page={hit.page} />;
   const jsonLd = apparelJsonLd(loaded, id);
   return (
     <>

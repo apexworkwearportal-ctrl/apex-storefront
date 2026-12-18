@@ -307,8 +307,16 @@ export default function MainCategoryPage({ page }) {
               {/* Breadcrumb */}
               <nav aria-label="Breadcrumb" style={{ margin: "0 0 22px", fontSize: "13.5px", color: "#9AA3B8" }}>
                 <Link href="/" style={{ color: "#9AA3B8", textDecoration: "none" }}>Home</Link>
-                <span style={{ opacity: 0.5, margin: "0 8px" }}>/</span>
-                <span aria-current="page" style={{ color: "#E3E7F0" }}>{page.name}</span>
+                {(page.crumbs && page.crumbs.length > 0 ? page.crumbs : [{ name: page.name, href: page.path }]).map((crumb, idx, arr) => (
+                  <span key={crumb.href || crumb.name}>
+                    <span style={{ opacity: 0.5, margin: "0 8px" }}>/</span>
+                    {idx === arr.length - 1 ? (
+                      <span aria-current="page" style={{ color: "#E3E7F0" }}>{crumb.name}</span>
+                    ) : (
+                      <Link href={crumb.href} style={{ color: "#9AA3B8", textDecoration: "none" }}>{crumb.name}</Link>
+                    )}
+                  </span>
+                ))}
               </nav>
 
               {/* Eyebrow */}
