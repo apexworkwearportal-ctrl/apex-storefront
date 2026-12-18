@@ -30,6 +30,8 @@ import {
   DollarSign
 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
+import UploadProgress, { useArtworkUpload, ARTWORK_ACCEPT } from "@/components/UploadProgress";
+import { uploadDownloadLink } from "@/lib/upload-links";
 import { itemsWithoutArtwork } from "@/lib/artwork";
 import { NotifyCustomerDialog, ShipmentDetailsDialog, postAdmin } from "@/components/admin/EmailFlow";
 
@@ -54,6 +56,9 @@ function AdminOrdersContent() {
   const [approvingProof, setApprovingProof] = useState(false);
   const [uploadingArtworkIdx, setUploadingArtworkIdx] = useState(null);
   const [artworkStatusMsg, setArtworkStatusMsg] = useState("");
+  // Admin artwork uploads go to Backblaze B2 (orders/, kept for good) with a progress bar.
+  const adminUpload = useArtworkUpload({ purpose: "admin", fetch: adminFetch });
+  const [adminUploadIdx, setAdminUploadIdx] = useState(null);
 
   // Custom Email Modal States
   const [emailModalOpen, setEmailModalOpen] = useState(false);
@@ -248,24 +253,16 @@ function AdminOrdersContent() {
     }
   };
 
-  const handleAdminArtworkUpload = async (orderId, itemIndex, file, targetSide = null) => {
+  // replaceIndex: the file in the item's list to replace (the "Replace" button); else add / per side.
+  const handleAdminArtworkUpload = async (orderId, itemIndex, file, targetSide = null, replaceIndex = null) => {
     if (!file || !orderId || itemIndex === undefined) return;
     setUploadingArtworkIdx(itemIndex);
-    setArtworkStatusMsg("Uploading new artwork file...");
+    setAdminUploadIdx(itemIndex);
+    setArtworkStatusMsg("");
 
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-
-      const uploadRes = await fetch("/api/upload", {
-        method: "POST",
-        body: formData
-      });
-
-      const uploadData = await uploadRes.json();
-      if (!uploadRes.ok || !uploadData.url) {
-        throw new Error(uploadData.error || "Failed to upload file to storage.");
-      }
+      const uploadData = await adminUpload.upload(file);
+      if (!uploadData?.url) return; // the progress bar shows why (or it was cancelled)
 
       setArtworkStatusMsg("Saving updated artwork to order...");
 
@@ -273,7 +270,16 @@ function AdminOrdersContent() {
       const existingFiles = Array.isArray(currentItem?.artworkFiles) ? [...currentItem.artworkFiles] : [];
 
       let updatedFiles = [];
-      if (targetSide) {
+      if (Number.isInteger(replaceIndex) && existingFiles[replaceIndex]) {
+        updatedFiles = existingFiles.map((f, i) => (i === replaceIndex ? {
+          ...f,
+          name: file.name,
+          url: uploadData.url,
+          size: uploadData.size,
+          uploadedBy: "admin",
+          uploadedAt: new Date().toISOString()
+        } : f));
+      } else if (targetSide) {
         // Replace or add artwork for specific side
         const sideIdx = existingFiles.findIndex(f => f.side === targetSide);
         const newEntry = {
@@ -357,6 +363,8 @@ function AdminOrdersContent() {
       setUploadingArtworkIdx(null);
     }
   };
+
+  const handleAdminArtworkReplace = (orderId, itemIndex, fileIndex, file) => handleAdminArtworkUpload(orderId, itemIndex, file, null, fileIndex);
 
   const handleAdminRemoveArtworkFile = async (orderId, itemIndex, fileIndex) => {
     if (!window.confirm("Are you sure you want to remove this artwork file?")) return;
@@ -1946,7 +1954,7 @@ function AdminOrdersContent() {
                             {uploadingArtworkIdx === idx ? "Uploading..." : "Add / Replace File"}
                             <input
                               type="file"
-                              accept=".pdf,.ai,.eps,.psd,.tiff,.tif,.png,.jpg,.jpeg"
+                              accept={ARTWORK_ACCEPT}
                               disabled={uploadingArtworkIdx !== null}
                               onChange={(e) => {
                                 const file = e.target.files?.[0];
@@ -2060,7 +2068,7 @@ function AdminOrdersContent() {
                                         <Edit2 size={10} /> Replace
                                         <input
                                           type="file"
-                                          accept="image/*,application/pdf"
+                                          accept={ARTWORK_ACCEPT}
                                           onChange={(e) => {
                                             const fileObj = e.target.files?.[0];
                                             if (fileObj) {
@@ -2120,6 +2128,7 @@ function AdminOrdersContent() {
                           </div>
                         )}
 
+                        {adminUploadIdx === idx && <UploadProgress {...adminUpload} compact style={{ marginTop: "0.35rem" }} />}
                         {artworkStatusMsg && uploadingArtworkIdx === idx && (
                           <span style={{ fontSize: "0.72rem", color: "hsl(var(--accent-hsl))", fontWeight: 600 }}>
                             {artworkStatusMsg}
@@ -2538,7 +2547,7 @@ function AdminApparelMockupRender({ item }) {
 
               {sideArtwork?.url && (
                 <a
-                  href={sideArtwork.url}
+                  href={uploadDownloadLink(sideArtwork.url) || sideArtwork.url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn btn-outline"

@@ -82,6 +82,23 @@ test("forced downloads: https only, Cloudinary gets fl_attachment once", () => {
   assert.equal(forcedDownloadUrl(once), once);
 });
 
+test("forced downloads: our own artwork links (absolute or relative) get download=1", () => {
+  const rel = "/api/upload/file?f=2026-12%2FabcDEF1234567890abcDEF12%2Flogo.svg&sig=0123456789abcdef0123456789abcdef";
+  assert.equal(forcedDownloadUrl(rel), `${rel}&download=1`);
+  assert.equal(forcedDownloadUrl(`${rel}&inline=1`), `${rel}&download=1`);
+  // a link of ours on any host becomes a path on this site (never sends staff to another host)
+  assert.equal(forcedDownloadUrl(`https://www.apexworkwear.ca${rel}`), `${rel}&download=1`);
+  assert.equal(forcedDownloadUrl(`https://evil.example${rel}`), `${rel}&download=1`);
+  assert.equal(forcedDownloadUrl("http://evil.example/x.png"), null); // anything else: still https only
+  assert.equal(forcedDownloadUrl(`javascript:alert(1)//${rel}`), null);
+  // the work sheet keeps relative links of ours (and shows a download button for them)
+  const order = fullOrder();
+  order.items[0].artworkFiles = [{ name: "Logo", url: rel, side: "front" }, { name: "Bad", url: "/somewhere/else.png" }];
+  const art = garmentLines(order).flatMap((g) => g.artwork);
+  assert.deepEqual(art.map((a) => a.url), [rel]);
+  assert.equal(art[0].downloadUrl, `${rel}&download=1`);
+});
+
 test("status email: code in subject, escaped name, tracking only when shipped", () => {
   const o = fullOrder();
   o.shippingAddress.ShipFName = "<b>Sam</b>";
@@ -144,7 +161,7 @@ test("label payload: name, city + province, code, dates and what is in the box",
   assert.equal(label.code, "AWM-KBTU8fB");
   assert.equal(label.customerName, "Sam Lee");
   assert.deepEqual(label.destination, { city: "Toronto", province: "ON" });
-  assert.equal(label.from.line, "1515 Britannia Rd E, Unit 14-15, Mississauga ON L4W 4K1");
+  assert.equal(label.from.line, "1515 Britannia Rd E, Unit 15, Mississauga ON L4W 4K1");
   assert.equal(label.pickup, false);
   assert.match(label.orderedDate, /^\d{4}-\d{2}-\d{2}$/);
   assert.match(label.dueDate, /^\d{4}-\d{2}-\d{2}$/);

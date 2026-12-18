@@ -1,6 +1,7 @@
 // Admin → Settings → Local delivery & live rates. Full admins only.
 //   GET  → { settings, defaults, eshipperConfigured, store }
-//   POST { localCities (array or one per line), boxLimitsKg: { small, medium, large }, markupPercent }
+//   POST { localCities (array or one per line), boxLimitsKg: { small, medium, large }, markupPercent,
+//          localCourierCost (optional, our cost per local delivery, for order profit only) }
 // Local-area prices are the shipping classes further down Admin → Settings (custom-shipping /
 // apparel-shipping), not saved here. eshipperConfigured is a yes / no only: the credentials (Admin →
 // Settings → Integrations, or the server's environment) never leave the server.

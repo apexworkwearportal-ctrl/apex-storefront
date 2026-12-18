@@ -10,6 +10,7 @@ import Link from "next/link";
 import { ArrowRight, ChevronDown, Clock, Layers, MapPin, Phone, Sparkles, Tag, Truck } from "lucide-react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import ApparelCard from "@/components/ApparelCard";
 import { MainCategoryTracker, SafeCategoryImage } from "@/components/MainCategoryTracker";
 import { jsonLdString } from "@/lib/seo-server";
 import { landingJsonLd } from "@/lib/landing-pages";
@@ -141,7 +142,30 @@ function ProductCard({ product, eager = false }) {
   );
 }
 
-export default function MainCategoryPage({ page }) {
+/**
+ * Apparel: the shop's card (components/ApparelCard.js); every listed apparel product has one
+ * (lib/apparel-browse.js apparelCardsById). Print keeps this page's own card. ProductCard is only a
+ * safety net for apparel if the apparel list could not be read at all.
+ */
+function Card({ product, eager, apparelCards }) {
+  const card = apparelCards?.get(String(product.id));
+  if (!card) return <ProductCard product={product} eager={eager} />;
+  const price = card._price?.hasTierDeal ? card._price.bestPrice : card._price?.regularPrice;
+  return (
+    <ApparelCard
+      product={card}
+      eager={eager}
+      sizes="(max-width: 760px) 50vw, (max-width: 1100px) 25vw, 200px"
+      linkProps={{ "data-product-id": product.id, "data-product-name": product.name, "data-product-price": price || 0 }}
+    />
+  );
+}
+
+/**
+ * page: lib/landing-pages.js. apparelCards (apparel pages): Map id -> shop card fields
+ * (lib/apparel-browse.js), so apparel products show the same card as the category shop.
+ */
+export default function MainCategoryPage({ page, apparelCards = null }) {
   const isApparel = page.kind === "apparel";
   const tileCount = page.sections.length;
   const tileGridClass =
@@ -541,7 +565,7 @@ export default function MainCategoryPage({ page }) {
                       )}
                       <div className={productGridClass}>
                         {sg.products.map((p, pIdx) => (
-                          <ProductCard key={p.id} product={p} eager={secIdx === 0 && sgIdx === 0 && pIdx < 4} />
+                          <Card key={p.id} product={p} apparelCards={isApparel ? apparelCards : null} eager={secIdx === 0 && sgIdx === 0 && pIdx < 4} />
                         ))}
                       </div>
                     </div>
@@ -550,7 +574,7 @@ export default function MainCategoryPage({ page }) {
                   <div style={{ marginBottom: "20px" }}>
                     <div className={productGridClass}>
                       {sec.products.map((p, pIdx) => (
-                        <ProductCard key={p.id} product={p} eager={secIdx === 0 && pIdx < 4} />
+                        <Card key={p.id} product={p} apparelCards={isApparel ? apparelCards : null} eager={secIdx === 0 && pIdx < 4} />
                       ))}
                     </div>
                   </div>

@@ -1,19 +1,23 @@
 "use client";
 
 // Admin: "eShipper shipment" card, on the apparel order page and in the Print Orders details panel.
-// For an order whose customer chose an eShipper rate at checkout:
-//   - before a label: the service chosen, ship-to, the boxes (editable), pickup details and
-//     "Generate Label" (asks first, with a fresh eShipper price);
+// For every order the shop ships outside the local cities (whatever shipping the customer chose):
+//   - before a label: what the customer paid for shipping, ship-to, the boxes and pickup details
+//     (editable), "Check live prices" (every eShipper service for those boxes, eShipper's price to
+//     the shop without markup; the customer's service pre-selected when still offered, else the
+//     cheapest), then "Generate Label" for the service picked (asks first);
 //   - after: tracking number(s) and link, pickup confirmation, the charge, View label / Download,
 //     and Cancel shipment.
+// Local-city orders show one line (they go with the shop's courier); pickups show nothing.
 // "Live eShipper labels" OFF (Admin → Settings → Integrations, the default): test mode, nothing is
 // sent to eShipper. Server: app/api/admin/orders/eshipper-shipment.
-// "Create" sends back the mode and request fingerprint of the preview the owner confirmed; the
-// server refuses it if either changed (e.g. the live switch was turned on meanwhile).
+// "Create" sends back the mode and the signed price note of the service the owner confirmed; the
+// server refuses it if the boxes, pickup or live switch changed, or (live) if the price moved.
+// Editing the boxes or pickup clears the prices, so they must be checked again.
 // A create that got no clear answer from eShipper shows as "Outcome unknown" until it's cleared.
 // The parts of a split mixed cart share one label (kept on the part that carries the shipping).
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Download, ExternalLink, FileText, Loader2, Plus, Tag, Trash2, Truck, XCircle } from "lucide-react";
+import { AlertTriangle, Download, ExternalLink, FileText, Loader2, Plus, RefreshCw, Tag, Trash2, Truck, XCircle } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
 
 const card = { background: "#FFFFFF", border: "1px solid #E2E8F0", borderRadius: 12, padding: "1rem 1.1rem" };
@@ -33,9 +37,16 @@ const dayText = (ymd) => (ymd ? new Date(`${ymd}T12:00:00Z`).toLocaleDateString(
 async function postShipment(body) {
   const res = await adminFetch("/api/admin/orders/eshipper-shipment", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Something went wrong.");
+  if (!res.ok) {
+    const err = new Error(data.error || "Something went wrong.");
+    err.reviewAgain = Boolean(data.reviewAgain);
+    throw err;
+  }
   return data;
 }
+
+const dollars = (n) => (n !== null && n !== undefined && Number.isFinite(Number(n)) ? `$${Number(n).toFixed(2)}` : "");
+const daysText = (d) => (d ? `${d} business day${d === 1 ? "" : "s"}` : "—");
 
 /** Fetch the label with the admin's sign-in, then open it (PDF / PNG) or save it (anything else). */
 async function openLabel(orderId, shipmentId, download, tab) {
@@ -138,11 +149,11 @@ function ShipmentDetails({ s, orderId, onCancel, busy }) {
   );
 }
 
-function ConfirmDialog({ preview, pickup, onClose, onConfirm, busy, error }) {
+function ConfirmDialog({ preview, choice, pickup, onClose, onConfirm, busy, error }) {
   const live = preview.liveLabels;
-  const q = preview.quote;
-  const service = [q?.carrierName, preview.serviceName || q?.serviceName].filter(Boolean).join(" ") || "eShipper";
-  const price = q && Number.isFinite(Number(q.totalCharge)) ? `about $${Number(q.totalCharge).toFixed(2)} ${q.currency || "CAD"}` : "price not confirmed";
+  const service = choice?.name || "eShipper";
+  const price = dollars(choice?.charge) ? `${dollars(choice.charge)} ${choice.currency || "CAD"}${choice.chargedWithTax && choice.chargedWithTax !== choice.charge ? ` (${dollars(choice.chargedWithTax)} with tax)` : ""}` : "price not confirmed";
+  const request = preview.request ? { ...preview.request, serviceId: Number(choice?.serviceId) } : null;
   const pickupText = `${dayText(pickup.date)} between ${pickup.readyTime} and ${pickup.closeTime}`;
   return (
     <div role="dialog" aria-modal="true" aria-label="Generate shipping label" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
@@ -152,6 +163,7 @@ function ConfirmDialog({ preview, pickup, onClose, onConfirm, busy, error }) {
         {live ? (
           <div style={{ background: "#FEF2F2", border: "1px solid #FCA5A5", color: "#7F1D1D", borderRadius: 8, padding: "0.6rem 0.75rem", fontSize: "0.86rem" }}>
             This creates a real <strong>{service}</strong> shipment, eShipper will charge your account (<strong>{price}</strong>), and books a pickup on <strong>{pickupText}</strong>.
+            <div style={{ marginTop: 6, fontSize: "0.78rem" }}>eShipper&apos;s price is checked once more first: if it moved more than 1%, nothing is made and you&apos;re asked to check again.</div>
             {preview.local && <div style={{ marginTop: 6, fontSize: "0.78rem" }}>You are on this computer (not the live site): the shipment is still real and billed; only its record stays on this computer.</div>}
           </div>
         ) : (
@@ -161,10 +173,12 @@ function ConfirmDialog({ preview, pickup, onClose, onConfirm, busy, error }) {
           </div>
         )}
         {preview.quoteError && <div style={{ fontSize: "0.8rem", color: "#B45309" }}>{preview.quoteError}</div>}
-        <details style={{ fontSize: "0.78rem" }}>
-          <summary style={{ cursor: "pointer", color: "#475569" }}>Exactly what will be sent to eShipper</summary>
-          <pre style={{ maxHeight: 260, overflow: "auto", background: "#F8FAFC", border: "1px solid #E2E8F0", borderRadius: 6, padding: "0.5rem", fontSize: "0.72rem" }}>{JSON.stringify(preview.request, null, 2)}</pre>
-        </details>
+        {request && (
+          <details style={{ fontSize: "0.78rem" }}>
+            <summary style={{ cursor: "pointer", color: "#475569" }}>Exactly what will be sent to eShipper</summary>
+            <pre style={{ maxHeight: 260, overflow: "auto", background: "#F8FAFC", border: "1px solid #E2E8F0", borderRadius: 6, padding: "0.5rem", fontSize: "0.72rem" }}>{JSON.stringify(request, null, 2)}</pre>
+          </details>
+        )}
         {error && <div style={{ color: "#B91C1C", fontSize: "0.84rem" }}>{error}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
           <button type="button" className="btn btn-outline" style={btn} onClick={onClose} disabled={busy}>Back</button>
@@ -184,17 +198,23 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
   const [pickup, setPickup] = useState(null);
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState({ type: "", text: "" });
-  const [preview, setPreview] = useState(null);
+  // The live prices for the boxes and pickup as they were when checked (cleared by any edit).
+  const [prices, setPrices] = useState(null);
+  const [serviceId, setServiceId] = useState("");
+  const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState("");
 
-  const load = useCallback(async () => {
+  // keepForm: refresh the shipments only, leaving the boxes and pickup as the owner typed them.
+  const load = useCallback(async (keepForm = false) => {
     try {
       const res = await adminFetch(`/api/admin/orders/eshipper-shipment?orderId=${encodeURIComponent(orderId)}`);
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.error || "Could not load the eShipper shipment.");
       setData(d);
-      setRows((d.boxes || []).map((b) => ({ ...b })));
-      setPickup(d.pickup || null);
+      if (!keepForm) {
+        setRows((d.boxes || []).map((b) => ({ ...b })));
+        setPickup(d.pickup || null);
+      }
       setError("");
     } catch (e) {
       setError(e.message);
@@ -211,25 +231,32 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
 
   if (error) return <section style={wrap}><div style={h3}>eShipper shipment</div><div style={{ color: "#B91C1C", fontSize: "0.82rem", marginTop: 6 }}>{error}</div></section>;
   if (!data) return <section style={wrap}><div style={{ fontSize: "0.82rem", color: "#64748B", display: "flex", alignItems: "center", gap: 6 }}><Loader2 size={14} className="animate-spin" /> Loading eShipper shipment…</div></section>;
-  if (!data.eligible) {
+  const active = [...(data.shipments || [])].reverse().find((s) => s.status !== "cancelled") || null;
+  if (!data.eligible && !active) {
     if (data.pickup) return null;
-    return <div style={{ fontSize: "0.76rem", color: "#64748B", marginTop: compact ? "0.5rem" : 0 }}>Shipping: {data.shippingMethod || "—"} (not eShipper)</div>;
+    return <div style={{ fontSize: "0.76rem", color: "#64748B", marginTop: compact ? "0.5rem" : 0 }}>{data.note || `Shipping: ${data.shippingMethod || "—"} (not eShipper)`}</div>;
   }
 
-  const active = [...(data.shipments || [])].reverse().find((s) => s.status !== "cancelled") || null;
   const past = (data.shipments || []).filter((s) => s.status === "cancelled");
-  const setRow = (i, key) => (e) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [key]: e.target.value } : x)));
-  const setP = (key) => (e) => setPickup((p) => ({ ...p, [key]: e.target.value }));
+  // Any edit to the boxes or pickup makes the prices out of date.
+  const edited = () => { setPrices(null); setServiceId(""); };
+  const setRow = (i, key) => (e) => { edited(); setRows((r) => r.map((x, j) => (j === i ? { ...x, [key]: e.target.value } : x))); };
+  const setP = (key) => (e) => { edited(); setPickup((p) => ({ ...p, [key]: e.target.value })); };
   const boxCount = rows.reduce((n, r) => n + (parseInt(r.count, 10) || 0), 0);
-  const blocked = !data.service?.serviceId ? "This order has no eShipper service saved from checkout. Make the label in your eShipper account." : data.shipToProblem || "";
+  const blocked = data.shipToProblem || "";
+  const paid = data.paid || {};
+  const choice = prices?.services?.find((s) => s.serviceId === serviceId) || null;
 
-  const startGenerate = async () => {
+  const checkPrices = async () => {
     setBusy("preview");
     setMsg({ type: "", text: "" });
     setConfirmError("");
     try {
-      setPreview(await postShipment({ orderId, action: "preview", boxes: rows, pickup }));
+      const d = await postShipment({ orderId, action: "preview", boxes: rows, pickup });
+      setPrices(d);
+      setServiceId(d.selectedServiceId || "");
     } catch (e) {
+      setPrices(null);
       setMsg({ type: "error", text: e.message });
     } finally {
       setBusy("");
@@ -240,16 +267,24 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
     setBusy("create");
     setConfirmError("");
     try {
-      // What the owner confirmed: the server refuses the label if the mode or the request changed.
-      const d = await postShipment({ orderId, action: "create", boxes: rows, pickup, expectLive: Boolean(preview?.liveLabels), requestHash: preview?.requestHash || "" });
-      setPreview(null);
+      // What the owner confirmed: the server refuses the label if the mode, the request or (live) the price changed.
+      const d = await postShipment({ orderId, action: "create", boxes: rows, pickup, serviceId, quoteToken: choice?.quoteToken || "", expectLive: Boolean(prices?.liveLabels) });
+      setConfirming(false);
+      setPrices(null);
       setMsg({ type: "success", text: d.testMode ? "Test label made (nothing was sent to eShipper)." : `Label created${d.shipment?.trackingNumber ? `: tracking ${d.shipment.trackingNumber}` : ""}. The order's status was not changed and the customer was not emailed.` });
       await load();
       onChanged?.(d);
     } catch (e) {
-      setConfirmError(e.message);
+      if (e.reviewAgain) {
+        // Out of date (price moved, service gone, boxes changed, live switch flipped): check again.
+        setConfirming(false);
+        setPrices(null);
+        setMsg({ type: "error", text: e.message });
+      } else {
+        setConfirmError(e.message);
+      }
       // A shipment may exist even when saving failed: reload so it shows if it was saved.
-      load();
+      load(true);
     } finally {
       setBusy("");
     }
@@ -284,18 +319,21 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
 
       {data.sharedWith && (
         <div style={{ fontSize: "0.78rem", color: "#1E3A8A", background: "#EFF6FF", border: "1px solid #BFDBFE", borderRadius: 6, padding: "0.4rem 0.55rem" }}>
-          Mixed cart: shipping was paid on <strong>{data.sharedWith.labelOrderCode || data.sharedWith.labelOrderId}</strong>. One label covers every part; it is kept on that order and shows here too.
+          Mixed cart: one label covers every part you ship yourself. It is kept on <strong>{data.sharedWith.labelOrderCode || data.sharedWith.labelOrderId}</strong> and shows here too.
         </div>
       )}
       {!data.sharedWith && data.splitParts?.length > 1 && !active && (
-        <div style={{ fontSize: "0.76rem", color: "#475569" }}>Mixed cart: the boxes below include every part ({data.splitParts.map((x) => x.label).filter(Boolean).join(", ")}). One label covers them all.</div>
+        <div style={{ fontSize: "0.76rem", color: "#475569" }}>Mixed cart: the boxes below include every part you ship yourself ({data.splitParts.map((x) => x.label).filter(Boolean).join(", ")}). One label covers them all.</div>
       )}
       {active ? (
         <ShipmentDetails s={active} orderId={orderId} onCancel={cancel} busy={busy === "cancel"} />
       ) : (
         <>
           <div style={{ fontSize: "0.84rem" }}>
-            <div><strong>{data.service?.serviceName || "eShipper rate"}</strong> <span style={{ color: "#64748B" }}>(service {data.service?.serviceId || "—"}{data.service?.deliveryDays ? `, ${data.service.deliveryDays}` : ""})</span></div>
+            <div>
+              Customer paid <strong>{dollars(paid.amount) || "—"}</strong> for shipping{paid.name ? <> · <strong>{paid.name}</strong></> : null}
+              <span style={{ color: "#64748B" }}>{paid.eshipperPaid ? ` (eShipper rate${paid.deliveryDays ? `, ${paid.deliveryDays}` : ""})` : " (not an eShipper rate: pick a service below)"}</span>
+            </div>
             <div style={{ color: "#475569", marginTop: 2 }}>
               To: {[data.shipTo?.name, data.shipTo?.company].filter(Boolean).join(", ")} · {[data.shipTo?.address1, data.shipTo?.address2, data.shipTo?.city, data.shipTo?.province, data.shipTo?.zip, data.shipTo?.country].filter(Boolean).join(", ")}
             </div>
@@ -312,11 +350,11 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
                   <input style={field} type="number" min={1} max={108} step="0.1" value={r.widthIn} onChange={setRow(i, "widthIn")} aria-label={`Row ${i + 1} width (in)`} />
                   <input style={field} type="number" min={1} max={108} step="0.1" value={r.heightIn} onChange={setRow(i, "heightIn")} aria-label={`Row ${i + 1} height (in)`} />
                   <input style={field} type="number" min={0.1} max={150} step="0.1" value={r.weightLb} onChange={setRow(i, "weightLb")} aria-label={`Row ${i + 1} weight per box (lb)`} />
-                  <button type="button" onClick={() => setRows((x) => x.filter((_, j) => j !== i))} disabled={rows.length <= 1} title="Remove this row" style={{ border: "none", background: "none", cursor: rows.length > 1 ? "pointer" : "default", color: "#94A3B8", padding: 0 }}><Trash2 size={14} /></button>
+                  <button type="button" onClick={() => { edited(); setRows((x) => x.filter((_, j) => j !== i)); }} disabled={rows.length <= 1} title="Remove this row" style={{ border: "none", background: "none", cursor: rows.length > 1 ? "pointer" : "default", color: "#94A3B8", padding: 0 }}><Trash2 size={14} /></button>
                 </div>
               ))}
             </div>
-            <button type="button" onClick={() => setRows((x) => [...x, { count: 1, lengthIn: 12, widthIn: 9, heightIn: 9, weightLb: 10 }])} style={{ marginTop: 6, border: "none", background: "none", color: "#2563EB", fontSize: "0.78rem", fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4, padding: 0 }}>
+            <button type="button" onClick={() => { edited(); setRows((x) => [...x, { count: 1, lengthIn: 12, widthIn: 9, heightIn: 9, weightLb: 10 }]); }} style={{ marginTop: 6, border: "none", background: "none", color: "#2563EB", fontSize: "0.78rem", fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4, padding: 0 }}>
               <Plus size={13} /> Add a box size
             </button>
             <div style={{ fontSize: "0.7rem", color: "#94A3B8", marginTop: 2 }}>Weights go to eShipper rounded up to whole pounds.</div>
@@ -331,7 +369,7 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
                 <label style={small}>Closes at<input style={field} type="time" value={pickup.closeTime} onChange={setP("closeTime")} /></label>
                 <label style={small}>Location
                   <select style={field} value={pickup.location} onChange={setP("location")}>
-                    {(data.limits?.locations || ["Shipping"]).map((l) => <option key={l} value={l}>{l}</option>)}
+                    {(data.limits?.locations || ["FrontDoor"]).map((l) => <option key={l} value={l}>{l}</option>)}
                   </select>
                 </label>
               </div>
@@ -342,12 +380,55 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
           )}
 
           {!data.liveLabels && <div style={{ fontSize: "0.76rem", color: "#854D0E", background: "#FEFCE8", border: "1px solid #FEF08A", borderRadius: 6, padding: "0.4rem 0.55rem" }}>Live eShipper labels is off (Settings → Integrations): Generate Label only makes a test record.</div>}
-          {!data.configured && <div style={{ fontSize: "0.76rem", color: "#B45309" }}>No eShipper login is set (Settings → Integrations): the price can&apos;t be checked{data.liveLabels ? " and no label can be made" : ""}.</div>}
+          {!data.configured && <div style={{ fontSize: "0.76rem", color: "#B45309" }}>No eShipper login is set (Settings → Integrations): prices can&apos;t be checked{data.liveLabels ? " and no label can be made" : ""}.</div>}
           {blocked && <div style={{ fontSize: "0.8rem", color: "#B91C1C" }}>{blocked}</div>}
-          <div>
-            <button type="button" className="btn btn-primary" style={btn} onClick={startGenerate} disabled={Boolean(busy) || Boolean(blocked)}>
-              {busy === "preview" ? <Loader2 size={14} className="animate-spin" /> : <Tag size={14} />} Generate Label
+
+          {prices && (
+            <div>
+              <div style={{ ...small, marginBottom: 4 }}>Pick a service — eShipper&apos;s price to you (no markup)</div>
+              {prices.quoteError && <div style={{ fontSize: "0.78rem", color: "#B45309", marginBottom: 4 }}>{prices.quoteError}</div>}
+              {paid.eshipperPaid && paid.serviceId && !prices.paidServiceOffered && prices.services?.length > 0 && (
+                <div style={{ fontSize: "0.76rem", color: "#B45309", marginBottom: 4 }}>The service the customer paid for isn&apos;t offered for these boxes now: the cheapest is selected.</div>
+              )}
+              {prices.services?.length ? (
+                <div role="radiogroup" aria-label="eShipper service" style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 260, overflowY: "auto" }}>
+                  {prices.services.map((s) => {
+                    const on = s.serviceId === serviceId;
+                    const customers = paid.serviceId && s.serviceId === String(paid.serviceId);
+                    return (
+                      <label key={s.serviceId} style={{ display: "grid", gridTemplateColumns: "18px 1fr auto", gap: 6, alignItems: "center", fontSize: "0.8rem", padding: "0.35rem 0.45rem", borderRadius: 6, cursor: "pointer", border: `1px solid ${on ? "#2563EB" : "#E2E8F0"}`, background: on ? "#EFF6FF" : "#FFFFFF" }}>
+                        <input type="radio" name={`eshipper-service-${orderId}`} checked={on} onChange={() => setServiceId(s.serviceId)} />
+                        <span>
+                          <strong>{s.name}</strong>
+                          <span style={{ color: "#64748B" }}> · {daysText(s.transitDays)}</span>
+                          {customers && <span style={{ marginLeft: 6, fontSize: "0.68rem", fontWeight: 800, color: "#166534", background: "#DCFCE7", borderRadius: 999, padding: "0.05rem 0.4rem" }}>customer paid for this</span>}
+                        </span>
+                        <span style={{ fontWeight: 800, whiteSpace: "nowrap" }}>
+                          {s.unpriced ? "price not checked" : `${dollars(s.charge)}${s.currency && s.currency !== "CAD" ? ` ${s.currency}` : ""}`}
+                          {!s.unpriced && s.chargedWithTax && s.chargedWithTax !== s.charge ? <span style={{ display: "block", fontSize: "0.68rem", fontWeight: 600, color: "#64748B" }}>{dollars(s.chargedWithTax)} with tax</span> : null}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {choice && Number.isFinite(Number(paid.amount)) && !choice.unpriced && (
+                <div style={{ fontSize: "0.76rem", color: "#475569", marginTop: 4 }}>
+                  Customer paid {dollars(paid.amount)} · this label costs you {dollars(choice.charge)} · {Number(paid.amount) >= Number(choice.charge) ? `${dollars(Number(paid.amount) - Number(choice.charge))} left over` : `${dollars(Number(choice.charge) - Number(paid.amount))} more than the customer paid`}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
+            <button type="button" className={prices ? "btn btn-outline" : "btn btn-primary"} style={btn} onClick={checkPrices} disabled={Boolean(busy) || Boolean(blocked)}>
+              {busy === "preview" ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} {prices ? "Check prices again" : "Check live prices"}
             </button>
+            {prices && (
+              <button type="button" className="btn btn-primary" style={btn} onClick={() => { setConfirmError(""); setConfirming(true); }} disabled={Boolean(busy) || Boolean(blocked) || !choice}>
+                <Tag size={14} /> Generate Label
+              </button>
+            )}
           </div>
         </>
       )}
@@ -366,8 +447,8 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
         </details>
       )}
 
-      {preview && pickup && (
-        <ConfirmDialog preview={preview} pickup={pickup} busy={busy === "create"} error={confirmError} onClose={() => setPreview(null)} onConfirm={create} />
+      {confirming && prices && choice && pickup && (
+        <ConfirmDialog preview={prices} choice={choice} pickup={pickup} busy={busy === "create"} error={confirmError} onClose={() => setConfirming(false)} onConfirm={create} />
       )}
     </section>
   );

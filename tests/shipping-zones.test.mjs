@@ -7,6 +7,7 @@ import {
   preTaxCharge, rateFromQuoteToken, ratesFromEshipperQuotes, serviceDisplayName, signQuoteToken,
   verifyQuoteToken, withZoneDefaults,
 } from "../lib/shipping-zones.js";
+import { CITY_FSAS, fsaOf, isLocalPostalCode, localFsasFor } from "../lib/local-fsa.js";
 import {
   apparelPieces, BUSINESS_CARD_UNITS_PER_BOX, isBusinessCardText, MAX_PACKAGES, MIN_PACKAGE_KG, packByWeight, PRINT_BOX_KG, PRINT_UNITS_PER_BOX,
   printBoxes, printJobs, printPackages, printUnitsPerJob,
@@ -43,7 +44,7 @@ test("cityInList: exact match only, no partial names", () => {
   assert.equal(list.length, 50);
 });
 
-test("isLocalDelivery needs Canada, Ontario, a southern Ontario postal code and a local city", () => {
+test("isLocalDelivery needs Canada, Ontario and a postal code in the local cities' area", () => {
   const cities = DEFAULT_LOCAL_CITIES;
   assert.equal(isLocalDelivery({ country: "CA", province: "ON", city: "Brampton", zip: "L6T 4K3" }, cities), true);
   assert.equal(isLocalDelivery({ country: "CA", province: "ON", city: "Toronto", zip: "m5v3l9" }, cities), true);
@@ -55,6 +56,84 @@ test("isLocalDelivery needs Canada, Ontario, a southern Ontario postal code and 
   assert.equal(isLocalDelivery({ country: "CA", province: "ON", city: "Toronto", zip: "K1A 0B1" }, cities), false);
   assert.equal(isLocalDelivery({ country: "CA", province: "ON", city: "Toronto", zip: "P7B 5E1" }, cities), false);
   assert.equal(isLocalDelivery({ country: "CA", province: "ON", city: "Toronto" }, cities), false);
+});
+
+test("isLocalDelivery: decided by the postal code's FSA, not the typed city (postal code wins)", () => {
+  const cities = DEFAULT_LOCAL_CITIES;
+  const on = (city, zip) => isLocalDelivery({ country: "CA", province: "ON", city, zip }, cities);
+  // Windsor typed as "Toronto" (the scan's case), and other L/M/N codes outside the area.
+  assert.equal(on("Toronto", "N9A 1A1"), false);
+  assert.equal(on("Windsor", "N9A 1A1"), false);
+  assert.equal(on("Mississauga", "N6A 1A1"), false); // London
+  assert.equal(on("Toronto", "L2E 1A1"), false); // Niagara Falls
+  assert.equal(on("Brampton", "N7T 1A1"), false); // Sarnia
+  assert.equal(on("Toronto", "L4M 1A1"), false); // Barrie
+  // Local postal codes: local whatever city was typed (or a typo / blank city).
+  assert.equal(on("Toronto", "M5V 2T6"), true);
+  assert.equal(on("Mississauga", "L5B 1A1"), true);
+  assert.equal(on("", "L5B1A1"), true);
+  assert.equal(on("Torontoo", "l5b 1a1"), true);
+  assert.equal(on("Mississauga", "m5v2t6"), true);
+  assert.equal(on("Oakville", "L6H 1A1"), true);
+  assert.equal(on("Markham", "L3R 1A1"), true);
+  assert.equal(on("Richmond Hill", "L4S 1A1"), true);
+  assert.equal(on("Milton", "L9T 1A1"), true);
+  assert.equal(on("Burlington", "L7L 1A1"), true);
+  // Bad or missing postal codes, US addresses.
+  assert.equal(on("Toronto", "M5"), false);
+  assert.equal(on("Toronto", "5MV 2T6"), false);
+  assert.equal(isLocalDelivery({ country: "US", province: "NY", city: "Toronto", zip: "10001" }, cities), false);
+  assert.equal(isLocalDelivery({ country: "US", province: "ON", city: "Toronto", zip: "M5V 2T6" }, cities), false);
+  // Only the admin's cities count: drop Toronto (keep Scarborough) and downtown is no longer local.
+  const noToronto = cities.filter((c) => c !== "Toronto");
+  assert.equal(isLocalDelivery({ country: "CA", province: "ON", city: "Toronto", zip: "M5V 2T6" }, noToronto), false);
+  assert.equal(isLocalDelivery({ country: "CA", province: "ON", city: "Scarborough", zip: "M1B 1A1" }, noToronto), true);
+});
+
+test("isLocalDelivery: rural FSAs also need a local city (or its village) typed", () => {
+  const on = (city, zip) => isLocalDelivery({ country: "CA", province: "ON", city, zip }, DEFAULT_LOCAL_CITIES);
+  // Listed towns and their own villages.
+  assert.equal(on("Ayr", "N0B 1E0"), true);
+  assert.equal(on("Erin", "N0B 1T0"), true);
+  assert.equal(on("Hillsburgh", "N0B 1Z0"), true);
+  assert.equal(on("St. Jacobs", "n0b2n0"), true);
+  assert.equal(on("Campbellville", "L0P 1B0"), true);
+  assert.equal(on("Mount Albert", "L0G 1M0"), true);
+  assert.equal(on("Kleinburg", "L0J 1C0"), true);
+  assert.equal(on("Hamilton", "L0R 1W0"), true);
+  assert.equal(on("Binbrook", "L0R 1C0"), true);
+  assert.equal(on("Mount Hope", "L0R 1W0"), true);
+  assert.equal(on("Waterdown", "L0R 2H0"), true);
+  assert.equal(on("Palgrave", "L0N 1P0"), true);
+  // Other villages in the same rural FSAs are not on the list.
+  assert.equal(on("Elora", "N0B 1S0"), false);
+  assert.equal(on("Wellesley", "N0B 2T0"), false);
+  assert.equal(on("Tottenham", "L0G 1W0"), false);
+  assert.equal(on("Moffat", "L0P 1J0"), false);
+  assert.equal(on("Beamsville", "L0R 1B0"), false);
+  assert.equal(on("", "N0B 1E0"), false);
+  // A local city that the rural FSA isn't listed for (Toronto with Hamilton's L0R).
+  assert.equal(on("Toronto", "L0R 1W0"), false);
+  // City removed from the admin list: its rural FSA stops counting.
+  assert.equal(isLocalDelivery({ country: "CA", province: "ON", city: "Hamilton", zip: "L0R 1W0" }, ["Toronto"]), false);
+  // Newly listed urban FSA: Bowmanville L1B.
+  assert.equal(on("Bowmanville", "L1B 1A1"), true);
+});
+
+test("local FSA table: every default local city is mapped; FSAs are well formed", () => {
+  const { fsas, unmapped } = localFsasFor(DEFAULT_LOCAL_CITIES);
+  assert.deepEqual(unmapped, []);
+  for (const f of fsas) assert.match(f, /^(?:[A-Z]|[A-Z]\d[A-Z])$/, f);
+  for (const [city, list] of Object.entries(CITY_FSAS)) {
+    assert.equal(normalizeCity(city), city, `table key ${city} must be in normalised form`);
+    // Southern Ontario only: L, M or N.
+    for (const f of list) assert.match(f, /^[LMN]/, `${city} ${f}`);
+  }
+  assert.deepEqual(localFsasFor(["Toronto", "Atlantis", " "]), { fsas: ["M"], unmapped: ["Atlantis"] });
+  assert.equal(fsaOf(" l5b-1a1 "), "L5B");
+  assert.equal(fsaOf("10001"), "");
+  assert.equal(isLocalPostalCode("L5B 1A1", ["Mississauga"]), true);
+  assert.equal(isLocalPostalCode("L5B 1A1", ["Toronto"]), false);
 });
 
 // ── Local area: shipping classes ─────────────────────────────────────────────────────────────
@@ -272,7 +351,7 @@ test("nextBusinessDayShipDate skips weekends, in Toronto time", () => {
 });
 
 test("buildQuoteRequest fills eShipper's required fields", () => {
-  const from = { name: "Apex Workwear", address1: "1515 Britannia Rd E", address2: "Unit 14-15", city: "Mississauga", province: "ON", country: "CA", postalCode: "L4W 4K1", phone: "+16475701249", email: "store@example.com" };
+  const from = { name: "Apex Workwear", address1: "1515 Britannia Rd E", address2: "Unit 15", city: "Mississauga", province: "ON", country: "CA", postalCode: "L4W 4K1", phone: "+16475701249", email: "store@example.com" };
   const body = buildQuoteRequest({
     from,
     to: { name: "Al", company: "", address1: "1 Main St", city: "Ottawa", province: "ON", country: "CA", zip: "K1A 0B1", phone: "", email: "a@b.co" },
@@ -285,7 +364,7 @@ test("buildQuoteRequest fills eShipper's required fields", () => {
   assert.equal(body.to.attention, "Customer"); // "Al" is under 3 characters
   assert.equal(body.to.company, "Customer");
   assert.equal(body.to.phone, "+16475701249"); // no customer phone: the store's
-  assert.equal(body.from.address2, "Unit 14-15");
+  assert.equal(body.from.address2, "Unit 15");
   assert.deepEqual(body.packages, { type: "PACKAGE", packages: [{ length: 30.5, width: 22.9, height: 22.9, weight: 3, description: "Box 1" }] });
 });
 

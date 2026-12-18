@@ -1,10 +1,17 @@
 import "./globals.css";
 import { AuthProvider } from "@/lib/auth-context";
 import { CartProvider } from "@/lib/cart-context";
+import StyledJsxRegistry from "@/components/StyledJsxRegistry";
 import Script from "next/script";
-import CacheBadge from "@/components/CacheBadge";
+import { Inter } from "next/font/google";
 import NavigationProgress from "@/components/NavigationProgress";
+import IntentPrefetch from "@/components/IntentPrefetch";
 import { Suspense } from "react";
+
+// Inter, served from this site with the page (next/font) instead of a stylesheet from Google that
+// loaded after the page and swapped the text (the header changed height as it arrived). Same weights
+// as before (300-800); globals.css uses it through --font-inter.
+const inter = Inter({ subsets: ["latin"], weight: ["300", "400", "500", "600", "700", "800"], display: "swap", variable: "--font-inter" });
 
 // Phones: the page always fits the screen width; no pinch zoom, and no zoom when a text box is
 // tapped (iPhone zooms into boxes with text under 16px; globals.css also keeps them at 16px).
@@ -32,13 +39,14 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
+    <html lang="en" className={inter.variable}>
       <head>
         <meta name="google-site-verification" content="fvLxc1KiRo7veVXUV8Gdgb0NQGN6Le6nQ3lDNOrHgAA" />
         <link rel="icon" href="/favicon.ico" sizes="any" />
       </head>
       <body>
         <Suspense fallback={null}><NavigationProgress /></Suspense>
+        <IntentPrefetch />
         {/* Google Tag Manager */}
         <Script
           src="https://www.googletagmanager.com/gtag/js?id=GT-578B9MQH"
@@ -54,7 +62,7 @@ export default function RootLayout({ children }) {
         <Script
           src="https://www.googletagmanager.com/gtag/js?id=AW-18524779255"
         />
-        <Script>{`
+        <Script id="google-ads-init">{`
           window.dataLayer = window.dataLayer || [];
           function gtag(){dataLayer.push(arguments);}
           gtag('js', new Date());
@@ -68,12 +76,13 @@ export default function RootLayout({ children }) {
               y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
           })(window, document, "clarity", "script", "z7z21d37p2");
         `}</Script>
-        <AuthProvider>
-          <CartProvider>
-            {children}
-          </CartProvider>
-        </AuthProvider>
-        {process.env.APEX_LOCAL_PREVIEW === "1" && <CacheBadge builtAt={new Date().toISOString()} />}
+        <StyledJsxRegistry>
+          <AuthProvider>
+            <CartProvider>
+              {children}
+            </CartProvider>
+          </AuthProvider>
+        </StyledJsxRegistry>
       </body>
     </html>
   );

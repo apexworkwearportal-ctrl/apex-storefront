@@ -166,7 +166,7 @@ export default function ContactPage() {
               <div>
                 <h4 style={{ fontWeight: 700, fontSize: "0.95rem", color: "hsl(var(--foreground-hsl))" }}>Location</h4>
                 <p style={{ color: "hsl(var(--foreground-hsl) / 0.8)", fontSize: "0.9rem", marginTop: "0.25rem", lineHeight: "1.5" }}>
-                  1515 Britannia Rd E, Unit 14-15<br />
+                  1515 Britannia Rd E, Unit 15<br />
                   Mississauga, ON L4W 4K1
                 </p>
               </div>

@@ -19,15 +19,25 @@ test("in-house apparel: below the minimum can't be ordered", () => {
   assert.equal(r.minimum, 12);
 });
 
-test("in-house apparel: size upcharges, volume tier and setup per decorated side", () => {
+test("in-house apparel: size upcharges, volume tier (printed products only)", () => {
+  const printed = { ...product, embroiderySetupFee: 0 };
+  const r = quoteInHouseApparel(printed, { sizeBreakdown: { S: 10, M: "10", "2XL": 4 }, printLocation: { id: "front_back" } });
+  // 24 pieces: base 20 + front/back 6 + 16/24 upcharge, less 10%; no setup.
+  const unit = Math.round((20 + 6 + 16 / 24) * 0.9 * 100) / 100;
+  assert.equal(r.discountPercent, 10);
+  assert.equal(r.unitPrice, unit);
+  assert.equal(r.setupFee, 0);
+});
+
+test("in-house embroidered apparel: no volume tier, setup per decorated side", () => {
   const r = quoteInHouseApparel(product, {
     sizeBreakdown: { S: 10, M: "10", "2XL": 4 },
     artworkFiles: [{ side: "front" }, { side: "back" }],
     printLocation: { id: "front" },
   });
-  // 24 pieces: base 20 + front/back 6 + 16/24 upcharge, less 10%; 2 sides × $25 setup.
-  const regular = 20 + 6 + 16 / 24;
-  const unit = Math.round(regular * 0.9 * 100) / 100;
+  // 24 pieces: base 20 + front/back 6 + 16/24 upcharge, no tier (embroidery); 2 sides × $25 setup.
+  const unit = 20 + 6 + 16 / 24;
+  assert.equal(r.discountPercent, 0);
   assert.equal(r.quantity, 24);
   assert.equal(r.locationId, "front_back");
   assert.equal(r.unitPrice, unit);

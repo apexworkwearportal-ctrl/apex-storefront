@@ -125,6 +125,20 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // Order profit (supplier costs and margins), written by checkout with the Admin SDK and read by
+    // /api/admin/orders/profit. Kept off the order document because customers can read their own
+    // orders. No browser access at all, admins included: the server reads it for them.
+    match /orderCosts/{checkoutId} {
+      allow read, write: if false;
+    }
+
+    // eShipper label records (eShipper's price to the shop, the full ship request), written and
+    // read only by /api/admin/orders/eshipper-shipment with the Admin SDK. Kept off the order
+    // document for the same reason. No browser access at all.
+    match /orderShipments/{orderId} {
+      allow read, write: if false;
+    }
+
     // Anything not listed above is denied by default.
   }
 }

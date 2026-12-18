@@ -4,12 +4,7 @@
 // a benefits strip, the category guide (long text), FAQs and related categories.
 // Data: lib/landing-pages.js (+ lib/landing-content for the guide text and default FAQs).
 import Link from "next/link";
-import {
-  Award, Backpack, Bath, Bed, BookOpen, Bookmark, Briefcase, Calendar, ChefHat, ChevronRight,
-  CreditCard, DoorOpen, Dumbbell, Eye, FileText, Flag, FolderOpen, Gift, HardHat, Heart, Image as ImageIcon,
-  Layers, Leaf, Magnet, Mail, MapPin, Package, Palette, Presentation, Printer, Shirt, ShieldCheck, ShoppingBag,
-  Signpost, Sparkles, Stethoscope, Sticker, Store, Sun, Tag, Truck, Umbrella, Wind, Zap, ClipboardList, Snowflake,
-} from "lucide-react";
+import { Award, ChevronRight, Eye, MapPin, Palette, Printer, Sparkles, Tag, Truck, Zap } from "lucide-react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import PagedGrid from "@/components/PagedGrid";
@@ -19,28 +14,6 @@ import { jsonLdString } from "@/lib/seo-server";
 import { landingJsonLd } from "@/lib/landing-pages";
 
 const money = (n) => `$${Number(n).toFixed(2)}`;
-
-// Icon for a category, from words in its id / name (first match wins).
-const ICONS = [
-  [/business-card|stationery/, CreditCard], [/envelope|letterhead|mail|postcard|post-card/, Mail],
-  [/folder/, FolderOpen], [/booklet|book(?!mark)|catalog/, BookOpen], [/bookmark/, Bookmark],
-  [/flyer|brochure|leaflet/, FileText], [/door/, DoorOpen], [/rack|tear|handout/, ClipboardList],
-  [/yard|lawn|coroplast/, Signpost], [/rigid|aluminum|permanent/, Store], [/pull-up|banner/, Flag],
-  [/poster|large-format/, ImageIcon], [/point-of-purchase|display|table/, Presentation],
-  [/vehicle|magnet/, Magnet], [/vinyl|decal|graphic|window|floor/, Layers], [/label|sticker/, Sticker],
-  [/packag|box/, Package], [/greeting|card/, Gift], [/invitation/, Heart], [/calendar/, Calendar],
-  [/sign/, Signpost], [/3-hour|same-day|rush/, Zap],
-  [/headwear|hat|cap|visor|bucket/, Sun], [/beanie|toque/, Snowflake], [/bag|backpack|duffel|drawstring|tote/, Backpack],
-  [/apron|chef/, ChefHat], [/blanket/, Bed], [/towel/, Bath], [/scrub/, Stethoscope], [/uv-protection/, Umbrella],
-  [/hi-vis|safety|workwear|coverall/, HardHat], [/rain|windbreaker|jacket|outerwear|vest|fleece/, Wind],
-  [/activewear/, Dumbbell], [/woven|dress-shirt|fishing/, Briefcase], [/responsible/, Leaf],
-  [/accessor/, ShoppingBag], [/personal-protection/, ShieldCheck],
-  [/shirt|tee|top|polo|knit|sweat|crew|hood|tank|sleeve|bottom|pant|short|jogger|lounge/, Shirt],
-];
-export function categoryIcon(key) {
-  const k = String(key || "").toLowerCase();
-  return ICONS.find(([re]) => re.test(k))?.[1] || Sparkles;
-}
 
 const BENEFITS = {
   print: [
@@ -78,7 +51,7 @@ function CardPrice({ price, salePrice, apparel }) {
   );
 }
 
-export default function CategoryLanding({ page }) {
+export default function CategoryLanding({ page, browse = null }) {
   const isApparel = page.kind === "apparel";
   const benefits = BENEFITS[page.kind] || BENEFITS.print;
   const lead = page.intro || page.summary || page.lead || "";
@@ -250,11 +223,11 @@ export default function CategoryLanding({ page }) {
 
       <main className="cl-main">
         {/* Apparel: the same shop as /apparel (categories, gender, colour, fabric weight, colour search),
-            showing this category. Until it loads, plain cards (also what search engines read). */}
+            showing this category. Its products come with the page (browse), so it is in the HTML at once. */}
         {isApparel && (
           <section id="products" aria-labelledby="cl-prod-h" style={{ scrollMarginTop: "6rem", marginBottom: "2.75rem" }}>
             <h2 id="cl-prod-h" className="sr-only">{page.subcategories.length ? `All ${page.name}` : `Custom ${page.name}`}</h2>
-            <ApparelBrowser lockedCategory={page.taxonomyKey} fallback={<div className="cl-grid">{cards}</div>} />
+            <ApparelBrowser lockedCategory={page.taxonomyKey} initial={browse} />
           </section>
         )}
 

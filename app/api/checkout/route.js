@@ -7,8 +7,26 @@ import { assignOrderCode } from "@/lib/order-finalize";
 import { validatePromo, getVerifiedUid } from "@/lib/promo-validation";
 import { isLocalMachine } from "@/lib/local-preview";
 import { priceCart } from "@/lib/checkout-pricing";
+import { promoDiscountMatches } from "@/lib/price-check";
 import { computeShippingRates } from "@/lib/shipping-rates";
 import { STORE_ADDRESS_LINE } from "@/lib/store-address";
+import { checkoutProfitRecord } from "@/lib/order-profit-server";
+import { saveOrderCosts } from "@/lib/order-costs-store";
+import { checkCartUploads } from "@/lib/upload-promote";
+import { uploadSetup } from "@/lib/upload-store";
+import { cleanOrderLink } from "@/lib/upload-token";
+import { schedulePaidOrderUploads } from "@/lib/upload-promote-server";
+import { FILE_EXPIRED_MESSAGE } from "@/lib/upload-rules";
+
+// Staff-only profit for the checkout (costs, margins), kept apart from the order document that
+// customers can read (lib/order-costs-store.js). A failure here never stops the checkout.
+async function recordOrderCosts(checkoutId, priced, order, paidByCard) {
+  try {
+    await saveOrderCosts(checkoutId, await checkoutProfitRecord({ priced, order, paidByCard }));
+  } catch (e) {
+    console.error("[order-costs] could not work out the order profit:", e.message);
+  }
+}
 
 async function recordPromoUsage(order) {
   if (!order.promoCode || !order.promoCode.code || !adminDb) return;
@@ -132,6 +150,13 @@ export async function POST(req) {
     }
     const items = priced.items;
 
+    // Uploaded files (B2) are deleted 30 days after upload unless an order is paid: make sure none
+    // in this cart has expired before charging.
+    const filesSetup = await uploadSetup().catch(() => null);
+    const filesCheck = await checkCartUploads(cartItems, filesSetup);
+    // itemIndex: which cart line (in the order sent) holds the expired file, so the cart can point at it.
+    if (!filesCheck.ok) return Response.json({ error: FILE_EXPIRED_MESSAGE(filesCheck.product), code: "upload_expired", itemIndex: filesCheck.index ?? null }, { status: 409 });
+
     // Shipping: the chosen rate is worked out again here (same code as /api/shipping). A live
     // eShipper rate comes back with a signed quote token: while it is valid for this address and
     // these parcels, its price stands (live prices can move); otherwise eShipper is asked again.
@@ -182,6 +207,16 @@ export async function POST(req) {
         return Response.json({ error: `Promo code: ${result.error} Please remove it and try again.` }, { status: 400 });
       }
       verifiedPromo = result.promo;
+      // The cart sends the discount it showed. If today's discount for this cart is different
+      // (e.g. the cart changed after the code was applied), nothing is charged: the cart shows
+      // the right discount and the customer checks out again, paying exactly what they see.
+      if (!promoDiscountMatches(promoCode.discountAmount, verifiedPromo.discountAmount)) {
+        return Response.json({
+          error: `The discount for promo code ${verifiedPromo.code} on your cart is $${Number(verifiedPromo.discountAmount).toFixed(2)}. Please review your total and check out again.`,
+          code: "promo_changed",
+          promo: verifiedPromo,
+        }, { status: 409 });
+      }
     }
 
     // 2. Calculate Totals
@@ -203,12 +238,14 @@ export async function POST(req) {
       pickupAddress: pickupOrder ? STORE_ADDRESS_LINE : null,
       items: items.map(i => {
         const cleanImages = (i.images || []).filter(img => typeof img === "string" && !img.startsWith("data:image/"));
-        const cleanArtworkFiles = (i.artworkFiles || []).map(af => ({
+        // File links staff will open: our links become "/api/upload/file?f=…&sig=…" (signature
+        // checked, our own origin), other links only from known hosts; anything else is dropped.
+        const linkSecret = filesSetup?.secret || "";
+        const cleanArtworkFiles = (Array.isArray(i.artworkFiles) ? i.artworkFiles : []).map(af => ({
           ...af,
-          url: (typeof af.url === "string" && !af.url.startsWith("data:image/")) ? af.url : (af.thumbnail || ""),
+          url: cleanOrderLink(af?.url, linkSecret) || cleanOrderLink(af?.thumbnail, linkSecret) || "",
         })).filter(af => af.url);
-        const rawArtworkUrl = i.artworkUrl || (cleanArtworkFiles[0] ? cleanArtworkFiles[0].url : null);
-        const cleanArtworkUrl = (typeof rawArtworkUrl === "string" && !rawArtworkUrl.startsWith("data:image/")) ? rawArtworkUrl : null; // null = ordered without artwork
+        const cleanArtworkUrl = cleanOrderLink(i.artworkUrl, linkSecret) || (cleanArtworkFiles[0] ? cleanArtworkFiles[0].url : null); // null = ordered without artwork
 
         return {
           productId: i.productId,
@@ -229,7 +266,7 @@ export async function POST(req) {
           mockupLayers: i.mockupLayers || null,
           garmentViews: i.garmentViews || i.apparelViews || null,
           selectedSide: i.selectedSide || "front",
-          logoUrl: i.logoUrl || null,
+          logoUrl: cleanOrderLink(i.logoUrl, linkSecret),
           // Apparel details (S&S blanks are ordered by colour + size from the admin order page).
           supplier: i.supplier === "ss" ? "ss" : null,
           colorName: (i.color && typeof i.color === "object" ? i.color.name : i.colorName) || null,
@@ -254,7 +291,7 @@ export async function POST(req) {
           fit: typeof i.fit === "string" ? i.fit.slice(0, 80) : null,
           customerNotes: typeof i.internalNotes === "string" && i.internalNotes.trim() ? i.internalNotes.slice(0, 2000) : null,
           mockupSnapshots: i.mockupSnapshots && typeof i.mockupSnapshots === "object"
-            ? Object.fromEntries(Object.entries(i.mockupSnapshots).filter(([, u]) => typeof u === "string" && u.startsWith("https://")).slice(0, 6).map(([side, u]) => [String(side).slice(0, 20), u.slice(0, 600)]))
+            ? Object.fromEntries(Object.entries(i.mockupSnapshots).map(([side, u]) => [String(side).slice(0, 20), cleanOrderLink(u, linkSecret)]).filter(([, u]) => u && u.length <= 600).slice(0, 6))
             : null,
         };
       }),
@@ -341,6 +378,8 @@ export async function POST(req) {
 
       // Record promo code usage
       await recordPromoUsage(baseOrder);
+      await recordOrderCosts(mainOrderId, priced, baseOrder, false);
+      schedulePaidOrderUploads(baseOrder, { source: "mock_stripe" });
 
       return Response.json({ url: `/checkout/success?orderId=${mainOrderId}` });
     }
@@ -386,6 +425,9 @@ export async function POST(req) {
 
     const customerEmail = shippingAddress.ShipEmail || shippingAddress.email || undefined;
 
+    // The staff-only cost record is saved while Stripe makes the session, so it adds no wait.
+    // It never throws (recordOrderCosts catches), and it is awaited below before the reply.
+    const costsSaved = recordOrderCosts(pendingRef.id, priced, orderData, true);
     const session = await activeStripe.checkout.sessions.create({
       payment_method_types: ["card"],
       customer_email: customerEmail,
@@ -410,6 +452,7 @@ export async function POST(req) {
       stripeCheckoutUrl: session.url,
       createdAt: new Date(),
     });
+    await costsSaved;
 
     return Response.json({ url: session.url, orderId: pendingRef.id });
   } catch (error) {

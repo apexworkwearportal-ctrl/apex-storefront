@@ -140,7 +140,7 @@ export default function RefundsPage() {
       <p>If we ask you to return a product, you can:</p>
       <ul>
         <li>
-          <strong>Bring it in store:</strong> 1515 Britannia Rd E, Unit 14-15,
+          <strong>Bring it in store:</strong> 1515 Britannia Rd E, Unit 15,
           Mississauga, ON L4W 4K1, between 9:00 AM and 5:00 PM, Monday to
           Friday.
         </li>
@@ -197,7 +197,7 @@ export default function RefundsPage() {
         Saturday, Sunday and Ontario statutory holidays.
         <br />
         <strong>Return address:</strong> Apex Workwear, 1515 Britannia Rd E,
-        Unit 14-15, Mississauga, ON L4W 4K1
+        Unit 15, Mississauga, ON L4W 4K1
       </p>
     </LegalLayout>
   );

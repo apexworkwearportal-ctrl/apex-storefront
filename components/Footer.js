@@ -80,7 +80,7 @@ export default function Footer() {
             </a>
             <div style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem" }}>
               <MapPin size={16} style={{ marginTop: "0.2rem", shrink: 0 }} />
-              <span>1515 Britannia Rd E, Unit 14-15, Mississauga, ON L4W 4K1</span>
+              <span>1515 Britannia Rd E, Unit 15, Mississauga, ON L4W 4K1</span>
             </div>
           </div>
         </div>

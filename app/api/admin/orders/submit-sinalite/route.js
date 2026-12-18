@@ -48,7 +48,7 @@ function formatSinaliteOrderPayload(ord) {
     ShipFName: shipFName,
     ShipLName: shipLName,
     ShipEmail: addr.ShipEmail || addr.email || ord.userEmail || "support@apexworkwear.ca",
-    ShipAddr: addr.ShipAddr || addr.ShipAddress1 || addr.address || "1515 Britannia Rd E Unit 14-15",
+    ShipAddr: addr.ShipAddr || addr.ShipAddress1 || addr.address || "1515 Britannia Rd E Unit 15",
     ShipAddr2: addr.ShipAddr2 || addr.apartment || "",
     ShipCity: addr.ShipCity || addr.city || "Mississauga",
     ShipState: shipState,

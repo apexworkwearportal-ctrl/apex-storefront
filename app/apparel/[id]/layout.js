@@ -10,6 +10,9 @@ import { apparelCategoryPaths } from "@/lib/apparel-taxonomy";
 import CategoryLanding from "@/components/CategoryLanding";
 import MainCategoryPage from "@/components/MainCategoryPage";
 import { InitialProductProvider } from "@/components/InitialProduct";
+import { apparelCardsById, loadApparelBrowse } from "@/lib/apparel-browse";
+import { adminDb } from "@/lib/firebase-admin";
+import { resolveFulfillment } from "@/lib/fulfillment";
 
 async function categoryPageFor(id, loaded) {
   if (loaded || !isApparelCategoryId(id)) return null;
@@ -33,14 +36,40 @@ export default async function ApparelProductLayout({ children, params }) {
   const { id } = await params;
   const loaded = await loadApparelForSeo(id);
   const hit = await categoryPageFor(id, loaded);
-  if (hit) return hit.isMain ? <MainCategoryPage page={hit.page} /> : <CategoryLanding page={hit.page} />;
+  if (hit?.isMain) return <MainCategoryPage page={hit.page} apparelCards={await apparelCardsById()} />;
+  // The shop grid's products come with the page, so it is drawn at once (lib/apparel-browse.js).
+  if (hit) return <CategoryLanding page={hit.page} browse={await loadApparelBrowse(hit.page.taxonomyKey)} />;
   const jsonLd = apparelJsonLd(loaded, id);
   return (
     <>
       {jsonLd && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(jsonLd) }} />}
-      <InitialProductProvider value={loaded ? { kind: "apparel", ...summaryOf(loaded) } : null}>{children}</InitialProductProvider>
+      <InitialProductProvider value={loaded ? { kind: "apparel", ...summaryOf(loaded), full: await withFulfillment(loaded.pageProduct) } : null}>{children}</InitialProductProvider>
     </>
   );
+}
+
+/**
+ * The whole product for the design studio, so the page opens straight on it (no summary first and
+ * no second download in the browser). Pickup / shipping comes from the product, else its category,
+ * else both (lib/fulfillment.js): the same rule the page uses when it loads the product itself.
+ */
+async function withFulfillment(product) {
+  if (!product) return null;
+  let option = product.fulfillmentOption;
+  const catId = product.category || product.categoryId;
+  if ((!option || option === "inherit") && catId && adminDb && !String(catId).includes("/")) {
+    try {
+      const own = await adminDb.collection("apparel_categories").doc(String(catId)).get();
+      option = own.exists && own.data().fulfillmentOption ? own.data().fulfillmentOption : option;
+      if (!option || option === "inherit") {
+        const reg = await adminDb.collection("categories").doc(String(catId)).get();
+        if (reg.exists && reg.data().fulfillmentOption) option = reg.data().fulfillmentOption;
+      }
+    } catch (e) {
+      console.warn("[apparel] category fulfillment lookup failed:", e.message);
+    }
+  }
+  return { ...product, fulfillmentOption: resolveFulfillment(option) };
 }
 
 /** What the server-rendered product summary shows before the design studio loads. */

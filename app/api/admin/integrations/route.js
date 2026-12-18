@@ -1,4 +1,5 @@
-// Admin → Settings → Integrations: eShipper login and Google Places API key. Full admins only.
+// Admin → Settings → Integrations: eShipper login, Google Places API key and the Backblaze B2
+// settings for customer uploads (b2KeyId, b2ApplicationKey, b2Bucket, b2Endpoint, b2Region). Full admins only.
 //   GET    → status: per secret { configured, source, ending: "••••abcd" (the password: just "••••"), ignored }, plus eshipperLogin (never the values)
 //   POST   { eshipperUsername?, eshipperPassword?, googlePlacesKey? } → saves the values given
 //          (encrypted); empty or missing values keep what is saved
