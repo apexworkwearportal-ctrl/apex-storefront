@@ -56,7 +56,7 @@ function SectionTitle({ title, count, shown, onMore }) {
         {title} <span style={{ color: "hsl(var(--muted-hsl))", fontWeight: 600, fontSize: "1rem" }}>({count})</span>
       </h2>
       {count > shown && (
-        <button type="button" onClick={onMore} style={{ background: "none", border: "none", color: "hsl(var(--accent-hsl))", fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 4 }}>
+        <button type="button" onClick={onMore} style={{ background: "none", border: "none", color: "hsl(var(--accent-hsl))", fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 4, padding: "12px 0", margin: "-12px 0" }}>
           Show all {count} <ArrowRight size={14} />
         </button>
       )}
@@ -220,7 +220,7 @@ export default function SearchResults() {
               style={{ width: "100%", padding: "0.75rem 2.4rem 0.75rem 1rem", fontSize: "1rem", border: "1px solid hsl(var(--border-hsl))", borderRadius: "var(--radius-md) 0 0 var(--radius-md)", outline: "none" }}
             />
             {input && (
-              <button type="button" aria-label="Clear search" onClick={() => setInput("")} style={{ position: "absolute", right: "0.7rem", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "hsl(var(--muted-hsl))", cursor: "pointer" }}>
+              <button type="button" aria-label="Clear search" onClick={() => setInput("")} style={{ position: "absolute", right: 0, top: "50%", transform: "translateY(-50%)", width: 40, height: 40, padding: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", color: "hsl(var(--muted-hsl))", cursor: "pointer" }}>
                 <X size={16} />
               </button>
             )}

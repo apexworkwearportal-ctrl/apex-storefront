@@ -711,7 +711,7 @@ export default function CartPage() {
                             {item.optionSummary}
                           </p>
                         </div>
-                        <button onClick={() => removeFromCart(item.id)} style={{ color: "hsl(var(--destructive-hsl))", background: "none", border: "none", cursor: "pointer", padding: "0.25rem", flexShrink: 0 }} aria-label="Remove from cart">
+                        <button onClick={() => removeFromCart(item.id)} style={{ color: "hsl(var(--destructive-hsl))", background: "none", border: "none", cursor: "pointer", padding: "0.75rem", margin: "-0.5rem", flexShrink: 0 }} aria-label="Remove from cart">
                           <Trash2 size={16} />
                         </button>
                       </div>
@@ -794,7 +794,7 @@ export default function CartPage() {
                               onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; handleUploadArtwork(item.id, file); }}
                               style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer" }}
                             />
-                            <button className="btn btn-outline" style={{ padding: "0.35rem 0.75rem", fontSize: "0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }} disabled={artworkUp.busy}>
+                            <button className="btn btn-outline cart-upload-btn" style={{ padding: "0.35rem 0.75rem", fontSize: "0.75rem", display: "flex", alignItems: "center", gap: "0.25rem" }} disabled={artworkUp.busy}>
                               {artworkUp.busy && uploadItemId === item.id ? <Loader2 size={12} className="animate-spin" style={{ animation: "spin 1s linear infinite" }} /> : <Upload size={12} />}
                               {item.artworkFiles?.length ? "Add another file" : "Upload artwork"}
                             </button>

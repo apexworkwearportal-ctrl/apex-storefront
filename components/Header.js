@@ -88,6 +88,14 @@ export default function Header() {
   
   // Menus & Overlays
   const [menuOpen, setMenuOpen] = useState(false);
+  // Lock page scroll while the mobile drawer is open, so dragging the dimmed backdrop doesn't move the page.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const root = document.documentElement;
+    const prev = root.style.overflow;
+    root.style.overflow = "hidden";
+    return () => { root.style.overflow = prev; };
+  }, [menuOpen]);
   const [activeMegaMenu, setActiveMegaMenu] = useState(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [cartPreviewOpen, setCartPreviewOpen] = useState(false);
@@ -307,7 +315,7 @@ export default function Header() {
             textOverflow: "ellipsis"
           }}>
             <span style={{
-              display: "inline-block",
+              display: "inline",
               transition: "all 0.3s ease",
               color: "#f8fafc"
             }}>
@@ -1021,9 +1029,11 @@ export default function Header() {
           bottom: 0,
           backgroundColor: "rgba(0, 0, 0, 0.5)",
           zIndex: 300,
-          display: "flex"
-        }}>
+          display: "flex",
+          overscrollBehavior: "contain"
+        }} onClick={(e) => { if (e.target === e.currentTarget) setMenuOpen(false); }}>
           <div style={{
+            overscrollBehavior: "contain",
             width: "85%",
             maxWidth: "360px",
             backgroundColor: "#ffffff",
@@ -1047,7 +1057,7 @@ export default function Header() {
                 alt="Apex Workwear Logo" 
                 style={{ height: "36px", width: "auto", filter: "brightness(0) invert(1)" }} 
               />
-              <button onClick={() => setMenuOpen(false)} style={{ background: "none", border: "none", color: "#ffffff", cursor: "pointer" }}>
+              <button onClick={() => setMenuOpen(false)} aria-label="Close menu" style={{ background: "none", border: "none", color: "#ffffff", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: "44px", minHeight: "44px", margin: "-10px -10px -10px 0" }}>
                 <X size={24} />
               </button>
             </div>
@@ -1279,7 +1289,7 @@ export default function Header() {
         }
         @media (max-width: 1024px) {
           .desktop-search-container {
-            max-width: 320px !important;
+            max-width: 480px !important;
           }
           .cta-btn-text {
             display: none;

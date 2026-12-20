@@ -635,7 +635,7 @@ export default function ProductDetailPage({ params: paramsPromise }) {
 
         <div className="product-detail-grid">
           {/* Left Column: Gallery */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "1rem", position: "sticky", top: "6rem" }}>
+          <div className="po-gallery-col" style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
             <div style={{
               width: "100%",
               aspectRatio: "1/1",

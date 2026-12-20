@@ -302,6 +302,9 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
         @media (max-width: 1100px) {
           .mcp-pg, .mcp-pg6 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
           .mcp-tg, .mcp-tg5, .mcp-tg4 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+          /* When the hero wraps to one column the collage would grow to full width and its
+             width-sized photos spill past the fixed 470px box onto the trust strip. Desktop is 532px or less. */
+          .mcp-hide-s { max-width: 540px; margin: 0 auto; }
         }
         @media (max-width: 760px) {
           .mcp-root { padding-bottom: 72px; }
@@ -313,6 +316,7 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
           .mcp-mbar { display: flex; }
           .mcp-hero-ctas .mcp-cta, .mcp-hero-ctas .mcp-ghost { flex: 1 1 100%; }
           .mcp-buy { padding: 0 12px; min-height: 36px; font-size: 12.8px; }
+          .mcp-subbtn { white-space: normal; max-width: 100%; }
         }
         @media (prefers-reduced-motion: reduce) {
           html { scroll-behavior: auto; }
@@ -523,7 +527,7 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
                       </p>
                     )}
                   </div>
-                  <div style={{ flex: "none", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+                  <div style={{ flex: "0 1 auto", maxWidth: "100%", minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "7px 12px", borderRadius: "8px", background: "#FFFFFF", border: "1px solid #E2E8F0", fontSize: "13.5px", fontWeight: 600, color: "#64748B" }}>
                       {sec.totalCount} {sec.totalCount === 1 ? "option" : "options"}
                       {sec.minPrice != null && (

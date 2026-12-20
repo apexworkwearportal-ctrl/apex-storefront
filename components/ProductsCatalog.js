@@ -749,13 +749,13 @@ function CatalogContent({ initial }) {
         }}>
           <Link href="/" style={{ color: "hsl(var(--muted-hsl))", textDecoration: "none" }}>Home</Link>
           <ChevronRight size={12} />
-          <button onClick={() => { setSelectedCategory("all"); setSelectedProduct(null); }} style={{ background: "none", border: "none", color: "hsl(var(--muted-hsl))", fontWeight: 600, cursor: "pointer", padding: 0 }}>
+          <button onClick={() => { setSelectedCategory("all"); setSelectedProduct(null); }} style={{ background: "none", border: "none", color: "hsl(var(--muted-hsl))", fontWeight: 600, cursor: "pointer", padding: "12px 0", margin: "-12px 0" }}>
             Print Products
           </button>
           {activeParent && (
             <>
               <ChevronRight size={12} />
-              <button onClick={() => { setSelectedCategory(activeParent.id); setSelectedProduct(null); }} style={{ background: "none", border: "none", color: "hsl(var(--muted-hsl))", fontWeight: 600, cursor: "pointer", padding: 0 }}>
+              <button onClick={() => { setSelectedCategory(activeParent.id); setSelectedProduct(null); }} style={{ background: "none", border: "none", color: "hsl(var(--muted-hsl))", fontWeight: 600, cursor: "pointer", padding: "12px 0", margin: "-12px 0" }}>
                 {activeParent.name}
               </button>
             </>
@@ -853,7 +853,8 @@ function CatalogContent({ initial }) {
                       fontWeight: 700,
                       color: "hsl(var(--accent-hsl))",
                       cursor: "pointer",
-                      padding: 0
+                      padding: "12px 0",
+                      margin: "-12px 0"
                     }}
                   >
                     {allExpanded ? "Collapse All" : "Expand All"}
