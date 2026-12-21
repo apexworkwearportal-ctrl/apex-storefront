@@ -32,7 +32,6 @@ import {
   PackageSearch,
   ShoppingCart,
   Receipt,
-  Target,
 } from "lucide-react";
 
 export default function AdminLayout({ children }) {
@@ -192,7 +191,6 @@ export default function AdminLayout({ children }) {
         { label: "Promo Codes & Discounts", href: "/admin/promos", icon: Ticket },
         { label: "Google Merchant", href: "/admin/merchant", icon: ShoppingCart },
         { label: "Google Search", href: "/admin/search-console", icon: Search },
-        { label: "Conversion Tracking", href: "/admin/tracking", icon: Target },
       ]
     },
     {

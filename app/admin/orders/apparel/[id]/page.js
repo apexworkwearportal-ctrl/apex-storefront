@@ -22,7 +22,6 @@ import ApparelStatusDialog from "@/components/admin/ApparelStatusDialog";
 import SsBlankOrderModal from "@/components/admin/SsBlankOrderModal";
 import EshipperShipmentCard from "@/components/admin/EshipperShipmentCard";
 import OrderPricingBreakdown, { SplitTag } from "@/components/admin/OrderPricingBreakdown";
-import OrderAdSource from "@/components/admin/OrderAdSource";
 import { customerOf, deliveryOf, garmentLines, orderCodeOf, orderCreatedIso, sizeRollUp, apparelStatus } from "@/lib/apparel-orders";
 
 const card = { background: "#FFFFFF", border: "1px solid #E2E8F0", borderRadius: 12, padding: "1rem 1.1rem" };
@@ -294,7 +293,6 @@ export default function ApparelOrderPage() {
           )}
           <section style={card}>
             <div style={h3}>Pricing &amp; payment</div>
-            <OrderAdSource order={order} />
             <OrderPricingBreakdown order={order} />
           </section>
           {roll.perSize.length > 0 && garments.length > 1 && (

@@ -1,20 +1,14 @@
-// node --test tests/checkout-guards.test.mjs   (regression tests for the tax + tracking review of
-// 2026-12-20: postal code vs province, tax lines the cart showed, resuming old checkouts, split
-// orders adding up to the amount charged, the thank-you page's waiting, Stripe's payment time and
-// the staff check in the Ads decision, tracking_test on redirects; pure, no database)
+// node --test tests/checkout-guards.test.mjs   (regression tests for the tax review of 2026-12-20:
+// postal code vs province, tax lines the cart showed, resuming old checkouts, split orders adding
+// up to the amount charged; pure, no database)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import vm from "node:vm";
 import {
   DEFAULT_TAX_SETTINGS, TAX_MESSAGES, checkoutTotals, normalizePostalCode, provincesForPostalCode, resolveTaxSettings,
   resumeTaxProblem, taxDestination, taxLinesFor, taxLinesSignature, toCents,
 } from "../lib/tax.js";
 import { splitOrderIfNeeded } from "../lib/order-splitter.js";
 import { stripeLineItemsFor, stripeLineItemsTotalCents } from "../lib/checkout-stripe-lines.js";
-import { CONFIRM_MAX_WAIT_MS, confirmDelayMs, nextConfirmStep } from "../lib/confirm-polling.js";
-import { adsConfig, decideAdConversion } from "../lib/ad-conversion.js";
-import { isAdParam, withAdParams } from "../lib/ad-params.js";
-import { trackingBootScript } from "../lib/tracking-boot.js";
 
 // ------------------------------------------------------------------------------------------------
 // Postal code must belong to the province
@@ -157,88 +151,3 @@ test("split order: random carts with discounts add up exactly in every province"
   }
 });
 
-// ------------------------------------------------------------------------------------------------
-// The thank-you page keeps waiting for a paid order
-
-test("confirm polling: confirmed, not found, and a paid order is never 'not found'", () => {
-  assert.equal(nextConfirmStep({ status: 200, body: { success: true, orders: [{}] } }).action, "confirmed");
-  assert.equal(nextConfirmStep({ status: 404, body: {} }).action, "notfound");
-  // Paid, the webhook still saving: keep waiting, past the old 15 seconds.
-  const w = nextConfirmStep({ status: 202, body: { pending: true, paid: true }, attempt: 6, elapsedMs: 20000 });
-  assert.deepEqual([w.action, w.paid], ["wait", true]);
-  // After the wait: "received", never "not found".
-  assert.equal(nextConfirmStep({ status: 202, body: { paid: true }, elapsedMs: CONFIRM_MAX_WAIT_MS }).action, "received");
-  assert.equal(nextConfirmStep({ status: 500, body: {}, elapsedMs: CONFIRM_MAX_WAIT_MS, sawPaid: true }).action, "received");
-  assert.equal(nextConfirmStep({ status: 404, body: {}, sawPaid: true }).action, "wait");
-  // Unpaid or errors: keep asking, then "not found".
-  assert.equal(nextConfirmStep({ status: 202, body: { pending: true }, elapsedMs: 60000 }).action, "wait");
-  assert.equal(nextConfirmStep({ status: 0, body: {}, elapsedMs: 1000 }).action, "wait");
-  assert.equal(nextConfirmStep({ status: 202, body: { pending: true }, elapsedMs: CONFIRM_MAX_WAIT_MS }).action, "notfound");
-  assert.deepEqual([0, 1, 5, 8, 50].map(confirmDelayMs), [2000, 3000, 7000, 10000, 10000]);
-});
-
-// ------------------------------------------------------------------------------------------------
-// Ads decision: Stripe's payment time and the staff check
-
-const NOW = Date.parse("2026-12-20T15:00:00Z");
-const HOUR = 3600 * 1000;
-const CFG = adsConfig({ GOOGLE_ADS_PURCHASE_LABEL: "ZRxQCM_WzKodEPflpoFF" });
-const paidOrder = (over = {}) => ({
-  id: "abc123", orderCode: "AWM-abc123", paymentStatus: "paid", paidAt: new Date(NOW - HOUR),
-  stripeSessionId: "cs_live_a1", userId: "guest",
-  totals: { subtotal: "100.00", discount: "0.00", discountedSubtotal: "100.00", shipping: "0.00", tax: "13.00", grandTotal: "113.00" },
-  ...over,
-});
-const codes = (d) => d.reasons.map((r) => r.code).sort();
-
-test("ads: the 24h limit uses Stripe's payment time, not the time the order was saved", () => {
-  // Saved just now (paidAt = now) but paid 3 days ago: not reported.
-  const late = decideAdConversion({ orders: [paidOrder({ paidAt: new Date(NOW) })], config: CFG, now: NOW, paymentTimeMs: NOW - 72 * HOUR });
-  assert.deepEqual(codes(late), ["too_old"]);
-  assert.equal(late.purchase, false);
-  assert.equal(decideAdConversion({ orders: [paidOrder()], config: CFG, now: NOW, paymentTimeMs: NOW - 2 * HOUR }).wouldReport, true);
-  // Stripe's time could not be read: nothing reported.
-  assert.deepEqual(codes(decideAdConversion({ orders: [paidOrder()], config: CFG, now: NOW, paymentTimeMs: null })), ["payment_time_unknown"]);
-});
-
-test("ads: a staff check that could not be done blocks the report (fails closed)", () => {
-  assert.deepEqual(codes(decideAdConversion({ orders: [paidOrder()], config: CFG, now: NOW, staff: null })), ["staff_unknown"]);
-  assert.equal(decideAdConversion({ orders: [paidOrder()], config: CFG, now: NOW, staff: null }).purchase, false);
-  assert.deepEqual(codes(decideAdConversion({ orders: [paidOrder()], config: CFG, now: NOW, staff: true })), ["staff_order"]);
-  assert.equal(decideAdConversion({ orders: [paidOrder()], config: CFG, now: NOW, staff: false }).wouldReport, true);
-});
-
-// ------------------------------------------------------------------------------------------------
-// Tracking test mode survives redirects and blocked storage
-
-test("tracking_test goes along on redirects with the ad tags", () => {
-  assert.equal(isAdParam("tracking_test"), true);
-  assert.equal(withAdParams("/print/cards", new URLSearchParams("category=x&tracking_test=1&gclid=abc")), "/print/cards?tracking_test=1&gclid=abc");
-});
-
-test("boot script: ?tracking_test=1 is test mode even when storage is blocked (no reload loop, no Google)", () => {
-  const blocked = () => { throw new Error("SecurityError"); };
-  const window = {
-    location: { search: "?tracking_test=1" },
-    sessionStorage: { getItem: blocked, setItem: blocked, removeItem: blocked },
-    dispatchEvent: () => {},
-  };
-  class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } }
-  vm.runInNewContext(trackingBootScript(), { window, URLSearchParams, CustomEvent, JSON, Date, Array });
-  assert.equal(window.__apexTrackingTest, true);
-  assert.equal(window.dataLayer, undefined);
-  // Without the address and with storage blocked: live mode, as before.
-  const live = { location: { search: "" }, sessionStorage: { getItem: blocked, setItem: blocked, removeItem: blocked }, dispatchEvent: () => {} };
-  vm.runInNewContext(trackingBootScript(), { window: live, URLSearchParams, CustomEvent, JSON, Date, Array });
-  assert.equal(live.__apexTrackingTest, false);
-  // ?tracking_test=0 turns a stored test session off.
-  const store = { apex_tracking_test: "1" };
-  const off = {
-    location: { search: "?tracking_test=0" },
-    sessionStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } },
-    dispatchEvent: () => {},
-  };
-  vm.runInNewContext(trackingBootScript(), { window: off, URLSearchParams, CustomEvent, JSON, Date, Array });
-  assert.equal(off.__apexTrackingTest, false);
-  assert.equal(store.apex_tracking_test, undefined);
-});

@@ -88,7 +88,7 @@ export async function POST(req) {
       customer_email: customerEmail,
       line_items: lineItems,
       mode: "payment",
-      success_url: `${origin}/order/confirmed?session_id={CHECKOUT_SESSION_ID}&orderId=${orderId}`,
+      success_url: `${origin}/checkout/success?session_id={CHECKOUT_SESSION_ID}&orderId=${orderId}`,
       cancel_url: `${origin}/account?tab=orders`,
       metadata: {
         pendingOrderId: orderId,

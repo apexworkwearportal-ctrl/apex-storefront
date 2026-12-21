@@ -20,7 +20,6 @@ import UploadProgress, { useArtworkUpload, ARTWORK_ACCEPT } from "@/components/U
 import { isImageLink } from "@/lib/upload-links";
 import { checkoutTotals, normalizePostalCode, taxLineDisplayName, taxLinesSignature, TAX_MESSAGES } from "@/lib/tax";
 import { useTaxRates } from "@/lib/tax-rates-client";
-import { getAttribution, trackBeginCheckout, trackViewCart } from "@/lib/analytics";
 
 // Automatic shipping quote: this long after the last change to a complete address.
 const AUTO_RATES_DELAY_MS = 600;
@@ -56,7 +55,7 @@ const setupFeeOf = (item) => {
 };
 
 export default function CartPage() {
-  const { cart, updateQuantity, updateCartItem, updateItemPrices, removeFromCart, cartCount, isLoaded: cartLoaded } = useCart();
+  const { cart, updateQuantity, updateCartItem, updateItemPrices, removeFromCart, cartCount } = useCart();
   // Apparel lines whose sizes were changed here and aren't priced yet: checkout waits for them.
   const [editingLines, setEditingLines] = useState({});
   // { [lineId]: "pricing" | "blocked" } (see components/CartApparelEditor.js).
@@ -110,13 +109,6 @@ export default function CartPage() {
   const [uploadItemId, setUploadItemId] = useState(null); // the item the progress bar belongs to
   const cartRef = useRef(cart);
   useEffect(() => { cartRef.current = cart; });
-  // Google: view_cart once, when the saved cart has loaded.
-  const viewCartSent = useRef(false);
-  useEffect(() => {
-    if (!cartLoaded || viewCartSent.current) return;
-    viewCartSent.current = true;
-    trackViewCart(cartRef.current);
-  }, [cartLoaded]);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
   // Checkout found an uploaded file that expired (30 days): that item is outlined and asks again.
@@ -583,8 +575,6 @@ export default function CartPage() {
     setCheckoutLoading(true);
     setCheckoutError("");
     setExpiredItemId(null);
-    // Google: begin_checkout (products after discounts), before the redirect to payment.
-    trackBeginCheckout(cart, { value: discountedSubtotal, coupon: appliedPromo?.code || "" });
 
     try {
       const activeRate = isPickup ? { serviceName: "Store Pickup (Free)", price: 0 } : selectedRate;
@@ -641,8 +631,6 @@ export default function CartPage() {
           // Includes discountAmount: the discount shown here. Checkout works it out again and, if
           // it differs, sends back the right one (promo_changed) before anything is charged.
           promoCode: appliedPromo || null,
-          // Ad click / campaign tags saved in this browser (checked again on the server).
-          adAttribution: getAttribution(),
           // The tax lines shown here: if checkout works out different ones (rates changed), it
           // charges nothing and sends tax_changed.
           expectedTax: { lines: taxLinesSignature(taxEstimate.taxBreakdown) },

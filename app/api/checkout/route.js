@@ -20,7 +20,6 @@ import { FILE_EXPIRED_MESSAGE } from "@/lib/upload-rules";
 import { checkoutTotals, taxDestination, taxLinesSignature } from "@/lib/tax";
 import { getTaxRegistration, getTaxSettings } from "@/lib/tax-settings-server";
 import { stripeCustomTextFor, stripeLineItemsFor } from "@/lib/checkout-stripe-lines";
-import { sanitizeAttribution } from "@/lib/ad-conversion";
 
 // Staff-only profit for the checkout (costs, margins), kept apart from the order document that
 // customers can read (lib/order-costs-store.js). A failure here never stops the checkout.
@@ -122,7 +121,7 @@ async function saveAddressToUserIfNeeded(userId, shippingAddress) {
 
 export async function POST(req) {
   try {
-    const { items: cartItems, shippingAddress, selectedShippingRate, promoCode, isPickup, fulfillmentMethod, adAttribution, expectedTax } = await req.json();
+    const { items: cartItems, shippingAddress, selectedShippingRate, promoCode, isPickup, fulfillmentMethod, expectedTax } = await req.json();
     // Whose order this is: the signed-in customer (verified ID token), otherwise a guest. A userId
     // sent in the request is not trusted, so nobody can attach orders or addresses to someone else.
     const userId = (await getVerifiedUid(req)) || "guest";
@@ -360,10 +359,6 @@ export async function POST(req) {
       // Every tax line charged (GST / PST / RST / QST / HST): rate, base, amount, federal and
       // provincial parts. totals.tax = taxBreakdown.total.
       taxBreakdown: calc.taxBreakdown,
-      // The ad click / campaign that brought the customer (gclid, gbraid, wbraid, utm_*, landing
-      // page), checked and cleaned here (lib/ad-conversion.js); null when none. Copied onto the
-      // orders with the rest of the checkout.
-      adAttribution: sanitizeAttribution(adAttribution),
       createdAt: new Date(),
     };
 
@@ -411,7 +406,7 @@ export async function POST(req) {
       await recordOrderCosts(mainOrderId, priced, baseOrder, false);
       schedulePaidOrderUploads(baseOrder, { source: "mock_stripe" });
 
-      return Response.json({ url: `/order/confirmed?orderId=${mainOrderId}` });
+      return Response.json({ url: `/checkout/success?orderId=${mainOrderId}` });
     }
 
     // 3. Create Stripe Checkout Session
@@ -440,7 +435,7 @@ export async function POST(req) {
       customer_email: customerEmail,
       line_items: lineItems,
       mode: "payment",
-      success_url: `${origin}/order/confirmed?session_id={CHECKOUT_SESSION_ID}&orderId=${pendingRef.id}`,
+      success_url: `${origin}/checkout/success?session_id={CHECKOUT_SESSION_ID}&orderId=${pendingRef.id}`,
       cancel_url: `${origin}/cart`,
       metadata: {
         pendingOrderId: pendingRef.id,
