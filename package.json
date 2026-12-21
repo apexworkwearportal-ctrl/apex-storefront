@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test tests/apparel-orders.test.mjs tests/decoration-pricing.test.mjs tests/admin-dashboard.test.mjs tests/search-index.test.mjs tests/shipping-zones.test.mjs tests/print-area-setup.test.mjs tests/places-address.test.mjs tests/turnaround.test.mjs tests/cart-editing.test.mjs tests/ss-orders.test.mjs tests/eshipper-shipments.test.mjs tests/order-profit.test.mjs tests/upload-artwork.test.mjs tests/upload-security.test.mjs tests/upload-flow.test.mjs tests/integrations-b2.test.mjs tests/upload-links.test.mjs tests/site-search.test.mjs tests/fulfillment-default.test.mjs tests/price-check.test.mjs tests/tax.test.mjs tests/tax-surfaces.test.mjs tests/checkout-guards.test.mjs",
+    "test": "node --test tests/apparel-orders.test.mjs tests/decoration-pricing.test.mjs tests/admin-dashboard.test.mjs tests/search-index.test.mjs tests/shipping-zones.test.mjs tests/print-area-setup.test.mjs tests/places-address.test.mjs tests/turnaround.test.mjs tests/cart-editing.test.mjs tests/ss-orders.test.mjs tests/eshipper-shipments.test.mjs tests/order-profit.test.mjs tests/upload-artwork.test.mjs tests/upload-security.test.mjs tests/upload-flow.test.mjs tests/integrations-b2.test.mjs tests/upload-links.test.mjs tests/site-search.test.mjs tests/fulfillment-default.test.mjs tests/price-check.test.mjs tests/tax.test.mjs tests/tax-surfaces.test.mjs tests/checkout-guards.test.mjs tests/eshipper-billing.test.mjs tests/charge-breakdown.test.mjs tests/admin-routes.test.mjs",
     "preview": "node scripts/local-preview.mjs"
   },
   "dependencies": {

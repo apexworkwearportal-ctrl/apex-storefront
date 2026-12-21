@@ -16,6 +16,14 @@
 // Editing the boxes or pickup clears the prices, so they must be checked again.
 // A create that got no clear answer from eShipper shows as "Outcome unknown" until it's cleared.
 // The parts of a split mixed cart share one label (kept on the part that carries the shipping).
+// "Delivery address: Residential / Business": Residential for every order by default. Changing it
+// checks the prices again (the price check and the label always use the same value; the server
+// refuses a label whose setting differs from the one priced). A label shows which one it used.
+// A real label shows what eShipper billed later ("Check for adjustments", also checked daily):
+// charged at creation → billed (both before tax, the pair the server compared), the difference,
+// eShipper's reasons, and "check by hand" when the invoice can't be read clearly.
+// Admin → Settings → "Show cost & profit breakdown on orders" OFF: the server leaves every shop
+// cost out of the shipments (costsHidden), so only the billing status shows.
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Download, ExternalLink, FileText, Loader2, Plus, RefreshCw, Tag, Trash2, Truck, XCircle } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
@@ -73,7 +81,91 @@ async function openLabel(orderId, shipmentId, download, tab) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-function ShipmentDetails({ s, orderId, onCancel, busy }) {
+const signedDollars = (n) => (Number(n) > 0 ? `+${dollars(n)}` : Number(n) < 0 ? `-${dollars(-Number(n))}` : dollars(0));
+
+const CHECK_DAYS_TEXT = "eShipper is checked automatically 3, 7, 14, 30 and 60 days after the label was made (not after that: use the button).";
+
+/**
+ * What eShipper billed for a real label, against its charge at creation (admin only). The amounts
+ * are the pair the server compared (billingCompare: both before tax, see lib/eshipper-shipments.js
+ * adjustmentOf). With the cost & profit switch off (costsHidden) only the status shows.
+ */
+function BillingDetails({ s, onCheck, busy }) {
+  const b = s.billing;
+  const cmp = s.billingCompare;
+  const checked = b?.checkedAt ? when(b.checkedAt) : "";
+  const invoiced = s.costsHidden ? Boolean(b?.invoiced) : b && b.billedTotal !== null && b.billedTotal !== undefined;
+  return (
+    <div style={{ background: "#F8FAFC", border: "1px solid #E2E8F0", borderRadius: 8, padding: "0.5rem 0.65rem", fontSize: "0.8rem", display: "flex", flexDirection: "column", gap: 4 }}>
+      <div style={{ fontWeight: 700, color: "#334155" }}>eShipper billing</div>
+      {!b || !b.checkedAt ? (
+        <div style={{ color: "#64748B" }}>Not checked yet. {CHECK_DAYS_TEXT}</div>
+      ) : b.notFound ? (
+        <div style={{ color: "#B45309" }}>eShipper didn&apos;t find this shipment when checked ({checked}).</div>
+      ) : !invoiced ? (
+        <div style={{ color: "#64748B" }}>Not invoiced by eShipper yet (checked {checked}).</div>
+      ) : s.costsHidden ? (
+        <>
+          <div>
+            Invoiced · <strong style={{ color: b.hasAdjustment ? "#B91C1C" : "#334155" }}>{b.hasAdjustment ? "billed differently from the charge at creation" : "no adjustment"}</strong>
+            {b.needsReview ? <strong style={{ color: "#B45309" }}> · check the invoice by hand</strong> : null}
+            <span style={{ color: "#64748B" }}> · checked {checked}</span>
+          </div>
+          {(b.reasons || []).map((r, i) => <div key={i} style={{ color: "#7C2D12" }}>{r}</div>)}
+          <div style={{ color: "#94A3B8", fontSize: "0.74rem" }}>Amounts hidden (Settings → Show cost &amp; profit breakdown on orders).</div>
+        </>
+      ) : (
+        <>
+          <div>
+            Charged at creation <strong>{dollars(cmp?.original) || "—"}</strong> → billed <strong>{dollars(cmp?.billed) || "—"}</strong>
+            {cmp && cmp.difference !== null && cmp.difference !== undefined && (
+              <strong style={{ marginLeft: 6, color: cmp.difference > 0 ? "#B91C1C" : cmp.difference < 0 ? "#15803D" : "#334155" }}>
+                {cmp.difference === 0 ? "no change" : `${signedDollars(cmp.difference)} adjustment`}
+              </strong>
+            )}
+            <span style={{ color: "#64748B" }}> · both before tax{cmp?.basis ? ` (${cmp.basis})` : ""} · checked {checked}</span>
+          </div>
+          {cmp?.needsReview && (
+            <div style={{ color: "#B45309" }}>
+              Check this invoice by hand: {cmp.reviewReasons.join(" ")}
+              {cmp.differenceIfTaxIncluded !== null && cmp.differenceIfTaxIncluded !== undefined ? ` If the invoice total includes tax, the difference is ${signedDollars(cmp.differenceIfTaxIncluded)}.` : ""}
+              {" "}The profit keeps the charge at creation until then.
+            </div>
+          )}
+          {b.invoicesMissingAt && <div style={{ color: "#B45309" }}>eShipper&apos;s last answer had no invoices (since {when(b.invoicesMissingAt)}): the amounts above are from the earlier check.</div>}
+          {Array.isArray(b.adjustments) && b.adjustments.map((a, i) => (
+            <div key={i} style={{ color: "#7C2D12" }}>{a.name || "Charge"}{a.amount !== null ? ` ${dollars(a.amount)}` : ""}{a.reason ? `: ${a.reason}` : ""}{a.invoiceNumber ? <span style={{ color: "#94A3B8" }}> (invoice {a.invoiceNumber})</span> : null}</div>
+          ))}
+          {Array.isArray(b.invoices) && b.invoices.length > 0 && (
+            <details>
+              <summary style={{ cursor: "pointer", color: "#475569" }}>Invoice lines (as eShipper sent them)</summary>
+              {b.invoices.map((inv, i) => (
+                <div key={i} style={{ marginTop: 3 }}>
+                  <div style={{ color: "#334155" }}>Invoice {inv.invoiceNumber || "—"}{inv.total !== null ? ` · ${dollars(inv.total)}` : ""}</div>
+                  {inv.charges.map((c, j) => <div key={j} style={{ paddingLeft: 10, color: "#475569" }}>{c.name || "Charge"} {c.amount !== null ? dollars(c.amount) : ""}{c.reason ? ` — ${c.reason}` : ""}</div>)}
+                </div>
+              ))}
+            </details>
+          )}
+          {Array.isArray(s.billingHistory) && s.billingHistory.length > 1 && (
+            <div style={{ color: "#64748B" }}>Billed amount changed {s.billingHistory.length - 1} time{s.billingHistory.length === 2 ? "" : "s"}: {s.billingHistory.map((h) => `${dollars(h.billedTotal)} (${when(h.at)})`).join(" → ")}</div>
+          )}
+          <div style={{ color: "#94A3B8", fontSize: "0.74rem" }}>{CHECK_DAYS_TEXT}</div>
+        </>
+      )}
+      {b?.lastError && b.lastAttemptAt && (!b.checkedAt || Date.parse(b.lastAttemptAt) > Date.parse(b.checkedAt)) && (
+        <div style={{ color: "#B45309" }}>Last look-up failed ({when(b.lastAttemptAt)}): {b.lastError}</div>
+      )}
+      <div>
+        <button type="button" className="btn btn-outline" style={{ ...btn, fontSize: "0.74rem", padding: "0.25rem 0.55rem" }} onClick={onCheck} disabled={busy}>
+          {busy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Check for adjustments
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ShipmentDetails({ s, orderId, onCancel, busy, onCheckBilling, checking }) {
   const [msg, setMsg] = useState("");
   const [labelBusy, setLabelBusy] = useState("");
   const label = async (download) => {
@@ -127,6 +219,9 @@ function ShipmentDetails({ s, orderId, onCancel, busy }) {
         {s.pickupRequested && <span style={{ color: "#64748B" }}> · {dayText(s.pickupRequested.date)}, {s.pickupRequested.readyTime}–{s.pickupRequested.closeTime}{s.pickupRequested.location ? `, ${s.pickupRequested.location}` : ""}</span>}
       </div>
       {money(s.charged) && <div>{s.testMode ? "Price" : "Charged"}: <strong>{money(s.charged)}</strong></div>}
+      {typeof s.residential === "boolean" && <div>Delivery address: <strong>{s.residential ? "Residential" : "Business"}</strong></div>}
+      {/* Only a label eShipper made (with its order number) can be looked up: the same rule as the server's. */}
+      {!s.testMode && s.status === "created" && /^\d{1,20}$/.test(String(s.eshipperOrderId || "")) && <BillingDetails s={s} onCheck={onCheckBilling} busy={checking} />}
       {Array.isArray(s.boxes) && s.boxes.length > 0 && <div style={{ color: "#475569" }}>{s.boxes.length} box{s.boxes.length === 1 ? "" : "es"}: {s.boxes.map((b) => `${b.lengthIn}×${b.widthIn}×${b.heightIn} in ${b.weightLb} lb`).join("; ")}</div>}
       <div style={{ color: "#64748B", fontSize: "0.76rem" }}>Made {when(s.createdAt)}{s.createdBy ? ` by ${s.createdBy}` : ""}{s.message ? ` · ${s.message}` : ""}</div>
       <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
@@ -172,6 +267,7 @@ function ConfirmDialog({ preview, choice, pickup, onClose, onConfirm, busy, erro
             With it on, this would create a {service} shipment ({price}) with a pickup on {pickupText}.
           </div>
         )}
+        <div style={{ fontSize: "0.82rem" }}>Delivery address: <strong>{preview.residential === false ? "Business" : "Residential"}</strong> (as priced)</div>
         {preview.quoteError && <div style={{ fontSize: "0.8rem", color: "#B45309" }}>{preview.quoteError}</div>}
         {request && (
           <details style={{ fontSize: "0.78rem" }}>
@@ -203,6 +299,8 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
   const [serviceId, setServiceId] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState("");
+  // "Delivery address": Residential by default for every order.
+  const [residential, setResidential] = useState(true);
 
   // keepForm: refresh the shipments only, leaving the boxes and pickup as the owner typed them.
   const load = useCallback(async (keepForm = false) => {
@@ -247,12 +345,12 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
   const paid = data.paid || {};
   const choice = prices?.services?.find((s) => s.serviceId === serviceId) || null;
 
-  const checkPrices = async () => {
+  const checkPrices = async (asResidential = residential) => {
     setBusy("preview");
     setMsg({ type: "", text: "" });
     setConfirmError("");
     try {
-      const d = await postShipment({ orderId, action: "preview", boxes: rows, pickup });
+      const d = await postShipment({ orderId, action: "preview", boxes: rows, pickup, residential: asResidential });
       setPrices(d);
       setServiceId(d.selectedServiceId || "");
     } catch (e) {
@@ -268,7 +366,7 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
     setConfirmError("");
     try {
       // What the owner confirmed: the server refuses the label if the mode, the request or (live) the price changed.
-      const d = await postShipment({ orderId, action: "create", boxes: rows, pickup, serviceId, quoteToken: choice?.quoteToken || "", expectLive: Boolean(prices?.liveLabels) });
+      const d = await postShipment({ orderId, action: "create", boxes: rows, pickup, residential: prices?.residential ?? residential, serviceId, quoteToken: choice?.quoteToken || "", expectLive: Boolean(prices?.liveLabels) });
       setConfirming(false);
       setPrices(null);
       setMsg({ type: "success", text: d.testMode ? "Test label made (nothing was sent to eShipper)." : `Label created${d.shipment?.trackingNumber ? `: tracking ${d.shipment.trackingNumber}` : ""}. The order's status was not changed and the customer was not emailed.` });
@@ -285,6 +383,36 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
       }
       // A shipment may exist even when saving failed: reload so it shows if it was saved.
       load(true);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  // Residential / Business changes the price: the prices are checked again straight away.
+  const switchResidential = (on) => {
+    if (on === residential) return;
+    setResidential(on);
+    const had = Boolean(prices);
+    edited();
+    if (had && !blocked) checkPrices(on);
+  };
+
+  const checkBilling = async () => {
+    setBusy("billing");
+    setMsg({ type: "", text: "" });
+    try {
+      const d = await postShipment({ orderId, action: "check-billing" });
+      const b = d.shipment?.billing;
+      const cmp = d.shipment?.billingCompare;
+      const invoiced = d.shipment?.costsHidden ? b?.invoiced : b?.billedTotal !== null && b?.billedTotal !== undefined;
+      setMsg({ type: "success", text: b?.notFound ? "eShipper didn't find this shipment."
+        : !invoiced ? "Checked: not invoiced by eShipper yet."
+        : (cmp?.needsReview || b?.needsReview) ? "Checked: eShipper's invoice needs a look by hand (see below)."
+        : d.shipment?.costsHidden ? (b?.hasAdjustment ? "Checked: eShipper billed differently from the charge at creation." : "Checked: no adjustment.")
+        : cmp?.difference ? `Checked: eShipper billed ${signedDollars(cmp.difference)} compared with the charge at creation (before tax).` : "Checked: billed as charged, no adjustment." });
+      await load(true);
+    } catch (e) {
+      setMsg({ type: "error", text: e.message });
     } finally {
       setBusy("");
     }
@@ -326,7 +454,7 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
         <div style={{ fontSize: "0.76rem", color: "#475569" }}>Mixed cart: the boxes below include every part you ship yourself ({data.splitParts.map((x) => x.label).filter(Boolean).join(", ")}). One label covers them all.</div>
       )}
       {active ? (
-        <ShipmentDetails s={active} orderId={orderId} onCancel={cancel} busy={busy === "cancel"} />
+        <ShipmentDetails s={active} orderId={orderId} onCancel={cancel} busy={busy === "cancel"} onCheckBilling={checkBilling} checking={busy === "billing"} />
       ) : (
         <>
           <div style={{ fontSize: "0.84rem" }}>
@@ -358,6 +486,19 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
               <Plus size={13} /> Add a box size
             </button>
             <div style={{ fontSize: "0.7rem", color: "#94A3B8", marginTop: 2 }}>Weights go to eShipper rounded up to whole pounds.</div>
+          </div>
+
+          <div>
+            <div style={{ ...small, marginBottom: 4 }}>Delivery address</div>
+            <div role="radiogroup" aria-label="Delivery address" style={{ display: "inline-flex", border: "1px solid #CBD5E1", borderRadius: 8, overflow: "hidden" }}>
+              {[[true, "Residential"], [false, "Business"]].map(([value, text]) => (
+                <button key={text} type="button" role="radio" aria-checked={residential === value} onClick={() => switchResidential(value)} disabled={busy === "preview" || busy === "create"}
+                  style={{ border: "none", padding: "0.3rem 0.8rem", fontSize: "0.8rem", fontWeight: 700, cursor: "pointer", background: residential === value ? "#2563EB" : "#FFFFFF", color: residential === value ? "#FFFFFF" : "#334155" }}>
+                  {text}
+                </button>
+              ))}
+            </div>
+            <div style={{ fontSize: "0.7rem", color: "#94A3B8", marginTop: 2 }}>Residential by default. Changing it checks the prices again (carriers price the two differently).</div>
           </div>
 
           {pickup && (
@@ -412,7 +553,7 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
                   })}
                 </div>
               ) : null}
-              {choice && Number.isFinite(Number(paid.amount)) && !choice.unpriced && (
+              {choice && data.showCostProfit !== false && Number.isFinite(Number(paid.amount)) && !choice.unpriced && (
                 <div style={{ fontSize: "0.76rem", color: "#475569", marginTop: 4 }}>
                   Customer paid {dollars(paid.amount)} · this label costs you {dollars(choice.charge)} · {Number(paid.amount) >= Number(choice.charge) ? `${dollars(Number(paid.amount) - Number(choice.charge))} left over` : `${dollars(Number(choice.charge) - Number(paid.amount))} more than the customer paid`}
                 </div>
@@ -421,7 +562,7 @@ export default function EshipperShipmentCard({ orderId, onChanged, compact = fal
           )}
 
           <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
-            <button type="button" className={prices ? "btn btn-outline" : "btn btn-primary"} style={btn} onClick={checkPrices} disabled={Boolean(busy) || Boolean(blocked)}>
+            <button type="button" className={prices ? "btn btn-outline" : "btn btn-primary"} style={btn} onClick={() => checkPrices()} disabled={Boolean(busy) || Boolean(blocked)}>
               {busy === "preview" ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} {prices ? "Check prices again" : "Check live prices"}
             </button>
             {prices && (

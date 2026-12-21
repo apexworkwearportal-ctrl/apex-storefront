@@ -690,19 +690,14 @@ input[type="number"] {
 
 /* ===================== Admin: Order Manager ===================== */
 .orders-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; align-items: start; }
-.orders-layout.has-detail { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
 .orders-table { min-width: 820px; }
 .orders-detail { min-width: 0; overflow-wrap: anywhere; }
 .orders-detail img, .orders-detail iframe { max-width: 100%; }
-.orders-detail-backdrop { display: none; }
 
-/* Below 1280px the details open as a panel over the list instead of squeezing beside it. */
-@media (max-width: 1280px) {
-  .orders-layout.has-detail { grid-template-columns: minmax(0, 1fr); }
-  .orders-detail { position: fixed; top: 0; right: 0; bottom: 0; width: min(640px, 100vw); z-index: 1003; overflow-y: auto; margin: 0; border-radius: 0 !important; box-shadow: -12px 0 40px rgb(15 23 42 / 0.25); overscroll-behavior: contain; }
-  .orders-detail-backdrop { display: block; position: fixed; inset: 0; z-index: 1002; background: rgb(2 6 23 / 0.45); }
-  .orders-detail-head { position: sticky; top: -1.5rem; z-index: 2; background: hsl(var(--card-hsl, 0 0% 100%)); margin: -1.5rem -1.5rem 0; padding: 1rem 1.5rem 0.75rem !important; }
-}
+/* An open order is a page of its own (like Apparel Orders): the list, header and tabs hide. */
+.orders-page-mode .orders-list-only,
+.orders-layout.has-detail .orders-table-card { display: none; }
+.orders-layout.has-detail .orders-detail { width: 100%; max-width: 1100px; margin: 0 auto; }
 
 /* Phones: each order becomes a stacked card instead of a wide table. */
 @media (max-width: 640px) {
@@ -713,7 +708,6 @@ input[type="number"] {
   .orders-table td { padding: 0.35rem 1rem !important; }
   .orders-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 0.15rem; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: hsl(var(--muted-hsl)); }
   .orders-detail { padding: 1.25rem 1rem !important; }
-  .orders-detail-head { top: -1.25rem; margin: -1.25rem -1rem 0; padding: 0.85rem 1rem 0.75rem !important; }
 }
 
 /* ===================== Admin: customer-specific promo codes ===================== */

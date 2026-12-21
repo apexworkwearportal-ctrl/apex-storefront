@@ -126,13 +126,14 @@ test("ship request: addresses with CA-ON provinces, Imperial boxes, service id, 
   assert.deepEqual(localTime("09:45"), { hour: 9, minute: 45, second: 0, nano: 0 });
 });
 
-test("ship request: a customer without phone or email gets the store's; a company is not residential", () => {
+test("ship request: a customer without phone or email gets the store's; a company is still residential by default", () => {
   const to = shipToOf({ ...ORDER, shippingAddress: { ...ORDER.shippingAddress, ShipPhone: "", ShipEmail: "", ShipCompany: "Acme Ltd" } });
   const r = buildShipRequest({ from: STORE_ADDRESS, to, boxes: [{ lengthIn: 12, widthIn: 9, heightIn: 3, weightLb: 0.4 }], pickup: PICKUP, serviceId: "9", reference: "AWM-1", storeEmail: "shop@example.com" });
   assert.equal(r.to.phone, "+16475701249");
   assert.equal(r.to.email, "shop@example.com");
   assert.equal(r.to.company, "Acme Ltd");
-  assert.equal(r.to.residential, false);
+  // Owner decision 2026-12-18: residential by default, whatever the company name says.
+  assert.equal(r.to.residential, true);
   assert.equal(r.packages.packages[0].weight, 1, "at least 1 lb, whole pounds");
 });
 

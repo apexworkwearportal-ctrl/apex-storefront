@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
+import { useEffect, useRef, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
@@ -27,7 +27,8 @@ import {
   Plus,
   Edit2,
   Package,
-  DollarSign
+  DollarSign,
+  ArrowLeft
 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
 import UploadProgress, { useArtworkUpload, ARTWORK_ACCEPT } from "@/components/UploadProgress";
@@ -52,6 +53,33 @@ function AdminOrdersContent() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedOrder, setSelectedOrder] = useState(null);
+  // An order opens as its own page (like Apparel Orders): the list hides, the address gets
+  // ?order=<id> so it can be linked or reloaded, and the browser's Back button returns to the list.
+  const orderUrl = (id) => {
+    const u = new URL(window.location.href);
+    if (id) u.searchParams.set("order", id); else u.searchParams.delete("order");
+    return `${u.pathname}${u.search}`;
+  };
+  const openOrder = (order) => {
+    if (!order) return;
+    if (new URLSearchParams(window.location.search).get("order") !== order.id) window.history.pushState(null, "", orderUrl(order.id));
+    setSelectedOrder(order);
+    window.scrollTo({ top: 0 });
+  };
+  const closeOrder = () => {
+    if (new URLSearchParams(window.location.search).get("order")) window.history.pushState(null, "", orderUrl(null));
+    setSelectedOrder(null);
+  };
+  const ordersRef = useRef([]);
+  useEffect(() => { ordersRef.current = orders; }, [orders]);
+  useEffect(() => {
+    const onPop = () => {
+      const id = new URLSearchParams(window.location.search).get("order");
+      setSelectedOrder(id ? ordersRef.current.find((o) => o.id === id) || null : null);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   const [submittingSinalite, setSubmittingSinalite] = useState(false);
   const [approvingProof, setApprovingProof] = useState(false);
   const [uploadingArtworkIdx, setUploadingArtworkIdx] = useState(null);
@@ -534,7 +562,7 @@ function AdminOrdersContent() {
 
       setOrders(prev => prev.filter(o => o.id !== order.id));
       if (selectedOrder?.id === order.id) {
-        setSelectedOrder(null);
+        closeOrder();
       }
       alert("Abandoned checkout successfully deleted.");
     } catch (err) {
@@ -738,9 +766,9 @@ function AdminOrdersContent() {
   }
 
   return (
-    <div>
+    <div className={selectedOrder ? "orders-page-mode" : undefined}>
       {/* Header */}
-      <div style={{ marginBottom: "1.5rem" }}>
+      <div className="orders-list-only" style={{ marginBottom: "1.5rem" }}>
         <h1 style={{ fontSize: "2rem", marginBottom: "0.25rem", color: "hsl(var(--primary-hsl))", fontWeight: 900 }}>
           {currentTab === "proofs" 
             ? "Print Proof Review Queue" 
@@ -772,7 +800,7 @@ function AdminOrdersContent() {
         <ApparelOrdersList orders={paidOrders} loading={loading} />
       ) : (<>
       {/* Tabs Bar */}
-      <div style={{
+      <div className="orders-list-only" style={{
         display: "flex",
         gap: "0.5rem",
         borderBottom: "2px solid hsl(var(--border-hsl))",
@@ -884,7 +912,7 @@ function AdminOrdersContent() {
       </div>
 
       {currentTab === "proofs" && (
-        <div className="card" style={{ backgroundColor: "hsl(var(--primary-hsl) / 0.05)", borderColor: "hsl(var(--primary-hsl) / 0.2)", padding: "1rem 1.25rem", marginBottom: "1.5rem", display: "flex", alignItems: "center", gap: "0.75rem" }}>
+        <div className="card orders-list-only" style={{ backgroundColor: "hsl(var(--primary-hsl) / 0.05)", borderColor: "hsl(var(--primary-hsl) / 0.2)", padding: "1rem 1.25rem", marginBottom: "1.5rem", display: "flex", alignItems: "center", gap: "0.75rem" }}>
           <Printer size={20} style={{ color: "hsl(var(--primary-hsl))" }} />
           <div>
             <span style={{ fontWeight: 800, fontSize: "0.9rem", color: "hsl(var(--primary-hsl))" }}>Print Proof Review Queue</span>
@@ -1090,7 +1118,7 @@ function AdminOrdersContent() {
                           <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", alignItems: "flex-start" }}>
                             <button
                               type="button"
-                              onClick={() => setSelectedOrder(order)}
+                              onClick={() => openOrder(order)}
                               style={{
                                 fontSize: "0.7rem",
                                 fontWeight: 700,
@@ -1176,7 +1204,7 @@ function AdminOrdersContent() {
                       <td data-label="Action" style={{ padding: "1.25rem 1.5rem" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}>
                           <button
-                            onClick={() => setSelectedOrder(order)}
+                            onClick={() => openOrder(order)}
                             className="btn btn-outline"
                             style={{ padding: "0.35rem 0.65rem", fontSize: "0.75rem", display: "inline-flex", alignItems: "center", gap: "0.25rem" }}
                           >
@@ -1221,17 +1249,27 @@ function AdminOrdersContent() {
 
           {/* Right: Detailed View */}
           {selectedOrder && (
-            <div className="orders-detail-backdrop" onClick={() => setSelectedOrder(null)} aria-hidden="true" />
-          )}
-          {selectedOrder && (
             <div className="card orders-detail" role="region" aria-label="Order details" style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-              <div className="orders-detail-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", borderBottom: "1px solid hsl(var(--border-hsl))", paddingBottom: "0.75rem" }}>
-                <h2 style={{ fontSize: "1.3rem" }}>
-                  {!isPaidOrder(selectedOrder) ? "Abandoned Checkout Details" : "Order Details"}
-                </h2>
-                <button onClick={() => setSelectedOrder(null)} className="btn btn-secondary" style={{ padding: "0.25rem 0.75rem", fontSize: "0.8rem" }}>
-                  Close
-                </button>
+              <div className="orders-detail-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap", borderBottom: "1px solid hsl(var(--border-hsl))", paddingBottom: "0.75rem" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+                  <button onClick={closeOrder} className="btn btn-outline" style={{ padding: "0.4rem 0.8rem", fontSize: "0.82rem", display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                    <ArrowLeft size={15} /> Back to orders
+                  </button>
+                  <div>
+                    <h2 style={{ fontSize: "1.3rem", margin: 0 }}>
+                      {!isPaidOrder(selectedOrder) ? "Abandoned Checkout" : "Print Order"}{" "}
+                      <span style={{ fontFamily: "monospace", fontSize: "1rem", color: "#475569" }}>{selectedOrder.id}</span>
+                    </h2>
+                    <div style={{ fontSize: "0.82rem", color: "#64748B" }}>
+                      {[
+                        [selectedOrder.shippingAddress?.ShipFName, selectedOrder.shippingAddress?.ShipLName].filter(Boolean).join(" "),
+                        selectedOrder.shippingAddress?.ShipEmail,
+                        new Date(selectedOrder.createdAt?.seconds * 1000 || selectedOrder.createdAt).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" }),
+                      ].filter(Boolean).join(" · ")}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ fontWeight: 900, fontSize: "1.2rem" }}>${parseFloat(selectedOrder.totals?.grandTotal || 0).toFixed(2)} CAD</div>
               </div>
 
               {/* Abandoned / Unpaid Notice */}
@@ -1356,7 +1394,7 @@ function AdminOrdersContent() {
                           key={part.id}
                           type="button"
                           disabled={!sibling || part.id === selectedOrder.id}
-                          onClick={() => sibling && setSelectedOrder(sibling)}
+                          onClick={() => sibling && openOrder(sibling)}
                           style={{ fontSize: "0.72rem", fontWeight: 700, padding: "0.2rem 0.5rem", borderRadius: 6, border: "1px solid #CBD5E1", background: part.id === selectedOrder.id ? "#DBEAFE" : "#FFFFFF", cursor: sibling && part.id !== selectedOrder.id ? "pointer" : "default" }}
                         >
                           {part.label} · {part.id.slice(-12)}

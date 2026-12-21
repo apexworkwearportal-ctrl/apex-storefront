@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Loader2, RefreshCw, Search, TrendingDown, TrendingUp, Users } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
+import ShippingAdjustmentsCard from "@/components/admin/ShippingAdjustmentsCard";
 
 const RANGES = [7, 30, 90];
 
@@ -274,6 +275,8 @@ export default function AdminDashboardPage() {
         </div>
         <PerformanceCards refreshKey={reloadKey} freshRef={freshRef} />
       </section>
+      {/* eShipper labels billed more or less than charged (admin only) */}
+      <ShippingAdjustmentsCard refreshKey={reloadKey} />
     </div>
   );
 }
