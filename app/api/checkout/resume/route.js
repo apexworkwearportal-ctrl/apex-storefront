@@ -1,5 +1,8 @@
 import stripe, { getStripeConfig } from "@/lib/stripe";
 import { adminDb } from "@/lib/firebase-admin";
+import { stripeCustomTextFor, stripeLineItemsFor } from "@/lib/checkout-stripe-lines";
+import { getTaxRegistration, getTaxSettings } from "@/lib/tax-settings-server";
+import { resumeTaxProblem } from "@/lib/tax";
 
 export async function POST(req) {
   try {
@@ -36,6 +39,15 @@ export async function POST(req) {
 
     const order = pendingSnap.data();
 
+    // Per-province tax (owner decision 2026-12-20, replacing the flat 13% of 2026-12-17): a checkout
+    // started before then (no taxBreakdown), or whose tax lines are no longer today's for its
+    // province (rates or switches changed), is never charged as saved, not even through its
+    // still-open Stripe page. The customer checks out again from the cart and pays the right tax.
+    const taxProblem = resumeTaxProblem(order, await getTaxSettings());
+    if (taxProblem) {
+      return Response.json({ error: taxProblem, code: "tax_changed" }, { status: 409 });
+    }
+
     // 3. Check Stripe Configuration dynamically
     const stripeConfig = await getStripeConfig();
     const activeStripe = stripeConfig.stripe || stripe;
@@ -58,48 +70,20 @@ export async function POST(req) {
 
     // 5. Generate fresh Stripe Checkout Session for this order
     const origin = req.nextUrl.origin;
-    const totals = order.totals || {};
-    const discountedSubtotal = parseFloat(totals.discountedSubtotal || totals.subtotal || 0);
-    const shipping = parseFloat(totals.shipping || 0);
-    const tax = parseFloat(totals.tax || 0);
-
-    const lineItems = [
-      {
-        price_data: {
-          currency: "cad",
-          product_data: {
-            name: order.promoCode ? `Print Order (${order.promoCode.code} Applied)` : "Print Order Subtotal",
-            description: (order.items || []).map(i => `${i.name} (x${i.quantity})`).join(", "),
-          },
-          unit_amount: Math.round(discountedSubtotal * 100),
-        },
-        quantity: 1,
-      },
-      {
-        price_data: {
-          currency: "cad",
-          product_data: {
-            name: `Shipping: ${order.shippingAddress?.ShipMethod || "Standard"}`,
-          },
-          unit_amount: Math.round(shipping * 100),
-        },
-        quantity: 1,
-      },
-      {
-        price_data: {
-          currency: "cad",
-          product_data: {
-            name: "HST/GST Sales Tax",
-          },
-          unit_amount: Math.round(tax * 100),
-        },
-        quantity: 1,
-      },
-    ];
+    // The amounts saved on the pending order are charged as they are (never worked out again): one
+    // line per tax saved in its taxBreakdown (checked above against today's tax lines).
+    const lineItems = stripeLineItemsFor(order, {
+      productsName: order.promoCode ? `Print Order (${order.promoCode.code} Applied)` : "Print Order Subtotal",
+      description: (order.items || []).map(i => `${i.name} (x${i.quantity})`).join(", "),
+      shippingName: `Shipping: ${order.shippingAddress?.ShipMethod || "Standard"}`,
+    });
 
     const customerEmail = order.shippingAddress?.ShipEmail || order.shippingAddress?.email || undefined;
 
+    // Apex's GST/HST number under the Pay button, when set (Admin → Settings → Sales tax).
+    const customText = stripeCustomTextFor(await getTaxRegistration());
     const newSession = await activeStripe.checkout.sessions.create({
+      ...(customText ? { custom_text: customText } : {}),
       payment_method_types: ["card"],
       customer_email: customerEmail,
       line_items: lineItems,

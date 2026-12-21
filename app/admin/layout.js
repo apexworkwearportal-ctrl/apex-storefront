@@ -30,7 +30,8 @@ import {
   Shirt,
   AlertCircle,
   PackageSearch,
-  ShoppingCart
+  ShoppingCart,
+  Receipt,
 } from "lucide-react";
 
 export default function AdminLayout({ children }) {
@@ -181,6 +182,7 @@ export default function AdminLayout({ children }) {
         { label: "Apparel Orders", href: "/admin/orders?type=apparel", icon: Shirt },
         { label: "Print Proof Review", href: "/admin/orders?type=print&tab=proofs", icon: Printer },
         { label: "Abandoned Checkouts", href: "/admin/orders?type=all&tab=abandoned", icon: AlertCircle },
+        { label: "Tax Report", href: "/admin/tax-report", icon: Receipt },
       ]
     },
     {

@@ -1742,7 +1742,8 @@ export default function ApparelVisualCustomizer({
                 {/* Horizontal Tier Cards */}
                 <div className="avc-tiers" style={{
                   display: "grid",
-                  gridTemplateColumns: tieredPricing.length > 5 ? "repeat(auto-fit, minmax(84px, 1fr))" : `repeat(${tieredPricing.length}, minmax(0, 1fr))`,
+                  // auto-fit keeps one row when the cards fit and wraps on narrow screens, so prices never spill into the next card.
+                  gridTemplateColumns: "repeat(auto-fit, minmax(84px, 1fr))",
                   gap: "0.5rem"
                 }}>
                   {tieredPricing.map((tier, idx) => {
@@ -2264,9 +2265,14 @@ export default function ApparelVisualCustomizer({
                 <div
                   style={{
                     position: "absolute",
-                    bottom: "20px",
+                    // Kept clear of the bottom ruler + scale badge row: above it on wide canvases,
+                    // at the top on narrow ones (where the ruler is stacked above the badge).
+                    ...(containerW > 0 && containerW < 520 ? { top: "12px" } : { bottom: "52px" }),
                     left: "50%",
                     transform: "translateX(-50%)",
+                    maxWidth: "calc(100% - 24px)",
+                    width: "max-content",
+                    textAlign: "center",
                     backgroundColor: "rgba(15,23,42,0.7)",
                     color: "#FFFFFF",
                     fontSize: "12px",
@@ -2286,7 +2292,8 @@ export default function ApparelVisualCustomizer({
                 <div
                   style={{
                     position: "absolute",
-                    bottom: "12px",
+                    // Narrow canvases: stack the ruler above the scale badge instead of beside it.
+                    bottom: containerW > 0 && containerW < 520 ? "46px" : "12px",
                     left: "12px",
                     pointerEvents: "none"
                   }}

@@ -32,7 +32,9 @@ test("DTF front + back: each side's own area", () => {
   ]);
   assert.deepEqual(printAreas, [{ side: "front", areaSqIn: 7 }, { side: "back", areaSqIn: 110 }]);
   const l = ssLineProfit({ method: "dtf", sizes: [{ size: "M", qty: 12, cost: 3 }], printSides: 2, printAreas, printPricing: pp, total: 200 });
-  assert.equal(l.cost.print, 23.87);
+  // The back is 10 sq in over the standard 100: that part is the oversize cost (10 × 0.017 × 12).
+  assert.equal(l.cost.oversize, 2.04);
+  assert.equal(Math.round((l.cost.print + l.cost.oversize) * 100) / 100, 23.87);
 });
 
 test("DTF old order with no logo size: falls back to the standard 100 sq in per side, with a note", () => {
@@ -57,10 +59,13 @@ test("DTF oversize: the extra square inches are charged; the cost is the whole r
   const l = ssLineProfit({ method: "dtf", sizes: [{ size: "L", qty: 25, cost: 3 }], tierDiscountPercent: 6, surchargePerGarment: 1.76, oversize, printSides: 1, printAreas, printPricing: pp, total });
   assert.equal(l.revenue.oversize, 44);
   assert.equal(l.revenue.garments, 141); // 6 × 0.94 × 25
-  assert.equal(l.cost.print, 61.2); // 144 × 0.017 × 25
+  // 144 × 0.017 × 25 = 61.2 in all: the standard 100 sq in is print, the 44 extra is oversize.
+  assert.equal(l.cost.print, 42.5);
+  assert.equal(l.cost.oversize, 18.7);
+  assert.equal(l.cost.total, 75 + 42.5 + 18.7);
   // Without the sizes (not passed in), the quote's measured oversize area is used for that side.
   const n = ssLineProfit({ method: "dtf", sizes: [{ size: "L", qty: 25, cost: 3 }], oversize, printSides: 1, printPricing: pp, total });
-  assert.equal(n.cost.print, 61.2);
+  assert.equal(Math.round((n.cost.print + n.cost.oversize) * 100) / 100, 61.2);
   assert.deepEqual(n.notes, []);
 });
 
@@ -112,6 +117,21 @@ test("shipping cost: eShipper before the 10% markup, local courier, pickup, labe
   assert.equal(shippingCostFor({ classType: null, charged: 5 }).cost, null);
   // Apparel part of a split print + apparel cart: the add-on, no cost recorded (not "unknown").
   assert.equal(shippingCostFor({ classType: "apparel_addon", charged: 10 }).cost, 0);
+});
+
+test("shipping cost: what staff entered in admin, older orders without a saved class", () => {
+  // Entered cost wins over the estimate, but bought labels win over both.
+  const entered = shippingCostFor({ classType: "sinalite", charged: 16.03, recordedCost: 21.4 });
+  assert.equal(entered.cost, 21.4);
+  assert.match(entered.source, /entered in admin/);
+  assert.equal(shippingCostFor({ classType: "eshipper", charged: 22, recordedCost: 30, labelCharges: [19] }).cost, 19);
+  assert.equal(shippingCostFor({ classType: "sinalite", charged: 16, recordedCost: 0 }).cost, 0);
+  assert.equal(shippingCostFor({ classType: "sinalite", charged: 16, recordedCost: null }).cost, 16);
+  // A class worked out from the method says so; an exact cost (pickup) does not.
+  const old = shippingCostFor({ classType: "sinalite", charged: 37.82, inferred: true });
+  assert.equal(old.cost, 37.82);
+  assert.match(old.source, /older order/);
+  assert.doesNotMatch(shippingCostFor({ classType: "pickup", inferred: true }).source, /older order/);
 });
 
 test("order profit: revenue ex tax, discount, card fee, net profit %", () => {

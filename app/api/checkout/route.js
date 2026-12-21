@@ -17,6 +17,9 @@ import { uploadSetup } from "@/lib/upload-store";
 import { cleanOrderLink } from "@/lib/upload-token";
 import { schedulePaidOrderUploads } from "@/lib/upload-promote-server";
 import { FILE_EXPIRED_MESSAGE } from "@/lib/upload-rules";
+import { checkoutTotals, taxDestination, taxLinesSignature } from "@/lib/tax";
+import { getTaxRegistration, getTaxSettings } from "@/lib/tax-settings-server";
+import { stripeCustomTextFor, stripeLineItemsFor } from "@/lib/checkout-stripe-lines";
 
 // Staff-only profit for the checkout (costs, margins), kept apart from the order document that
 // customers can read (lib/order-costs-store.js). A failure here never stops the checkout.
@@ -73,11 +76,9 @@ async function recordPromoUsage(order) {
   }
 }
 
-// Apex charges Ontario HST (13%) on every order, wherever in Canada it ships or is picked up
-// (owner decision, 2026-12-17), so the destination province no longer changes the rate.
-function calculateTaxRate() {
-  return 0.13;
-}
+// Sales tax: the flat Ontario HST (13%) on every order (owner decision, 2026-12-17) was replaced by
+// per-province tax (owner decision 2026-12-20): GST / PST / RST / QST / HST by the shipping
+// province, pickup = Ontario, every line saved on the order as taxBreakdown (lib/tax.js).
 
 async function saveAddressToUserIfNeeded(userId, shippingAddress) {
   if (!userId || userId === "guest" || !adminDb) return;
@@ -120,7 +121,7 @@ async function saveAddressToUserIfNeeded(userId, shippingAddress) {
 
 export async function POST(req) {
   try {
-    const { items: cartItems, shippingAddress, selectedShippingRate, promoCode, isPickup, fulfillmentMethod } = await req.json();
+    const { items: cartItems, shippingAddress, selectedShippingRate, promoCode, isPickup, fulfillmentMethod, expectedTax } = await req.json();
     // Whose order this is: the signed-in customer (verified ID token), otherwise a guest. A userId
     // sent in the request is not trusted, so nobody can attach orders or addresses to someone else.
     const userId = (await getVerifiedUid(req)) || "guest";
@@ -130,6 +131,13 @@ export async function POST(req) {
     if (!Array.isArray(cartItems) || cartItems.length === 0 || cartItems.length > 50 || !shippingAddress || (!pickupOrder && !selectedShippingRate)) {
       return Response.json({ error: "Missing required checkout fields" }, { status: 400 });
     }
+
+    // Sales tax goes by the shipping province (pickup = Ontario). A missing or unknown province, or
+    // an address outside Canada, is never guessed: nothing is charged and the customer is told why.
+    // The postal code must belong to the province picked (a Toronto postal code is never taxed as
+    // Alberta because the list was left on the wrong province).
+    const taxWhere = taxDestination({ isPickup: pickupOrder, country: shippingAddress.ShipCountry, province: shippingAddress.ShipState, postalCode: String(shippingAddress.ShipZip ?? "") });
+    if (!taxWhere.ok) return Response.json({ error: taxWhere.message, code: taxWhere.code }, { status: 400 });
 
     // 0. Prices are worked out here, never taken from the browser (lib/checkout-pricing.js). If an
     //    item's price is not what the cart shows, nothing is charged: the cart gets today's prices
@@ -219,15 +227,33 @@ export async function POST(req) {
       }
     }
 
-    // 2. Calculate Totals
+    // 2. Calculate Totals, in integer cents (lib/tax.js): tax per province on the products after
+    //    the discount + shipping, and grandTotal = discountedSubtotal + shipping + tax exactly.
     const subtotal = Math.round(items.reduce((acc, item) => acc + item.serverTotal, 0) * 100) / 100;
     const discountAmount = verifiedPromo ? verifiedPromo.discountAmount : 0;
-    const discountedSubtotal = Math.max(0, subtotal - discountAmount);
+    const shipping = pickupOrder ? 0 : (parseFloat(effectiveShippingRate.price || 0) || 0);
+    const calc = checkoutTotals({
+      subtotalCents: Math.round(subtotal * 100),
+      discountCents: Math.round((parseFloat(discountAmount) || 0) * 100),
+      shippingCents: Math.round(shipping * 100),
+      isPickup: pickupOrder,
+      country: shippingAddress.ShipCountry,
+      province: shippingAddress.ShipState,
+      postalCode: String(shippingAddress.ShipZip ?? ""),
+      settings: await getTaxSettings(),
+    });
+    if (!calc.ok) return Response.json({ error: calc.message, code: calc.code }, { status: 400 });
 
-    const shipping = parseFloat(effectiveShippingRate.price || 0);
-    const taxRate = calculateTaxRate(shippingAddress.ShipState || "ON");
-    const tax = (discountedSubtotal + shipping) * taxRate;
-    const grandTotal = discountedSubtotal + shipping + tax;
+    // The cart sends the tax lines it showed (province + each line's code and rate). If the rates or
+    // the collect switches changed since the cart read them (Admin → Settings), nothing is charged:
+    // the cart reloads today's rates, shows them, and the customer checks out again.
+    if (expectedTax && typeof expectedTax === "object" && String(expectedTax.lines || "") !== taxLinesSignature(calc.taxBreakdown)) {
+      return Response.json({
+        error: "The sales tax for your order has been updated. Please review your total and check out again.",
+        code: "tax_changed",
+        taxBreakdown: calc.taxBreakdown,
+      }, { status: 409 });
+    }
 
     const orderData = {
       userId: userId || "guest",
@@ -259,6 +285,9 @@ export async function POST(req) {
           rollLabelSelection: i.rollLabelSelection || null,
           price: parseFloat(i.price || 0),
           quantity: parseInt(i.quantity || 1),
+          // The line total actually charged (worked out on the server); a split order shares the
+          // checkout by these, so its parts add up to the amount charged (lib/order-splitter.js).
+          lineTotal: Math.round((Number(i.serverTotal) || 0) * 100) / 100,
           embroiderySetupFee: parseFloat(i.embroiderySetupFee || 0),
           isEmbroidery: Boolean(i.isEmbroidery),
           artworkFiles: cleanArtworkFiles,
@@ -326,14 +355,10 @@ export async function POST(req) {
         scope: verifiedPromo.scope || "site",
         customerSpecific: Boolean(verifiedPromo.customerSpecific),
       } : null,
-      totals: {
-        subtotal: subtotal.toFixed(2),
-        discount: discountAmount.toFixed(2),
-        discountedSubtotal: discountedSubtotal.toFixed(2),
-        shipping: shipping.toFixed(2),
-        tax: tax.toFixed(2),
-        grandTotal: grandTotal.toFixed(2),
-      },
+      totals: calc.totals,
+      // Every tax line charged (GST / PST / RST / QST / HST): rate, base, amount, federal and
+      // provincial parts. totals.tax = taxBreakdown.total.
+      taxBreakdown: calc.taxBreakdown,
       createdAt: new Date(),
     };
 
@@ -388,47 +413,24 @@ export async function POST(req) {
     const pendingRef = adminDb.collection("pendingOrders").doc();
     const origin = req.nextUrl.origin;
     
-    // Construct Line Items for Stripe
-    const lineItems = [
-      {
-        price_data: {
-          currency: "cad",
-          product_data: {
-            name: verifiedPromo ? `Print Order Subtotal (${verifiedPromo.code} Applied)` : "Print Order Subtotal",
-            description: items.map(i => `${i.name} (x${i.quantity})`).join(", ") + (verifiedPromo && discountAmount > 0 ? ` [Discount: -$${discountAmount.toFixed(2)}]` : ""),
-          },
-          unit_amount: Math.round(discountedSubtotal * 100),
-        },
-        quantity: 1,
-      },
-      {
-        price_data: {
-          currency: "cad",
-          product_data: {
-            name: pickupOrder ? "Fulfillment: Store Pickup (Free)" : `Shipping: ${effectiveShippingRate.serviceName}`,
-          },
-          unit_amount: Math.round(shipping * 100),
-        },
-        quantity: 1,
-      },
-      {
-        price_data: {
-          currency: "cad",
-          product_data: {
-            name: `HST/GST Sales Tax`,
-          },
-          unit_amount: Math.round(tax * 100),
-        },
-        quantity: 1,
-      },
-    ];
+    // Construct Line Items for Stripe: products after the discount (as before), shipping, then one
+    // line per tax, e.g. "GST 5%" + "PST 7% (British Columbia)" (lib/checkout-stripe-lines.js).
+    // They add up to totals.grandTotal to the cent.
+    const lineItems = stripeLineItemsFor(orderData, {
+      productsName: verifiedPromo ? `Print Order Subtotal (${verifiedPromo.code} Applied)` : "Print Order Subtotal",
+      description: items.map(i => `${i.name} (x${i.quantity})`).join(", ") + (verifiedPromo && calc.cents.discount > 0 ? ` [Discount: -$${calc.totals.discount}]` : ""),
+      shippingName: pickupOrder ? "Fulfillment: Store Pickup (Free)" : `Shipping: ${effectiveShippingRate.serviceName}`,
+    });
 
     const customerEmail = shippingAddress.ShipEmail || shippingAddress.email || undefined;
 
     // The staff-only cost record is saved while Stripe makes the session, so it adds no wait.
     // It never throws (recordOrderCosts catches), and it is awaited below before the reply.
     const costsSaved = recordOrderCosts(pendingRef.id, priced, orderData, true);
+    // Apex's GST/HST number under the Pay button, when set (Admin → Settings → Sales tax).
+    const customText = stripeCustomTextFor(await getTaxRegistration());
     const session = await activeStripe.checkout.sessions.create({
+      ...(customText ? { custom_text: customText } : {}),
       payment_method_types: ["card"],
       customer_email: customerEmail,
       line_items: lineItems,

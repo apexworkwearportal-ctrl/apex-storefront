@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { useAuth } from "@/lib/auth-context";
+import { orderTaxLines } from "@/lib/tax-display";
 import { useRouter } from "next/navigation";
 import { auth, db } from "@/lib/firebase";
 import { updatePassword } from "firebase/auth";
@@ -1179,10 +1180,12 @@ export default function AccountDashboard() {
                                 <span>{order.isPickup ? "Fulfillment (Pickup)" : "Shipping"}</span>
                                 <span>{order.isPickup ? "FREE" : `$${parseFloat(order.totals?.shipping || 0).toFixed(2)} CAD`}</span>
                               </div>
-                              <div style={{ display: "flex", justifyContent: "space-between", color: "hsl(var(--muted-hsl))" }}>
-                                <span>Estimated Tax</span>
-                                <span>${parseFloat(order.totals?.tax || 0).toFixed(2)} CAD</span>
-                              </div>
+                              {orderTaxLines(order).map((line) => (
+                                <div key={line.key} style={{ display: "flex", justifyContent: "space-between", color: "hsl(var(--muted-hsl))" }}>
+                                  <span>{line.label}</span>
+                                  <span>${line.amount.toFixed(2)} CAD</span>
+                                </div>
+                              ))}
                               <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 900, fontSize: "0.95rem", color: "hsl(var(--primary-hsl))", paddingTop: "0.25rem", borderTop: "1px dashed hsl(var(--border-hsl))" }}>
                                 <span>Total Paid</span>
                                 <span>${parseFloat(order.totals?.grandTotal || order.grandTotal || 0).toFixed(2)} CAD</span>

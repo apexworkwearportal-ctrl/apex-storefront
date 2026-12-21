@@ -25,6 +25,7 @@ import SsApiKeysCard from "@/components/admin/SsApiKeysCard";
 import GoogleMerchantCard from "@/components/admin/GoogleMerchantCard";
 import ShippingZonesCard from "@/components/admin/ShippingZonesCard";
 import IntegrationsCard from "@/components/admin/IntegrationsCard";
+import TaxSettingsCard from "@/components/admin/TaxSettingsCard";
 
 export default function AdminSettingsPage() {
   const [loading, setLoading] = useState(true);
@@ -708,6 +709,9 @@ export default function AdminSettingsPage() {
 
       {/* Custom Print Pricing Engine Manager */}
       <CustomPrintPricingManager />
+
+      {/* Sales tax by province: rates, PST / RST / QST switches, registration numbers */}
+      <TaxSettingsCard />
 
       {/* Apparel / in-house print shipping: shipping classes for local cities + live eShipper rates elsewhere */}
       <ShippingZonesCard />
