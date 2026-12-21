@@ -1,17 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { captureAttribution, trackClickCall, trackSectionJump, trackSelectItem, trackViewItemList } from "@/lib/analytics";
+import { trackSectionJump, trackSelectItem, trackViewItemList } from "@/lib/analytics";
 
 /**
  * Lightweight client tracker for MainCategoryPage (keeps the page itself 100% SSR).
- * - Captures gclid & UTM parameters into localStorage
  * - Fires GA4 view_item_list once on mount
- * - Delegates clicks on product cards (select_item), shop-by-type tiles (section_jump), and tel: links (click_call)
+ * - Delegates clicks on product cards (select_item) and shop-by-type tiles (section_jump)
+ * (Ad-click tags and tel: links are handled site-wide by components/TrackingRoot.js.)
  */
 export function MainCategoryTracker({ categoryName, categorySlug, items }) {
   useEffect(() => {
-    captureAttribution();
     trackViewItemList(categoryName, categorySlug, items);
 
     const onClick = (e) => {
@@ -19,10 +18,7 @@ export function MainCategoryTracker({ categoryName, categorySlug, items }) {
       if (!target) return;
 
       const href = target.getAttribute("href") || "";
-      if (href.startsWith("tel:")) {
-        trackClickCall(categorySlug, href.replace(/^tel:/, ""));
-        return;
-      }
+      if (href.startsWith("tel:")) return; // click_call: components/TrackingRoot.js
 
       const jumpSlug = target.getAttribute("data-section-jump");
       if (jumpSlug) {

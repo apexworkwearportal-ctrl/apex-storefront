@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { splitCompanionTag } from "@/lib/apparel-orders";
 import { adminFetch } from "@/lib/admin-fetch";
+import { orderTaxLines } from "@/lib/tax-display";
 
 const money = (v) => `$${(parseFloat(v) || 0).toFixed(2)}`;
 const row = { display: "flex", justifyContent: "space-between", gap: "0.75rem", padding: "0.18rem 0" };
@@ -37,6 +38,35 @@ export function SplitTag({ order, size = "md" }) {
     }}>
       {apparel ? "👕" : "🖨️"} {tag}
     </span>
+  );
+}
+
+/**
+ * The tax lines saved on the order (GST / PST / RST / QST / HST with its federal and provincial
+ * parts), or the one GST/HST line of orders from before per-province tax (lib/tax-display.js).
+ */
+function TaxRows({ order, useParent = false }) {
+  const lines = orderTaxLines(order, { useParent });
+  const b = useParent ? order.parentTaxBreakdown : order.taxBreakdown;
+  if (!lines.length) return <div style={row}><span>Tax</span><span>{money(0)}</span></div>;
+  return (
+    <>
+      {lines.map((l) => (
+        <div key={l.key}>
+          <div style={row}><span>{l.label}</span><span>{money(l.amount)}</span></div>
+          {l.federalPart !== undefined && (
+            <div style={{ ...row, color: "#64748B", fontSize: "0.75rem", paddingLeft: "0.75rem" }}>
+              <span>Federal part {money(l.federalPart)} · provincial part {money(l.provincialPart)}</span>
+            </div>
+          )}
+        </div>
+      ))}
+      {b?.province && (
+        <div style={{ ...row, color: "#64748B", fontSize: "0.75rem" }}>
+          <span>Taxed in {b.provinceName}{b.basis === "pickup" ? " (store pickup)" : ""} on {money(b.taxableBase)} · rates {b.ratesVersion}</span>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -158,7 +188,7 @@ export default function OrderPricingBreakdown({ order, showItems = true }) {
         </span>
         <span>{money(t.shipping)}</span>
       </div>
-      <div style={row}><span>Tax</span><span>{money(t.tax)}</span></div>
+      <TaxRows order={order} />
       <div style={{ ...row, fontWeight: 800, fontSize: "0.95rem", borderTop: "1px dashed #CBD5E1", marginTop: "0.2rem", paddingTop: "0.35rem" }}>
         <span>{parent ? "This order total" : "Total"}</span><span>{money(t.grandTotal)} CAD</span>
       </div>
@@ -169,7 +199,7 @@ export default function OrderPricingBreakdown({ order, showItems = true }) {
           <div style={row}><span>Subtotal</span><span>{money(parent.subtotal)}</span></div>
           {parseFloat(parent.discount) > 0 && <div style={{ ...row, color: "#16A34A" }}><span>Discount</span><span>-{money(parent.discount)}</span></div>}
           <div style={row}><span>Shipping</span><span>{money(parent.shipping)}</span></div>
-          <div style={row}><span>Tax</span><span>{money(parent.tax)}</span></div>
+          <TaxRows order={order} useParent />
           <div style={{ ...row, fontWeight: 800 }}><span>Customer paid</span><span>{money(parent.grandTotal)} CAD</span></div>
           {Array.isArray(order.splitParts) && (
             <div style={{ color: "#64748B", fontSize: "0.78rem" }}>Split into: {order.splitParts.map((p) => `${p.label} (${String(p.id).slice(-12)})`).join(" + ")}</div>

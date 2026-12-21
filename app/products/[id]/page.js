@@ -24,6 +24,7 @@ import { rollLabelIssues, rollLabelQuantity, rollLabelSupplierOptions, rollLabel
 
 import { selectionKeyOf } from "@/lib/selection-key";
 import { DEFAULT_FULFILLMENT, resolveFulfillment } from "@/lib/fulfillment";
+import { trackViewItem } from "@/lib/analytics";
 
 const DEFAULT_CUSTOM_PRINT_SETTINGS = {
   colorClickCharge: 0.045,      // $/click for color
@@ -107,6 +108,15 @@ export default function ProductDetailPage({ params: paramsPromise }) {
   const [product, setProduct] = useState(start?.product ?? null);
   const [loadingProduct, setLoadingProduct] = useState(!start);
   const [error, setError] = useState("");
+  // Google: view_item once per product shown (a later reload of the same product is ignored).
+  useEffect(() => {
+    if (!product) return;
+    // Same starting price the page shows, after any sale discount.
+    const base = parseFloat(product.basePrice !== undefined ? product.basePrice : (product.pricing?.startingPrice || 0)) || 0;
+    const off = parseFloat(product.saleDiscountPercent);
+    const shown = !isNaN(off) && off > 0 && off < 100 && base > 0 ? Math.round(base * (1 - off / 100) * 100) / 100 : base;
+    trackViewItem({ ...product, id: product.id || productId }, { price: shown });
+  }, [product, productId]);
 
   // Configurator states
   const [optionGroups, setOptionGroups] = useState(start?.optionGroups ?? {});

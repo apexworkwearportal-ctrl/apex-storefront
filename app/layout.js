@@ -2,7 +2,10 @@ import "./globals.css";
 import { AuthProvider } from "@/lib/auth-context";
 import { CartProvider } from "@/lib/cart-context";
 import StyledJsxRegistry from "@/components/StyledJsxRegistry";
-import Script from "next/script";
+import GoogleTags from "@/components/GoogleTags";
+import TrackingRoot from "@/components/TrackingRoot";
+import { trackingBootScript } from "@/lib/tracking-boot";
+import { adsConfig } from "@/lib/ad-conversion";
 import { Inter } from "next/font/google";
 import NavigationProgress from "@/components/NavigationProgress";
 import IntentPrefetch from "@/components/IntentPrefetch";
@@ -37,45 +40,25 @@ export const metadata = {
   },
 };
 
+// Google Ads account id: GOOGLE_ADS_ID (server env), else AW-18524779255 (docs/conversion-tracking.md).
+const { adsId } = adsConfig(process.env);
+
 export default function RootLayout({ children }) {
   return (
     <html lang="en" className={inter.variable}>
       <head>
         <meta name="google-site-verification" content="fvLxc1KiRo7veVXUV8Gdgb0NQGN6Le6nQ3lDNOrHgAA" />
         <link rel="icon" href="/favicon.ico" sizes="any" />
+        {/* Runs first: sets up gtag (live) or the tracking test logger (lib/tracking-boot.js). */}
+        <script id="apex-tracking-boot" dangerouslySetInnerHTML={{ __html: trackingBootScript({ adsId }) }} />
       </head>
       <body>
         <Suspense fallback={null}><NavigationProgress /></Suspense>
         <IntentPrefetch />
-        {/* Google Tag Manager */}
-        <Script
-          src="https://www.googletagmanager.com/gtag/js?id=GT-578B9MQH"
-          strategy="afterInteractive"
-        />
-        <Script id="gtag-init" strategy="afterInteractive">{`
-          window.dataLayer = window.dataLayer || [];
-          function gtag(){dataLayer.push(arguments);}
-          gtag('js', new Date());
-          gtag('config', 'GT-578B9MQH');
-          `}</Script>
-        {/* Google Ads */}
-        <Script
-          src="https://www.googletagmanager.com/gtag/js?id=AW-18524779255"
-        />
-        <Script id="google-ads-init">{`
-          window.dataLayer = window.dataLayer || [];
-          function gtag(){dataLayer.push(arguments);}
-          gtag('js', new Date());
-          gtag('config', 'AW-18524779255');
-        `}</Script>
-        {/* Microsoft Clarity */}
-        <Script id="microsoft-clarity" strategy="afterInteractive">{`
-          (function(c,l,a,r,i,t,y){
-              c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
-              t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
-              y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
-          })(window, document, "clarity", "script", "z7z21d37p2");
-        `}</Script>
+        {/* Google tag (once, for Google Ads + Merchant Center) and Microsoft Clarity; neither loads in
+            tracking test mode (?tracking_test=1). See docs/conversion-tracking.md. */}
+        <GoogleTags adsId={adsId} />
+        <TrackingRoot />
         <StyledJsxRegistry>
           <AuthProvider>
             <CartProvider>

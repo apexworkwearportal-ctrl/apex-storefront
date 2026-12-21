@@ -30,6 +30,7 @@ import { useAuth } from "@/lib/auth-context";
 import { ProductBreadcrumbs, ProductSsrSummary, useInitialProduct } from "@/components/InitialProduct";
 import { dropHandedColor, isHydrated, takeHandedColor } from "@/lib/search-handoff";
 import { DEFAULT_FULFILLMENT, resolveFulfillment } from "@/lib/fulfillment";
+import { trackViewItem } from "@/lib/analytics";
 
 // A cart line's sizes as the designer keeps them ({ S: 5, M: 0, ... }).
 function editLineSizes(line) {
@@ -93,6 +94,10 @@ export default function ApparelDetailPage({ params: paramsPromise, searchParams:
   const [product, setProduct] = useState(serverProduct);
   const [loading, setLoading] = useState(!serverProduct);
   const [error, setError] = useState("");
+  // Google: view_item once per product shown (a later reload of the same product is ignored).
+  useEffect(() => {
+    if (product) trackViewItem({ ...product, id: product.id || productId }, { isApparel: true });
+  }, [product, productId]);
   const [relatedProducts, setRelatedProducts] = useState([]);
   // A colour picked by the site search ("white hoodie" -> White), handed over without the address
   // (lib/search-handoff.js). Opened from the search (a click inside the app), it is read before the

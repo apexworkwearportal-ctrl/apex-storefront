@@ -6,6 +6,7 @@ import { db } from "@/lib/firebase";
 import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
 import ApparelOrdersList from "@/components/admin/ApparelOrdersList";
 import OrderPricingBreakdown, { SplitTag } from "@/components/admin/OrderPricingBreakdown";
+import OrderAdSource from "@/components/admin/OrderAdSource";
 import EshipperShipmentCard from "@/components/admin/EshipperShipmentCard";
 import { orderKind } from "@/lib/order-splitter";
 import { 
@@ -2194,6 +2195,7 @@ function AdminOrdersContent() {
 
               {/* Pricing & payment (this part, the whole checkout if split, and payment) */}
               <div style={{ borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "0.75rem" }}>
+                <OrderAdSource order={selectedOrder} />
                 <OrderPricingBreakdown order={selectedOrder} showItems={false} />
               </div>
             </div>

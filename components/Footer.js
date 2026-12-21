@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Phone, Mail, Clock, MapPin } from "lucide-react";
+import GstHstNumber from "@/components/GstHstNumber";
 
 export default function Footer() {
   return (
@@ -120,6 +121,7 @@ export default function Footer() {
         gap: "1rem"
       }}>
         <span>© {new Date().getFullYear()} Apex Workwear. All rights reserved.</span>
+        <GstHstNumber />
         <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap" }}>
           <Link href="/privacy" className="footer-link">Privacy Policy</Link>
           <Link href="/terms" className="footer-link">Terms & Conditions</Link>

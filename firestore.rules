@@ -132,6 +132,13 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Google Ads purchase conversions already reported (one doc per checkout, made with create()
+    // by /api/checkout/confirm so a checkout is never reported twice; lib/ad-conversion-server.js).
+    // Read for staff by /api/admin/tracking. Admin SDK only: no browser access at all.
+    match /adConversions/{checkoutId} {
+      allow read, write: if false;
+    }
+
     // eShipper label records (eShipper's price to the shop, the full ship request), written and
     // read only by /api/admin/orders/eshipper-shipment with the Admin SDK. Kept off the order
     // document for the same reason. No browser access at all.

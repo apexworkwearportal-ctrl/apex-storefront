@@ -18,6 +18,9 @@ import CartApparelEditor from "@/components/CartApparelEditor";
 import { cartItemImage } from "@/lib/cart-image";
 import UploadProgress, { useArtworkUpload, ARTWORK_ACCEPT } from "@/components/UploadProgress";
 import { isImageLink } from "@/lib/upload-links";
+import { checkoutTotals, normalizePostalCode, taxLineDisplayName, taxLinesSignature, TAX_MESSAGES } from "@/lib/tax";
+import { useTaxRates } from "@/lib/tax-rates-client";
+import { getAttribution, trackBeginCheckout, trackViewCart } from "@/lib/analytics";
 
 // Automatic shipping quote: this long after the last change to a complete address.
 const AUTO_RATES_DELAY_MS = 600;
@@ -53,7 +56,7 @@ const setupFeeOf = (item) => {
 };
 
 export default function CartPage() {
-  const { cart, updateQuantity, updateCartItem, updateItemPrices, removeFromCart, cartCount } = useCart();
+  const { cart, updateQuantity, updateCartItem, updateItemPrices, removeFromCart, cartCount, isLoaded: cartLoaded } = useCart();
   // Apparel lines whose sizes were changed here and aren't priced yet: checkout waits for them.
   const [editingLines, setEditingLines] = useState({});
   // { [lineId]: "pricing" | "blocked" } (see components/CartApparelEditor.js).
@@ -80,6 +83,8 @@ export default function CartPage() {
   const [state, setState] = useState("ON");
   const [zip, setZip] = useState("");
   const [country, setCountry] = useState("CA");
+  // Sales tax rates for the estimate below (lib/tax-rates-client.js).
+  const taxRates = useTaxRates();
 
   // Fulfillment & Checkout states
   const [fulfillmentMethod, setFulfillmentMethod] = useState("shipping"); // "shipping" | "pickup"
@@ -105,6 +110,13 @@ export default function CartPage() {
   const [uploadItemId, setUploadItemId] = useState(null); // the item the progress bar belongs to
   const cartRef = useRef(cart);
   useEffect(() => { cartRef.current = cart; });
+  // Google: view_cart once, when the saved cart has loaded.
+  const viewCartSent = useRef(false);
+  useEffect(() => {
+    if (!cartLoaded || viewCartSent.current) return;
+    viewCartSent.current = true;
+    trackViewCart(cartRef.current);
+  }, [cartLoaded]);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
   // Checkout found an uploaded file that expired (30 days): that item is outlined and asks again.
@@ -460,7 +472,7 @@ export default function CartPage() {
     return `${i.id ?? i.productId}:${i.quantity || 1}:${shape}`;
   }).join(",");
   const autoRatesKey = `${shippingAddressKey({ address, city, state, zip, country })}#${cartRatesKey}#${autoRatesRetry}`;
-  const autoRatesReady = !isPickup && cart.length > 0 && isShippingAddressComplete({ address, city, state, zip, country, phone, email });
+  const autoRatesReady = !isPickup && country === "CA" && cart.length > 0 && isShippingAddressComplete({ address, city, state, zip, country, phone, email });
 
   // A lookup still running for an address that has since changed (or became incomplete, or the
   // customer chose pickup) is stopped, so its rates are never shown for the new address. A lookup
@@ -495,11 +507,28 @@ export default function CartPage() {
   const discountAmount = appliedPromo ? parseFloat(appliedPromo.discountAmount || 0) : 0;
   const discountedSubtotal = Math.max(0, subtotal - discountAmount);
   const shipping = isPickup ? 0 : (selectedRate ? parseFloat(selectedRate.price) : 0);
-  
-  // Ontario HST (13%) on every order, wherever in Canada it goes (same as app/api/checkout/route.js).
-  const taxRate = 0.13;
-  const tax = (discountedSubtotal + shipping) * taxRate;
-  const grandTotal = discountedSubtotal + shipping + tax;
+
+  // Sales tax by province (owner decision 2026-12-20, replacing the flat 13%): the same maths as
+  // the checkout (lib/tax.js) with the rates it uses (GET /api/tax/rates). Pickup = Ontario. For
+  // delivery the tax shows once a full postal code is entered, and the postal code must belong to
+  // the province picked (the list starts on Ontario), so nobody sees or pays another province's tax.
+  // A country outside Canada is told straight away that we ship within Canada only.
+  // The checkout works it out again on the server.
+  const taxProvinceKnown = isPickup || country !== "CA" || Boolean(normalizePostalCode(zip));
+  const taxEstimate = taxProvinceKnown
+    ? checkoutTotals({
+      subtotalCents: Math.round(subtotal * 100),
+      discountCents: Math.round(discountAmount * 100),
+      shippingCents: Math.round((shipping || 0) * 100),
+      isPickup,
+      country,
+      province: state,
+      postalCode: zip,
+      settings: taxRates.settings,
+    })
+    : null;
+  const taxKnown = Boolean(taxEstimate?.ok);
+  const grandTotal = taxKnown ? taxEstimate.cents.grandTotal / 100 : discountedSubtotal + shipping;
 
   const handleCheckout = async () => {
     if (linesUpdating) {
@@ -544,9 +573,18 @@ export default function CartPage() {
       return;
     }
 
+    // Sales tax needs a Canadian province and its postal code (or pickup); the checkout refuses
+    // anything else too.
+    if (!taxEstimate || !taxEstimate.ok) {
+      setCheckoutError(taxEstimate ? taxEstimate.message : TAX_MESSAGES.postal);
+      return;
+    }
+
     setCheckoutLoading(true);
     setCheckoutError("");
     setExpiredItemId(null);
+    // Google: begin_checkout (products after discounts), before the redirect to payment.
+    trackBeginCheckout(cart, { value: discountedSubtotal, coupon: appliedPromo?.code || "" });
 
     try {
       const activeRate = isPickup ? { serviceName: "Store Pickup (Free)", price: 0 } : selectedRate;
@@ -603,6 +641,11 @@ export default function CartPage() {
           // Includes discountAmount: the discount shown here. Checkout works it out again and, if
           // it differs, sends back the right one (promo_changed) before anything is charged.
           promoCode: appliedPromo || null,
+          // Ad click / campaign tags saved in this browser (checked again on the server).
+          adAttribution: getAttribution(),
+          // The tax lines shown here: if checkout works out different ones (rates changed), it
+          // charges nothing and sends tax_changed.
+          expectedTax: { lines: taxLinesSignature(taxEstimate.taxBreakdown) },
         }),
       });
 
@@ -636,6 +679,9 @@ export default function CartPage() {
             document.getElementById(`cart-item-${line.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
           }
         }
+        // The sales tax rates changed since this page read them: show today's, then the customer
+        // checks out again and pays exactly the total they see.
+        if (data.code === "tax_changed") await taxRates.reload().catch(() => {});
         if (data.code === "shipping_changed") {
           setShippingRates([]);
           setSelectedRate(null);
@@ -1049,6 +1095,9 @@ export default function CartPage() {
                             </option>
                           ))}
                         </select>
+                        {country !== "CA" && (
+                          <p style={{ fontSize: "0.8rem", marginTop: "0.35rem", color: "hsl(var(--destructive-hsl))" }}>{TAX_MESSAGES.country}</p>
+                        )}
                       </div>
                       <div>
                         <label className="label">City</label>
@@ -1278,13 +1327,24 @@ export default function CartPage() {
                   </span>
                 </div>
 
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: "hsl(var(--muted-hsl))" }}>GST/HST Sales Tax ({(taxRate * 100).toFixed(0)}%)</span>
-                  <span style={{ fontWeight: 600 }}>${tax.toFixed(2)}</span>
-                </div>
+                {taxKnown ? (
+                  taxEstimate.taxBreakdown.lines.map((line) => (
+                    <div key={line.code} style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span style={{ color: "hsl(var(--muted-hsl))" }}>{taxLineDisplayName(line, taxEstimate.taxBreakdown)}</span>
+                      <span style={{ fontWeight: 600 }}>${line.amount.toFixed(2)}</span>
+                    </div>
+                  ))
+                ) : (
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem" }}>
+                    <span style={{ color: "hsl(var(--muted-hsl))" }}>Sales Tax</span>
+                    <span style={{ fontSize: "0.8rem", textAlign: "right", color: taxEstimate ? "hsl(var(--destructive-hsl))" : "hsl(var(--muted-hsl))" }}>
+                      {taxEstimate ? taxEstimate.message : "Calculated once you enter your province and postal code"}
+                    </span>
+                  </div>
+                )}
 
                 <div style={{ borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "1rem", marginTop: "0.25rem", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span style={{ fontWeight: 800, fontSize: "1.1rem" }}>Grand Total</span>
+                  <span style={{ fontWeight: 800, fontSize: "1.1rem" }}>{taxKnown ? "Grand Total" : "Total before tax"}</span>
                   <span style={{ fontWeight: 900, fontSize: "1.5rem", color: "hsl(var(--accent-hsl))" }}>
                     {promoStale ? "Updating…" : `$${grandTotal.toFixed(2)} CAD`}
                   </span>
