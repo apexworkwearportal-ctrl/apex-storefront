@@ -9,6 +9,11 @@ import { createContext, useContext } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
+import { useLang, useT } from "@/components/I18nProvider";
+import { localizeOptionLabel } from "@/lib/i18n/sinalite-glossary";
+
+// Section crumbs we know by their link (display only; category names come from the catalogue).
+const SECTION_CRUMBS = { "/products": "product.crumbPrint", "/apparel": "product.crumbApparel" };
 
 const InitialProductContext = createContext(null);
 
@@ -24,15 +29,17 @@ export const useInitialProduct = () => useContext(InitialProductContext);
  * Without crumbs (no server summary) it falls back to the section link.
  */
 export function ProductBreadcrumbs({ crumbs, current, fallback = { name: "Print", href: "/products" }, strip = true }) {
+  const t = useT();
   const list = Array.isArray(crumbs) && crumbs.length ? crumbs : [fallback];
+  const crumbName = (c) => (SECTION_CRUMBS[c.href] && c.name === (c.href === "/products" ? "Print" : "Apparel") ? t(SECTION_CRUMBS[c.href]) : c.name);
   const nav = (
-    <nav aria-label="Breadcrumb" style={{ fontSize: "0.8rem", fontWeight: 600, color: "hsl(var(--muted-hsl))" }}>
+    <nav aria-label={t("product.breadcrumb")} style={{ fontSize: "0.8rem", fontWeight: 600, color: "hsl(var(--muted-hsl))" }}>
       <ol style={{ listStyle: "none", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.35rem 0.5rem", margin: 0, padding: 0 }}>
-        <li><Link href="/" style={{ color: "inherit", textDecoration: "none" }}>Home</Link></li>
+        <li><Link href="/" style={{ color: "inherit", textDecoration: "none" }}>{t("common.home")}</Link></li>
         {list.map((c) => (
           <li key={c.href} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <ChevronRight size={12} aria-hidden="true" />
-            <Link href={c.href} style={{ color: "inherit", textDecoration: "none" }}>{c.name}</Link>
+            <Link href={c.href} style={{ color: "inherit", textDecoration: "none" }}>{crumbName(c)}</Link>
           </li>
         ))}
         {current && (
@@ -55,8 +62,12 @@ export function ProductBreadcrumbs({ crumbs, current, fallback = { name: "Print"
 const plainText = (s) => String(s || "").replace(/<[^>]+>/g, " ").replace(/[ \t]+/g, " ").trim();
 
 /** Server-rendered product summary (loading state of the product pages). */
-export function ProductSsrSummary({ data, loadingText = "Loading…" }) {
+export function ProductSsrSummary({ data, loadingText }) {
+  const t = useT();
+  const lang = useLang();
   const params = useSearchParams();
+  // Print specs are SinaLite option names/values: shown in the visitor's language (unknown text stays as is).
+  const spec = (s) => (data?.kind === "print" ? localizeOptionLabel(s, lang) : s);
   if (!data) return null;
   const color = params?.get("color");
   const colorKey = color && data.variantPrices ? Object.keys(data.variantPrices).find((c) => c.toLowerCase() === color.toLowerCase()) : null;
@@ -83,7 +94,7 @@ export function ProductSsrSummary({ data, loadingText = "Loading…" }) {
         <h1 style={{ fontSize: "2rem", fontWeight: 900, margin: 0, color: "#0F172A", lineHeight: 1.15 }}>{data.name}</h1>
         {price > 0 && (
           <div>
-            <span style={{ fontSize: "0.72rem", color: "#64748B", textTransform: "uppercase", fontWeight: 700, display: "block" }}>{data.priceNote || "Starting from"}</span>
+            <span style={{ fontSize: "0.72rem", color: "#64748B", textTransform: "uppercase", fontWeight: 700, display: "block" }}>{data.priceNote || t("product.startingFrom")}</span>
             {data.salePrice > 0 && data.salePrice < price ? (
               <>
                 <s style={{ color: "#94A3B8", fontWeight: 700, marginRight: 8 }}>${Number(price).toFixed(2)}</s>
@@ -101,14 +112,14 @@ export function ProductSsrSummary({ data, loadingText = "Loading…" }) {
             <tbody>
               {data.specs.map(([k, v]) => (
                 <tr key={k} style={{ borderTop: "1px solid #E2E8F0" }}>
-                  <th scope="row" style={{ textAlign: "left", padding: "0.4rem 0.75rem 0.4rem 0", color: "#64748B", fontWeight: 700, whiteSpace: "nowrap" }}>{k}</th>
-                  <td style={{ padding: "0.4rem 0", color: "#0F172A" }}>{v}</td>
+                  <th scope="row" style={{ textAlign: "left", padding: "0.4rem 0.75rem 0.4rem 0", color: "#64748B", fontWeight: 700, whiteSpace: "nowrap" }}>{spec(k)}</th>
+                  <td style={{ padding: "0.4rem 0", color: "#0F172A" }}>{spec(v)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
-        <span style={{ fontSize: "0.85rem", color: "#64748B" }}>{loadingText}</span>
+        <span style={{ fontSize: "0.85rem", color: "#64748B" }}>{loadingText ?? t("product.loading")}</span>
       </div>
     </section>
   );

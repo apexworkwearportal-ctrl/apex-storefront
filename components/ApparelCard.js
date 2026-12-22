@@ -10,10 +10,25 @@
 //   lib/search-handoff.js, through linkProps.onClick).
 // eager: one of the first cards on the page (its photo loads first instead of lazily).
 // linkProps: extra attributes for the link (analytics data-* attributes).
+// t: the page's translator (useT() in client grids, getT() on the server). Without it the card is English.
 import Link from "next/link";
 import { Shirt } from "lucide-react";
 import { getApparelCardPricing } from "@/lib/apparel-pricing";
 import { getProductImage } from "@/lib/product-image";
+import { APPAREL_TAXONOMY } from "@/lib/apparel-taxonomy";
+import { createT } from "@/lib/i18n";
+import catalogEn from "@/lib/i18n/messages/catalog.en.js";
+
+// English card text when no t is passed (only the catalog namespace).
+const EN_T = createT({ catalog: catalogEn }, { lang: "en" });
+
+// Apparel category name (English, any case) -> its taxonomy id, for the translated name.
+const CAT_ID_BY_NAME = (() => {
+  const m = new Map();
+  const walk = (n) => { if (!m.has(n.name.toLowerCase())) m.set(n.name.toLowerCase(), n.id); (n.children || []).forEach(walk); };
+  APPAREL_TAXONOMY.forEach(walk);
+  return m;
+})();
 
 export const SALE_GREEN = "#16A34A";
 
@@ -35,10 +50,22 @@ export function formatCategoryName(name) {
   return cleaned;
 }
 
+/**
+ * An apparel category's name in the visitor's language (catalog.apparelCat.<id>), else the name as
+ * the shop shows it (formatCategoryName). idOrPath: a taxonomy id or path ("tops/t-shirts"), or
+ * null to look the id up from the English name.
+ */
+export function apparelCategoryLabel(t, idOrPath, name) {
+  const id = String(idOrPath || "").split("/").pop() || CAT_ID_BY_NAME.get(String(name || "").replace(/[-_\s]+$/g, "").trim().toLowerCase());
+  const key = id ? `catalog.apparelCat.${id}` : "";
+  // English keeps the name exactly as before (the keys only matter for other languages).
+  return typeof t === "function" && t.lang && t.lang !== "en" && key && t.has?.(key) ? t(key) : formatCategoryName(name);
+}
+
 // Card width: half the screen on phones, at most about 300 px on larger screens.
 const DEFAULT_SIZES = "(max-width: 639px) 50vw, 300px";
 
-export default function ApparelCard({ product, searchColor = null, colorInUrl = true, eager = false, linkProps = null, sizes = DEFAULT_SIZES }) {
+export default function ApparelCard({ product, searchColor = null, colorInUrl = true, eager = false, linkProps = null, sizes = DEFAULT_SIZES, t = EN_T }) {
   const views = product.garmentViews || product.apparelViews || {};
   // S&S cards show S&S's on-model photo; the product page itself shows the flat garment.
   const frontImg = searchColor?.image || product.cardImage || product.heroImage || views.front?.image || getProductImage(product, "/images/apparel-placeholder.png");
@@ -126,7 +153,7 @@ export default function ApparelCard({ product, searchColor = null, colorInUrl = 
               padding: "0.2rem 0.5rem",
               borderRadius: "4px"
             }}>
-              {searchColor ? `${searchColor.name} · ${colorCount} ${colorCount === 1 ? "Color" : "Colors"}` : `${colorCount} ${colorCount === 1 ? "Color" : "Colors"}`}
+              {searchColor ? `${searchColor.name} · ${t("catalog.card.colors", { count: colorCount })}` : t("catalog.card.colors", { count: colorCount })}
             </span>
           )}
 
@@ -145,7 +172,7 @@ export default function ApparelCard({ product, searchColor = null, colorInUrl = 
               borderRadius: "4px",
               border: "1px solid rgba(226,232,240,0.8)"
             }}>
-              {formatCategoryName(product.category)}
+              {apparelCategoryLabel(t, null, product.category)}
             </span>
           )}
 
@@ -165,7 +192,7 @@ export default function ApparelCard({ product, searchColor = null, colorInUrl = 
               boxShadow: "0 2px 4px rgba(220, 38, 38, 0.3)",
               letterSpacing: "0.02em"
             }}>
-              Up to {saleDiscountPercent}% off
+              {t("catalog.card.upToOff", { pct: saleDiscountPercent })}
             </span>
           )}
         </div>
@@ -193,7 +220,7 @@ export default function ApparelCard({ product, searchColor = null, colorInUrl = 
             </h3>
 
             {swatches.length > 1 && (
-              <div className="apl-swatches" aria-label={`${colorCount} colors available`}>
+              <div className="apl-swatches" aria-label={t("catalog.card.colorsAvailable", { count: colorCount })}>
                 {swatches.map((c, i) => (
                   <span key={i} className="apl-swatch" style={{ background: c.hex }} title={c.name || ""} />
                 ))}
@@ -230,7 +257,7 @@ export default function ApparelCard({ product, searchColor = null, colorInUrl = 
           }}>
             <div>
               <span style={{ fontSize: "0.7rem", color: hasSale ? SALE_GREEN : "#64748B", display: "block", textTransform: "uppercase", fontWeight: 700 }}>
-                {hasSale ? "As low as" : "Starting at"}
+                {hasSale ? t("catalog.card.asLowAs") : t("catalog.card.startingAt")}
               </span>
               <div style={{ display: "flex", alignItems: "baseline", gap: "0.35rem", flexWrap: "wrap" }}>
                 {hasSale && (
@@ -242,14 +269,14 @@ export default function ApparelCard({ product, searchColor = null, colorInUrl = 
                   ${(hasSale ? salePrice : displayPrice).toFixed(2)}
                 </span>
                 <span style={{ fontSize: "0.75rem", color: "#94A3B8" }}>
-                  /ea
+                  {t("catalog.card.perEach")}
                 </span>
               </div>
               {/* What the price already covers (S&S prices include the decoration) */}
               {product.printIncluded ? (
-                <span className="apl-card-incl">printing included</span>
+                <span className="apl-card-incl">{t("catalog.card.printingIncluded")}</span>
               ) : product.source === "ss" && (product.decorationMethods || []).join() === "embroidery" ? (
-                <span className="apl-card-incl">embroidery included</span>
+                <span className="apl-card-incl">{t("catalog.card.embroideryIncluded")}</span>
               ) : null}
             </div>
 
@@ -262,7 +289,7 @@ export default function ApparelCard({ product, searchColor = null, colorInUrl = 
                 padding: "0.25rem 0.5rem",
                 borderRadius: "6px"
               }}>
-                {minQty > 1 ? `Min: ${minQty} pcs` : "No minimum"}
+                {minQty > 1 ? t("catalog.card.minPcs", { count: minQty }) : t("catalog.card.noMinimum")}
               </span>
             </div>
           </div>

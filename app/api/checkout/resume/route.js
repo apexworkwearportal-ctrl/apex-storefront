@@ -1,6 +1,6 @@
 import stripe, { getStripeConfig } from "@/lib/stripe";
 import { adminDb } from "@/lib/firebase-admin";
-import { stripeCustomTextFor, stripeLineItemsFor } from "@/lib/checkout-stripe-lines";
+import { stripeCustomTextFor, stripeLineItemsFor, stripeLineNames, stripeLocaleFor } from "@/lib/checkout-stripe-lines";
 import { getTaxRegistration, getTaxSettings } from "@/lib/tax-settings-server";
 import { resumeTaxProblem } from "@/lib/tax";
 
@@ -24,6 +24,7 @@ export async function POST(req) {
         return Response.json({ 
           alreadyPaid: true, 
           message: "This order has already been paid.", 
+          code: "checkout_already_paid",
           orderId 
         });
       }
@@ -34,7 +35,7 @@ export async function POST(req) {
     const pendingSnap = await pendingRef.get();
 
     if (!pendingSnap.exists) {
-      return Response.json({ error: "Pending order not found or already completed." }, { status: 404 });
+      return Response.json({ error: "Pending order not found or already completed.", code: "checkout_order_not_found" }, { status: 404 });
     }
 
     const order = pendingSnap.data();
@@ -53,7 +54,7 @@ export async function POST(req) {
     const activeStripe = stripeConfig.stripe || stripe;
 
     if (!stripeConfig.enabled || !activeStripe) {
-      return Response.json({ error: "Payment processor is currently not configured or disabled." }, { status: 500 });
+      return Response.json({ error: "Payment processor is currently not configured or disabled.", code: "checkout_payment_unavailable" }, { status: 500 });
     }
 
     // 4. Try existing Stripe session first if still open
@@ -72,18 +73,27 @@ export async function POST(req) {
     const origin = req.nextUrl.origin;
     // The amounts saved on the pending order are charged as they are (never worked out again): one
     // line per tax saved in its taxBreakdown (checked above against today's tax lines).
+    // The language saved on the pending order ("fr-CA" = Quebec French site; older orders = English).
+    const locale = order.locale === "fr-CA" ? "fr-CA" : "en";
     const lineItems = stripeLineItemsFor(order, {
-      productsName: order.promoCode ? `Print Order (${order.promoCode.code} Applied)` : "Print Order Subtotal",
-      description: (order.items || []).map(i => `${i.name} (x${i.quantity})`).join(", "),
-      shippingName: `Shipping: ${order.shippingAddress?.ShipMethod || "Standard"}`,
+      ...stripeLineNames({
+        lang: locale,
+        promoCode: order.promoCode ? order.promoCode.code : "",
+        serviceName: order.shippingAddress?.ShipMethod || "",
+        items: order.items || [],
+        resume: true,
+      }),
+      lang: locale,
     });
 
     const customerEmail = order.shippingAddress?.ShipEmail || order.shippingAddress?.email || undefined;
 
     // Apex's GST/HST number under the Pay button, when set (Admin → Settings → Sales tax).
-    const customText = stripeCustomTextFor(await getTaxRegistration());
+    const customText = stripeCustomTextFor(await getTaxRegistration(), locale);
     const newSession = await activeStripe.checkout.sessions.create({
       ...(customText ? { custom_text: customText } : {}),
+      // French site only; English sends no locale, so Stripe keeps following the browser (as before).
+      ...(locale === "fr-CA" ? { locale: stripeLocaleFor(locale) } : {}),
       payment_method_types: ["card"],
       customer_email: customerEmail,
       line_items: lineItems,
@@ -107,6 +117,6 @@ export async function POST(req) {
     return Response.json({ url: newSession.url, sessionId: newSession.id });
   } catch (error) {
     console.error("Resume checkout error:", error);
-    return Response.json({ error: error.message || "Failed to resume checkout." }, { status: 500 });
+    return Response.json({ error: error.message || "Failed to resume checkout.", code: "checkout_resume_failed" }, { status: 500 });
   }
 }

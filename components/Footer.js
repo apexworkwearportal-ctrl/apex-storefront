@@ -1,8 +1,13 @@
+"use client";
+// Client component so it can use the visitor's language (useT); it is rendered by server pages
+// and client pages alike. Phone, email, street address and opening times stay as they are.
 import Link from "next/link";
 import { Phone, Mail, Clock, MapPin } from "lucide-react";
 import GstHstNumber from "@/components/GstHstNumber";
+import { useT } from "@/components/I18nProvider";
 
 export default function Footer() {
+  const t = useT();
   return (
     <footer style={{
       borderTop: "1px solid hsl(var(--border-hsl))",
@@ -23,14 +28,14 @@ export default function Footer() {
           <Link href="/" style={{ display: "flex", alignItems: "center", marginBottom: "0.25rem" }}>
             <img 
               src="/Apex-Workwear-Logo-Horizontal.webp" 
-              alt="Apex Workwear Logo" 
+              alt={t("footer.logoAlt")} 
               style={{ height: "36px", width: "auto", display: "block" }} 
             />
           </Link>
           <p style={{ fontSize: "0.9rem", color: "hsl(var(--foreground-hsl) / 0.7)", lineHeight: "1.5" }}>
-            Your print and apparel partner in the Greater Toronto Area. Business cards, marketing brochures, yard signs, custom apparel, and more.
+            {t("footer.tagline")}
           </p>
-          <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.5rem" }}>
             <span style={{
               fontSize: "0.75rem",
               fontWeight: 700,
@@ -39,7 +44,7 @@ export default function Footer() {
               padding: "0.25rem 0.6rem",
               borderRadius: "4px"
             }}>
-              Proudly Canadian 🍁
+              {t("footer.proudlyCanadian")}
             </span>
             <span style={{
               fontSize: "0.75rem",
@@ -49,7 +54,7 @@ export default function Footer() {
               padding: "0.25rem 0.6rem",
               borderRadius: "4px"
             }}>
-              GTA Local 📍
+              {t("footer.gtaLocal")}
             </span>
           </div>
         </div>
@@ -57,20 +62,20 @@ export default function Footer() {
         {/* Quick Links */}
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
           <h3 style={{ fontSize: "1.05rem", textTransform: "uppercase", letterSpacing: "0.05em", color: "hsl(var(--foreground-hsl) / 0.5)", fontWeight: 700 }}>
-            Shop Catalog
+            {t("footer.shopCatalog")}
           </h3>
           <nav style={{ display: "flex", flexDirection: "column", gap: "0.75rem", fontSize: "0.9rem" }}>
-            <Link href="/products" className="footer-link">Print Products</Link>
-            <Link href="/products" className="footer-link">Apparel</Link>
-            <Link href="/about" className="footer-link">Why Choose Us</Link>
-            <Link href="/account" className="footer-link">Customer Portal</Link>
+            <Link href="/products" className="footer-link">{t("footer.printProducts")}</Link>
+            <Link href="/products" className="footer-link">{t("footer.apparel")}</Link>
+            <Link href="/about" className="footer-link">{t("footer.whyChooseUs")}</Link>
+            <Link href="/account" className="footer-link">{t("footer.customerPortal")}</Link>
           </nav>
         </div>
 
         {/* Contact Info */}
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
           <h3 style={{ fontSize: "1.05rem", textTransform: "uppercase", letterSpacing: "0.05em", color: "hsl(var(--foreground-hsl) / 0.5)", fontWeight: 700 }}>
-            Contact Details
+            {t("footer.contactDetails")}
           </h3>
           <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", fontSize: "0.9rem", color: "hsl(var(--foreground-hsl) / 0.8)" }}>
             <a href="tel:6475701249" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }} className="footer-link">
@@ -89,18 +94,18 @@ export default function Footer() {
         {/* Business Hours */}
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
           <h3 style={{ fontSize: "1.05rem", textTransform: "uppercase", letterSpacing: "0.05em", color: "hsl(var(--foreground-hsl) / 0.5)", fontWeight: 700 }}>
-            Business Hours
+            {t("footer.businessHours")}
           </h3>
           <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", fontSize: "0.9rem", color: "hsl(var(--foreground-hsl) / 0.8)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
               <Clock size={16} />
-              <span>Monday – Friday: 9:00 AM – 8:30 PM</span>
+              <span>{t("footer.weekdays")}</span>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.85rem", color: "hsl(var(--muted-hsl))", paddingLeft: "1.5rem" }}>
-              <span>Saturday & Sunday: Closed</span>
+              <span>{t("footer.weekend")}</span>
             </div>
             <p style={{ fontSize: "0.85rem", color: "hsl(var(--muted-hsl))", lineHeight: "1.4", marginTop: "0.5rem" }}>
-              Configure your print specifications, view mockups, and order online 24/7.
+              {t("footer.orderOnline")}
             </p>
           </div>
         </div>
@@ -120,12 +125,12 @@ export default function Footer() {
         flexWrap: "wrap",
         gap: "1rem"
       }}>
-        <span>© {new Date().getFullYear()} Apex Workwear. All rights reserved.</span>
+        <span>{t("footer.rights", { year: new Date().getFullYear() })}</span>
         <GstHstNumber />
         <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap" }}>
-          <Link href="/privacy" className="footer-link">Privacy Policy</Link>
-          <Link href="/terms" className="footer-link">Terms & Conditions</Link>
-          <Link href="/refunds" className="footer-link">Refund Policy</Link>
+          <Link href="/privacy" className="footer-link">{t("footer.privacy")}</Link>
+          <Link href="/terms" className="footer-link">{t("footer.terms")}</Link>
+          <Link href="/refunds" className="footer-link">{t("footer.refunds")}</Link>
         </div>
       </div>
 

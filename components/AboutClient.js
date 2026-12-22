@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import Link from "next/link";
+import { useT, useLang } from "@/components/I18nProvider";
 import { 
   Printer, 
   Users, 
@@ -22,7 +23,17 @@ import {
   FileText
 } from "lucide-react";
 
+// French only (about 25% longer): headings balance their lines and buttons may wrap.
+// Never applied in English, so the English layout is unchanged.
+const FR_CSS = `
+        main section h1, main section h2, main section h3 { text-wrap: balance; overflow-wrap: break-word; }
+        main section .btn { white-space: normal; text-align: center; max-width: 100%; }
+        .badges-flex > div { min-width: 0; }
+`;
+
 export default function AboutClient() {
+  const t = useT();
+  const isFr = useLang() === "fr-CA";
   // Animation variants
   const containerVariants = {
     hidden: { opacity: 0 },
@@ -42,32 +53,33 @@ export default function AboutClient() {
   };
 
   const steps = [
-    { num: 1, title: "Configure", desc: "Choose your product, size, material, and quantity. Upload your artwork or start from a template." },
-    { num: 2, title: "Preview & Price", desc: "See your exact price update in real time — no waiting for a callback or email quote." },
-    { num: 3, title: "Checkout", desc: "Pay securely online. Your order is confirmed immediately." },
-    { num: 4, title: "Production & Delivery", desc: "Your order enters production right away. Track it through to delivery or pickup across the GTA." }
+    { num: 1, title: t("about.how.s1Title"), desc: t("about.how.s1Desc") },
+    { num: 2, title: t("about.how.s2Title"), desc: t("about.how.s2Desc") },
+    { num: 3, title: t("about.how.s3Title"), desc: t("about.how.s3Desc") },
+    { num: 4, title: t("about.how.s4Title"), desc: t("about.how.s4Desc") }
   ];
 
   const usps = [
-    { title: "Price Match Guarantee", desc: "Found it cheaper elsewhere? We'll match or beat any written competitor quote." },
-    { title: "Lower Design Fees", desc: "Our artwork and setup fees run below industry standard — more of your budget goes into the actual print run." },
-    { title: "100% Satisfaction Guarantee", desc: "Not happy with your order? We'll reprint it or refund you. No exceptions." },
-    { title: "No Minimums on Select Items", desc: "Order 10 signs or 10,000 flyers — the process is the same either way." },
-    { title: "Fast Turnaround", desc: "Most orders ship in 5–7 business days. Same-day options available on select products." },
-    { title: "Free Shipping on Select Orders", desc: "Qualifying orders ship free across the Greater Toronto Area." }
+    { title: t("about.why.u1Title"), desc: t("about.why.u1Desc") },
+    { title: t("about.why.u2Title"), desc: t("about.why.u2Desc") },
+    { title: t("about.why.u3Title"), desc: t("about.why.u3Desc") },
+    { title: t("about.why.u4Title"), desc: t("about.why.u4Desc") },
+    { title: t("about.why.u5Title"), desc: t("about.why.u5Desc") },
+    { title: t("about.why.u6Title"), desc: t("about.why.u6Desc") }
   ];
 
   const targetIndustries = [
-    { emoji: "🏗️", title: "Construction & Trades", desc: "Job site signage, safety decals, and branded apparel for your crew." },
-    { emoji: "🏢", title: "Corporations & Offices", desc: "Business cards, letterhead, presentation folders, and branded merchandise." },
-    { emoji: "🏠", title: "Real Estate", desc: "Yard signs, open house signage, listing postcards, and door hangers." },
-    { emoji: "🗳️", title: "Political Campaigns", desc: "Lawn signs, door hangers, and flyers for local election campaigns." },
-    { emoji: "🍽️", title: "Restaurants & Hospitality", desc: "Menus, table tents, promotional flyers, and branded uniforms." },
-    { emoji: "📋", title: "Events & Conferences", desc: "Banners, posters, badges, and branded signage for any event size." },
-    { emoji: "🏪", title: "Retail & Local Business", desc: "Window graphics, floor decals, rack cards, and seasonal promo materials." },
-    { emoji: "🎉", title: "Individuals & Special Occasions", desc: "Invitations, greeting cards, wall calendars, and personalized keepsakes." }
+    { emoji: "🏗️", title: t("about.industries.i1Title"), desc: t("about.industries.i1Desc") },
+    { emoji: "🏢", title: t("about.industries.i2Title"), desc: t("about.industries.i2Desc") },
+    { emoji: "🏠", title: t("about.industries.i3Title"), desc: t("about.industries.i3Desc") },
+    { emoji: "🗳️", title: t("about.industries.i4Title"), desc: t("about.industries.i4Desc") },
+    { emoji: "🍽️", title: t("about.industries.i5Title"), desc: t("about.industries.i5Desc") },
+    { emoji: "📋", title: t("about.industries.i6Title"), desc: t("about.industries.i6Desc") },
+    { emoji: "🏪", title: t("about.industries.i7Title"), desc: t("about.industries.i7Desc") },
+    { emoji: "🎉", title: t("about.industries.i8Title"), desc: t("about.industries.i8Desc") }
   ];
 
+  // Customer quotes stay in their original English (owner decision); only the headings are translated.
   const testimonials = [
     { quote: "Made the printing work on such a short notice — even on New Year's Eve and New Year's Day.", author: "Navreet K." },
     { quote: "Did a fantastic job on our booklets. The print quality was crisp and clear.", author: "David A." },
@@ -105,10 +117,10 @@ export default function AboutClient() {
           style={{ maxWidth: "800px", margin: "0 auto", position: "relative", zIndex: 2 }}
         >
           <h1 style={{ fontSize: "2.75rem", fontWeight: 900, color: "white", marginBottom: "1rem", letterSpacing: "-0.02em" }}>
-            Our Story & Commitment
+            {t("about.hero.title")}
           </h1>
           <p style={{ fontSize: "1.15rem", color: "rgba(255,255,255,0.85)", lineHeight: "1.6", maxWidth: "600px", margin: "0 auto" }}>
-            Providing local, dependable, and state-of-the-art custom printing services across the Greater Toronto Area.
+            {t("about.hero.sub")}
           </p>
         </motion.div>
       </section>
@@ -124,16 +136,16 @@ export default function AboutClient() {
               style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}
             >
               <h2 style={{ fontSize: "2rem", fontWeight: 800, letterSpacing: "-0.02em", color: "hsl(var(--primary-hsl))" }}>
-                Proudly Canadian. GTA-Local.
+                {t("about.story.title")}
               </h2>
               <p style={{ color: "hsl(var(--foreground-hsl) / 0.85)", lineHeight: "1.7", fontSize: "0.95rem" }}>
-                Apex Workwear gives businesses across the Greater Toronto Area a better way to order custom print and apparel — no back-and-forth quote requests, no waiting on hold for pricing.
+                {t("about.story.p1")}
               </p>
               <p style={{ color: "hsl(var(--foreground-hsl) / 0.85)", lineHeight: "1.7", fontSize: "0.95rem" }}>
-                Our online storefront covers everything from business cards, brochures, and postcards to yard signs, banners, labels, packaging, and promotional apparel — more than 60 product types in total. Configure your exact size, material, and quantity, see accurate pricing instantly, and check out. Your order enters production the same day.
+                {t("about.story.p2")}
               </p>
               <p style={{ color: "hsl(var(--foreground-hsl) / 0.85)", lineHeight: "1.7", fontSize: "0.95rem" }}>
-                We work directly with vetted, professional production partners across every product category — so whether you're ordering 50 door hangers or 500 yard signs, the quality and turnaround stay consistent.
+                {t("about.story.p3")}
               </p>
             </motion.div>
             
@@ -152,7 +164,7 @@ export default function AboutClient() {
             >
               <img 
                 src="https://images.unsplash.com/photo-1504307651254-35680f356dfd?q=80&w=600&auto=format&fit=crop" 
-                alt="GTA Printshop facility"
+                alt={t("about.story.imageAlt")}
                 style={{ width: "100%", height: "100%", objectFit: "cover" }}
               />
             </motion.div>
@@ -177,23 +189,23 @@ export default function AboutClient() {
         }} className="badges-flex">
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <span style={{ fontSize: "1.25rem" }}>🖨️</span>
-            <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "hsl(var(--foreground-hsl) / 0.8)" }}>60+ Print Products</span>
+            <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "hsl(var(--foreground-hsl) / 0.8)" }}>{t("about.badges.products")}</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <span style={{ fontSize: "1.25rem" }}>⚡</span>
-            <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "hsl(var(--foreground-hsl) / 0.8)" }}>Same-Day Options Available</span>
+            <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "hsl(var(--foreground-hsl) / 0.8)" }}>{t("about.badges.sameDay")}</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <span style={{ fontSize: "1.25rem" }}>🚚</span>
-            <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "hsl(var(--foreground-hsl) / 0.8)" }}>GTA-Wide Delivery</span>
+            <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "hsl(var(--foreground-hsl) / 0.8)" }}>{t("about.badges.delivery")}</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <span style={{ fontSize: "1.25rem" }}>✅</span>
-            <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "hsl(var(--foreground-hsl) / 0.8)" }}>100% Satisfaction Guarantee</span>
+            <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "hsl(var(--foreground-hsl) / 0.8)" }}>{t("about.badges.satisfaction")}</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <span style={{ fontSize: "1.25rem" }}>🍁</span>
-            <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "hsl(var(--foreground-hsl) / 0.8)" }}>Proudly Canadian</span>
+            <span style={{ fontSize: "0.85rem", fontWeight: 700, color: "hsl(var(--foreground-hsl) / 0.8)" }}>{t("about.badges.canadian")}</span>
           </div>
         </div>
       </section>
@@ -202,17 +214,17 @@ export default function AboutClient() {
       <section style={{ padding: "5rem 1.5rem" }}>
         <div style={{ maxWidth: "800px", margin: "0 auto", textAlign: "center", display: "flex", flexDirection: "column", gap: "1.5rem" }}>
           <h2 style={{ fontSize: "2rem", fontWeight: 800, color: "hsl(var(--primary-hsl))" }}>
-            One Catalog. Every Print Product You Need.
+            {t("about.catalog.title")}
           </h2>
           <p style={{ color: "hsl(var(--foreground-hsl) / 0.85)", lineHeight: "1.8", fontSize: "0.95rem" }}>
-            If it's printed, chances are we make it. Business cards, letterhead, and envelopes for your office. Brochures, flyers, postcards, and door hangers for your next campaign. Coroplast yard signs, vinyl banners, pull-up banners, and window graphics for your storefront or job site. Labels, stickers, and packaging for your product line. Greeting cards, invitations, and wall calendars for personal occasions. And custom apparel to match.
+            {t("about.catalog.body")}
           </p>
           <p style={{ color: "hsl(var(--foreground-hsl) / 0.85)", fontWeight: 600, fontSize: "0.95rem" }}>
-            All of it — configured, priced, and ordered through the same fast, transparent process.
+            {t("about.catalog.note")}
           </p>
           <div style={{ marginTop: "1rem" }}>
             <Link href="/products" className="btn btn-primary" style={{ padding: "0.85rem 2rem", fontSize: "0.95rem" }}>
-              Browse the Full Catalog →
+              {t("about.catalog.cta")}
             </Link>
           </div>
         </div>
@@ -222,8 +234,8 @@ export default function AboutClient() {
       <section style={{ padding: "5rem 1.5rem", backgroundColor: "hsl(var(--secondary-hsl) / 0.15)" }}>
         <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
           <div style={{ textAlign: "center", marginBottom: "3rem" }}>
-            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.15em", color: "hsl(var(--accent-hsl))" }}>How It Works</span>
-            <h2 style={{ fontSize: "2rem", fontWeight: 800, marginTop: "0.25rem", color: "hsl(var(--primary-hsl))" }}>Order Print the Way It Should Work</h2>
+            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.15em", color: "hsl(var(--accent-hsl))" }}>{t("about.how.eyebrow")}</span>
+            <h2 style={{ fontSize: "2rem", fontWeight: 800, marginTop: "0.25rem", color: "hsl(var(--primary-hsl))" }}>{t("about.how.title")}</h2>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))", gap: "1.5rem" }}>
@@ -255,8 +267,8 @@ export default function AboutClient() {
       <section style={{ padding: "5rem 1.5rem" }}>
         <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
           <div style={{ textAlign: "center", marginBottom: "3.5rem" }}>
-            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.15em", color: "hsl(var(--accent-hsl))" }}>Our Pillars</span>
-            <h2 style={{ fontSize: "2rem", fontWeight: 800, marginTop: "0.25rem", color: "hsl(var(--primary-hsl))" }}>Our Core Values</h2>
+            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.15em", color: "hsl(var(--accent-hsl))" }}>{t("about.values.eyebrow")}</span>
+            <h2 style={{ fontSize: "2rem", fontWeight: 800, marginTop: "0.25rem", color: "hsl(var(--primary-hsl))" }}>{t("about.values.title")}</h2>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "2rem" }}>
@@ -264,27 +276,27 @@ export default function AboutClient() {
               <div style={{ width: "44px", height: "44px", borderRadius: "var(--radius-md)", backgroundColor: "hsl(var(--accent-hsl) / 0.1)", color: "hsl(var(--accent-hsl))", display: "flex", alignItems: "center", justifyContent: "center" }}>
                 <Users size={22} />
               </div>
-              <h3 style={{ fontSize: "1.2rem", fontWeight: 700 }}>Customer Centric</h3>
+              <h3 style={{ fontSize: "1.2rem", fontWeight: 700 }}>{t("about.values.v1Title")}</h3>
               <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.9rem", lineHeight: "1.6" }}>
-                We design our tools for small businesses. Quick ordering, saved address books, and transparent invoicing simplify print procurement.
+                {t("about.values.v1Body")}
               </p>
             </div>
             <div className="card" style={{ padding: "2.25rem 2rem", display: "flex", flexDirection: "column", gap: "1rem", border: "1px solid hsl(var(--border-hsl))" }}>
               <div style={{ width: "44px", height: "44px", borderRadius: "var(--radius-md)", backgroundColor: "hsl(var(--accent-hsl) / 0.1)", color: "hsl(var(--accent-hsl))", display: "flex", alignItems: "center", justifyContent: "center" }}>
                 <Award size={22} />
               </div>
-              <h3 style={{ fontSize: "1.2rem", fontWeight: 700 }}>Premium Standards</h3>
+              <h3 style={{ fontSize: "1.2rem", fontWeight: 700 }}>{t("about.values.v2Title")}</h3>
               <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.9rem", lineHeight: "1.6" }}>
-                Whether it's thick 16pt cardstock or weatherproof coroplast fluting, we never compromise on ink vibrancy or paper quality.
+                {t("about.values.v2Body")}
               </p>
             </div>
             <div className="card" style={{ padding: "2.25rem 2rem", display: "flex", flexDirection: "column", gap: "1rem", border: "1px solid hsl(var(--border-hsl))" }}>
               <div style={{ width: "44px", height: "44px", borderRadius: "var(--radius-md)", backgroundColor: "hsl(var(--accent-hsl) / 0.1)", color: "hsl(var(--accent-hsl))", display: "flex", alignItems: "center", justifyContent: "center" }}>
                 <ShieldCheck size={22} />
               </div>
-              <h3 style={{ fontSize: "1.2rem", fontWeight: 700 }}>Toronto Dependability</h3>
+              <h3 style={{ fontSize: "1.2rem", fontWeight: 700 }}>{t("about.values.v3Title")}</h3>
               <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.9rem", lineHeight: "1.6" }}>
-                We are a local partner. You can dial our support line at (647) 570-1249 to speak with our team directly. We stand by our print products.
+                {t("about.values.v3Body", { phone: "(647) 570-1249" })}
               </p>
             </div>
           </div>
@@ -295,8 +307,8 @@ export default function AboutClient() {
       <section style={{ padding: "5rem 1.5rem", backgroundColor: "white" }}>
         <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
           <div style={{ textAlign: "center", marginBottom: "3.5rem" }}>
-            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.15em", color: "hsl(var(--accent-hsl))" }}>Why Apex</span>
-            <h2 style={{ fontSize: "2rem", fontWeight: 800, marginTop: "0.25rem", color: "hsl(var(--primary-hsl))" }}>More Than Just a Print Shop</h2>
+            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.15em", color: "hsl(var(--accent-hsl))" }}>{t("about.why.eyebrow")}</span>
+            <h2 style={{ fontSize: "2rem", fontWeight: 800, marginTop: "0.25rem", color: "hsl(var(--primary-hsl))" }}>{t("about.why.title")}</h2>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "1.5rem" }}>
@@ -316,8 +328,8 @@ export default function AboutClient() {
       <section style={{ padding: "5rem 1.5rem" }}>
         <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
           <div style={{ textAlign: "center", marginBottom: "3.5rem" }}>
-            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.15em", color: "hsl(var(--accent-hsl))" }}>Who We Work With</span>
-            <h2 style={{ fontSize: "2rem", fontWeight: 800, marginTop: "0.25rem", color: "hsl(var(--primary-hsl))" }}>Trusted by Businesses and Individuals Across the GTA</h2>
+            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.15em", color: "hsl(var(--accent-hsl))" }}>{t("about.industries.eyebrow")}</span>
+            <h2 style={{ fontSize: "2rem", fontWeight: 800, marginTop: "0.25rem", color: "hsl(var(--primary-hsl))" }}>{t("about.industries.title")}</h2>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "1.5rem" }}>
@@ -336,22 +348,22 @@ export default function AboutClient() {
       <section style={{ padding: "5rem 1.5rem", backgroundColor: "white" }}>
         <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
           <div style={{ textAlign: "center", marginBottom: "3.5rem" }}>
-            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.15em", color: "hsl(var(--accent-hsl))" }}>Reviews</span>
-            <h2 style={{ fontSize: "2rem", fontWeight: 800, marginTop: "0.25rem", color: "hsl(var(--primary-hsl))" }}>What Our Customers Say</h2>
+            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.15em", color: "hsl(var(--accent-hsl))" }}>{t("about.reviews.eyebrow")}</span>
+            <h2 style={{ fontSize: "2rem", fontWeight: 800, marginTop: "0.25rem", color: "hsl(var(--primary-hsl))" }}>{t("about.reviews.title")}</h2>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "1.5rem" }}>
-            {testimonials.map((t, idx) => (
+            {testimonials.map((r, idx) => (
               <div key={idx} className="card" style={{ padding: "1.75rem 1.5rem", display: "flex", flexDirection: "column", gap: "1.25rem", border: "1px solid hsl(var(--border-hsl))", position: "relative" }}>
                 <span style={{ fontSize: "2rem", color: "hsl(var(--accent-hsl) / 0.3)", lineHeight: 1, position: "absolute", top: "0.5rem", left: "0.75rem", fontFamily: "Georgia, serif" }}>“</span>
                 <p style={{ fontStyle: "italic", fontSize: "0.9rem", color: "hsl(var(--foreground-hsl) / 0.85)", lineHeight: "1.5", paddingTop: "0.5rem" }}>
-                  {t.quote}
+                  {r.quote}
                 </p>
                 <div style={{ marginTop: "auto", display: "flex", alignItems: "center", gap: "0.5rem" }}>
                   <div style={{ display: "flex", gap: "0.05rem", color: "#f59e0b" }}>
                     {[...Array(5)].map((_, i) => <Star key={i} size={12} fill="currentColor" />)}
                   </div>
-                  <span style={{ fontWeight: 700, fontSize: "0.8rem", color: "hsl(var(--muted-hsl))" }}>— {t.author}</span>
+                  <span style={{ fontWeight: 700, fontSize: "0.8rem", color: "hsl(var(--muted-hsl))" }}>— {r.author}</span>
                 </div>
               </div>
             ))}
@@ -365,10 +377,10 @@ export default function AboutClient() {
           <div style={{ display: "grid", gridTemplateColumns: "1.1fr 0.9fr", gap: "4rem", alignItems: "center" }} className="about-grid">
             <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
               <h2 style={{ fontSize: "2rem", fontWeight: 800, color: "hsl(var(--primary-hsl))", letterSpacing: "-0.02em" }}>
-                Questions? We're an Email or Phone Call Away.
+                {t("about.contact.title")}
               </h2>
               <p style={{ color: "hsl(var(--foreground-hsl) / 0.85)", lineHeight: "1.7", fontSize: "0.95rem" }}>
-                Our team is based in the Greater Toronto Area and available Monday through Friday. Reach out before you order, or anytime after — we stand behind every product we print.
+                {t("about.contact.body")}
               </p>
             </div>
             
@@ -378,7 +390,7 @@ export default function AboutClient() {
                   <Phone size={18} />
                 </div>
                 <div>
-                  <p style={{ fontSize: "0.7rem", color: "hsl(var(--muted-hsl))", fontWeight: 700, textTransform: "uppercase" }}>Phone</p>
+                  <p style={{ fontSize: "0.7rem", color: "hsl(var(--muted-hsl))", fontWeight: 700, textTransform: "uppercase" }}>{t("about.contact.phone")}</p>
                   <a href="tel:6475701249" style={{ fontSize: "0.9rem", fontWeight: 600 }}>
                     (647) 570-1249
                   </a>
@@ -390,7 +402,7 @@ export default function AboutClient() {
                   <Mail size={18} />
                 </div>
                 <div>
-                  <p style={{ fontSize: "0.7rem", color: "hsl(var(--muted-hsl))", fontWeight: 700, textTransform: "uppercase" }}>Email</p>
+                  <p style={{ fontSize: "0.7rem", color: "hsl(var(--muted-hsl))", fontWeight: 700, textTransform: "uppercase" }}>{t("about.contact.email")}</p>
                   <a href="mailto:support@apexworkwear.ca" style={{ fontSize: "0.9rem", fontWeight: 600 }}>
                     support@apexworkwear.ca
                   </a>
@@ -402,9 +414,9 @@ export default function AboutClient() {
                   <Clock size={18} />
                 </div>
                 <div>
-                  <p style={{ fontSize: "0.7rem", color: "hsl(var(--muted-hsl))", fontWeight: 700, textTransform: "uppercase" }}>Hours</p>
+                  <p style={{ fontSize: "0.7rem", color: "hsl(var(--muted-hsl))", fontWeight: 700, textTransform: "uppercase" }}>{t("about.contact.hours")}</p>
                   <p style={{ fontSize: "0.9rem", fontWeight: 600 }}>
-                    Monday – Friday: 9 AM – 6 PM
+                    {t("about.contact.hoursValue")}
                   </p>
                 </div>
               </div>
@@ -414,9 +426,9 @@ export default function AboutClient() {
                   <MapPin size={18} />
                 </div>
                 <div>
-                  <p style={{ fontSize: "0.7rem", color: "hsl(var(--muted-hsl))", fontWeight: 700, textTransform: "uppercase" }}>Service Area</p>
+                  <p style={{ fontSize: "0.7rem", color: "hsl(var(--muted-hsl))", fontWeight: 700, textTransform: "uppercase" }}>{t("about.contact.area")}</p>
                   <p style={{ fontSize: "0.9rem", fontWeight: 600 }}>
-                    Greater Toronto Area, Ontario, Canada
+                    {t("about.contact.areaValue")}
                   </p>
                 </div>
               </div>
@@ -447,17 +459,17 @@ export default function AboutClient() {
         }} />
         <div style={{ maxWidth: "600px", margin: "0 auto", position: "relative", zIndex: 2, display: "flex", flexDirection: "column", gap: "1.25rem" }}>
           <h2 style={{ fontSize: "2.25rem", fontWeight: 800, color: "white", letterSpacing: "-0.02em" }}>
-            Ready to Start Your Order?
+            {t("about.cta.title")}
           </h2>
           <p style={{ color: "rgba(255,255,255,0.8)", fontSize: "0.95rem", lineHeight: "1.6" }}>
-            Configure your product, see instant pricing, and check out in minutes.
+            {t("about.cta.body")}
           </p>
           <div style={{ display: "flex", gap: "1rem", justifyContent: "center", flexWrap: "wrap", marginTop: "1rem" }}>
             <Link href="/products" className="btn btn-primary" style={{ padding: "0.75rem 1.75rem" }}>
-              Browse the Catalog →
+              {t("about.cta.browse")}
             </Link>
             <Link href="/account/register" className="btn btn-outline" style={{ color: "white", borderColor: "rgba(255,255,255,0.25)", padding: "0.75rem 1.75rem" }}>
-              Create an Account →
+              {t("about.cta.register")}
             </Link>
           </div>
         </div>
@@ -474,7 +486,7 @@ export default function AboutClient() {
             gap: 1.25rem !important;
           }
         }
-      `}</style>
+      ${isFr ? FR_CSS : ""}`}</style>
     </div>
   );
 }

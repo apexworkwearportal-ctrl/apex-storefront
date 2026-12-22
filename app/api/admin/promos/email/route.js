@@ -25,7 +25,7 @@ export async function POST(req) {
     if (!customer) return Response.json({ error: "The customer account no longer exists." }, { status: 400 });
 
     if (preview) {
-      const e = buildCustomerPromoEmail({ promo, customerName: customer.name, message: String(message || "").slice(0, 2000) });
+      const e = buildCustomerPromoEmail({ promo, customerName: customer.name, message: String(message || "").slice(0, 2000), locale: customer.locale || "en" });
       return Response.json({ preview: true, email: { to: customer.email || "", subject: e.subject, html: e.html, text: e.text } });
     }
 

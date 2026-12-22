@@ -6,9 +6,10 @@
 import { handleFile } from "@/lib/upload-flow";
 import { clientIp } from "@/lib/rate-limit";
 import { fileLimiter, setupFailed, uploadSetup } from "@/lib/upload-store";
+import { TOO_MANY_REQUESTS_MESSAGE } from "@/lib/upload-rules";
 
 export async function GET(request) {
-  if (!fileLimiter.hit(clientIp(request)).ok) return Response.json({ error: "Too many requests. Please wait a few minutes." }, { status: 429, headers: { "Cache-Control": "no-store" } });
+  if (!fileLimiter.hit(clientIp(request)).ok) return Response.json({ error: TOO_MANY_REQUESTS_MESSAGE, code: "rate_limited" }, { status: 429, headers: { "Cache-Control": "no-store" } });
   const setup = await uploadSetup();
   if (!setup.store) return setupFailed(setup);
   return handleFile(request, setup);

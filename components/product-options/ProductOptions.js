@@ -3,6 +3,17 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Loader2, Check, AlertTriangle, ChevronDown } from "lucide-react";
 import { parseQuantity } from "@/lib/product-options";
+import { useLang, useT } from "@/components/I18nProvider";
+import { localizeOptionLabel } from "@/lib/i18n/sinalite-glossary";
+
+/**
+ * Display text for option/group labels in the active language (lib/i18n/sinalite-glossary.js).
+ * Display only: the option model, cart lines and orders keep the English labels.
+ */
+export function useOptionLabel() {
+  const lang = useLang();
+  return (label) => localizeOptionLabel(label, lang);
+}
 
 const money = (n) => `$${Number(n || 0).toFixed(2)}`;
 const unitMoney = (n) => {
@@ -78,17 +89,19 @@ function priceDelta(prices, optionId, selectedId) {
  *   Cards show the difference to the selected option; null greys an option out.
  */
 export function OptionGroup({ group, value, onChange, prices, disabled = false }) {
+  const t = useT();
+  const label = useOptionLabel();
   const selectedId = String(value ?? "");
 
   if (group.display === "dropdown") {
-    return <SimpleListPicker group={group} value={value} onChange={onChange} prices={prices} />;
+    return <SimpleListPicker group={group} value={value} onChange={onChange} prices={prices} localize />;
   }
 
   const withIcons = group.options.some((o) => o.icon);
   return (
     <fieldset className="po-group" disabled={disabled}>
-      <legend className="po-label">{group.label}</legend>
-      <div className={`po-cards po-cards-${Math.min(group.options.length, 4)}${withIcons ? " has-icons" : ""}`} role="radiogroup" aria-label={group.label}>
+      <legend className="po-label">{label(group.label)}</legend>
+      <div className={`po-cards po-cards-${Math.min(group.options.length, 4)}${withIcons ? " has-icons" : ""}`} role="radiogroup" aria-label={label(group.label)}>
         {group.options.map((opt) => {
           const unavailable = prices && prices[opt.id] === null;
           const selected = selectedId === opt.id;
@@ -102,16 +115,16 @@ export function OptionGroup({ group, value, onChange, prices, disabled = false }
               disabled={unavailable}
               onClick={() => onChange(group.key, opt.id)}
               className={`po-card${selected ? " is-selected" : ""}${unavailable ? " is-unavailable" : ""}`}
-              title={unavailable ? "Not available with your current options" : undefined}
+              title={unavailable ? t("options.notAvailableWithCurrent") : undefined}
             >
               {withIcons && (
                 <span className="po-card-icon">{opt.icon ? <OptionIcon name={opt.icon} /> : null}</span>
               )}
               <span className="po-card-text">
-                {opt.recommended && <span className="po-badge">Recommended</span>}
-                <span className="po-card-label">{opt.label}</span>
+                {opt.recommended && <span className="po-badge">{t("options.recommended")}</span>}
+                <span className="po-card-label">{label(opt.label)}</span>
                 {unavailable ? (
-                  <span className="po-card-sub">Not available</span>
+                  <span className="po-card-sub">{t("options.notAvailable")}</span>
                 ) : delta ? (
                   <span className={`po-card-delta${delta.startsWith("+") ? "" : " is-less"}`}>{delta}</span>
                 ) : null}
@@ -131,7 +144,8 @@ export function OptionGroup({ group, value, onChange, prices, disabled = false }
  *   renderValue(option) → trigger content; renderRow(option, { selected }) → row content;
  *   isDisabled(option) → row can't be chosen; matchText(option) → text used for type-to-jump.
  */
-function ListPicker({ group, value, onChange, className = "", header, renderValue, renderRow, isDisabled, matchText }) {
+function ListPicker({ group, value, onChange, className = "", header, renderValue, renderRow, isDisabled, matchText, groupLabel }) {
+  const t = useT();
   const uid = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -193,7 +207,7 @@ function ListPicker({ group, value, onChange, className = "", header, renderValu
 
   return (
     <div className={`po-group po-qty ${className}`} ref={rootRef}>
-      <span className="po-label" id={labelId}>{group.label}</span>
+      <span className="po-label" id={labelId}>{groupLabel ?? group.label}</span>
       <button
         type="button"
         className={`input po-qty-trigger${open ? " is-open" : ""}`}
@@ -206,7 +220,7 @@ function ListPicker({ group, value, onChange, className = "", header, renderValu
         }}
         onKeyDown={onTriggerKey}
       >
-        <span id={`${uid}-value`} className="po-qty-trigger-main">{selected ? renderValue(selected) : "Select"}</span>
+        <span id={`${uid}-value`} className="po-qty-trigger-main">{selected ? renderValue(selected) : t("options.select")}</span>
         <ChevronDown size={18} className="po-qty-chevron" aria-hidden />
       </button>
 
@@ -251,24 +265,27 @@ function ListPicker({ group, value, onChange, className = "", header, renderValu
  * `prices`: { [optionId]: { price, salePrice, unitPrice } | null } (null = needs another production time)
  */
 export function QuantityPicker({ group, value, onChange, prices, loading = false }) {
+  const t = useT();
+  const label = useOptionLabel();
   const qtyText = (o) => {
     const n = Number(o.value) || parseQuantity(o.name);
-    return Number.isFinite(n) ? n.toLocaleString("en-CA") : o.label;
+    return Number.isFinite(n) ? n.toLocaleString("en-CA") : label(o.label);
   };
   const minQty = group.options.length ? qtyText(group.options[0]) : "";
   return (
     <ListPicker
       group={group}
+      groupLabel={label(group.label)}
       value={value}
       onChange={onChange}
-      header={`Minimum: ${minQty}`}
+      header={t("options.minimum", { qty: minQty })}
       matchText={(o) => String(parseQuantity(o.name))}
       renderValue={(o) => {
         const p = prices?.[o.id];
         return (
           <>
             <span className="po-qty-value">{qtyText(o)}</span>
-            {p && <span className="po-qty-each">{unitMoney(p.unitPrice)} each</span>}
+            {p && <span className="po-qty-each">{t("options.each", { price: unitMoney(p.unitPrice) })}</span>}
           </>
         );
       }}
@@ -278,17 +295,17 @@ export function QuantityPicker({ group, value, onChange, prices, loading = false
           <>
             <span className="po-qty-q">
               {qtyText(o)}
-              {o.recommended && <span className="po-qty-badge">Recommended</span>}
+              {o.recommended && <span className="po-qty-badge">{t("options.recommended")}</span>}
             </span>
             {p ? (
               <>
                 <span className="po-qty-price">{money(payPrice(p))}</span>
-                <span className="po-qty-unit">{unitMoney(p.unitPrice)} each</span>
+                <span className="po-qty-unit">{t("options.each", { price: unitMoney(p.unitPrice) })}</span>
               </>
             ) : p === null ? (
-              <span className="po-qty-note">Longer production time</span>
+              <span className="po-qty-note">{t("options.longerProduction")}</span>
             ) : (
-              <span className="po-qty-note">{loading ? <Loader2 size={14} className="po-spin" aria-label="Loading price" /> : ""}</span>
+              <span className="po-qty-note">{loading ? <Loader2 size={14} className="po-spin" aria-label={t("options.loadingPrice")} /> : ""}</span>
             )}
           </>
         );
@@ -300,25 +317,32 @@ export function QuantityPicker({ group, value, onChange, prices, loading = false
 /**
  * A plain list for long option groups (sizes, etc.): one line per option, a check on the
  * selected one, "Not available" on options that can't be made with the other choices.
+ * localize: show print option labels in the active language (lib/i18n/sinalite-glossary.js);
+ * off by default, so other lists (apparel sorting, filters) show their labels as given.
  */
-export function SimpleListPicker({ group, value, onChange, prices }) {
+export function SimpleListPicker({ group, value, onChange, prices, localize = false }) {
+  const t = useT();
+  const optionLabel = useOptionLabel();
+  const label = localize ? optionLabel : (s) => s;
   const unavailable = (o) => Boolean(prices) && prices[o.id] === null;
   return (
     <ListPicker
       group={group}
+      groupLabel={label(group.label)}
       value={value}
       onChange={onChange}
       className="po-simple"
       isDisabled={unavailable}
-      renderValue={(o) => <span className="po-qty-value">{o.label}</span>}
+      matchText={localize ? (o) => label(o.label) : undefined}
+      renderValue={(o) => <span className="po-qty-value">{label(o.label)}</span>}
       renderRow={(o, { selected }) => (
         <>
           <span className="po-simple-label">
-            {o.label}
-            {o.recommended && <span className="po-qty-badge">Recommended</span>}
+            {label(o.label)}
+            {o.recommended && <span className="po-qty-badge">{t("options.recommended")}</span>}
           </span>
           {unavailable(o) ? (
-            <span className="po-simple-note">Not available</span>
+            <span className="po-simple-note">{t("options.notAvailable")}</span>
           ) : selected ? (
             <Check size={18} className="po-simple-check" aria-hidden />
           ) : null}
@@ -333,6 +357,8 @@ export function SimpleListPicker({ group, value, onChange, prices }) {
  * status: "loading" | "ok" | "unavailable" | "finding" | "error" | "incomplete"
  */
 export function PriceBlock({ status, price, salePrice, saleDiscountPercent, quantity, unitPrice, turnaroundLabel, message }) {
+  const t = useT();
+  const label = useOptionLabel();
   const hasSale = salePrice !== null && salePrice !== undefined && Number(salePrice) < Number(price);
   return (
     <div className="po-price" aria-live="polite">
@@ -342,25 +368,25 @@ export function PriceBlock({ status, price, salePrice, saleDiscountPercent, quan
             <span className={`po-price-main${hasSale ? " is-sale" : ""}`}>{money(hasSale ? salePrice : price)}</span>
             <span className="po-price-cad">CAD</span>
             {hasSale && <span className="po-price-was">{money(price)}</span>}
-            {hasSale && saleDiscountPercent ? <span className="po-price-off">{saleDiscountPercent}% OFF</span> : null}
+            {hasSale && saleDiscountPercent ? <span className="po-price-off">{t("options.percentOff", { pct: saleDiscountPercent })}</span> : null}
           </div>
           <p className="po-price-meta">
-            {quantity ? `${Number(quantity).toLocaleString("en-CA")} ${quantity === 1 ? "unit" : "units"}` : null}
-            {unitPrice ? ` · ${unitMoney(unitPrice)} each` : null}
-            {turnaroundLabel ? ` · ${turnaroundLabel}` : null}
+            {quantity ? t("options.units", { count: Number(quantity), qty: Number(quantity).toLocaleString("en-CA") }) : null}
+            {unitPrice ? ` · ${t("options.each", { price: unitMoney(unitPrice) })}` : null}
+            {turnaroundLabel ? ` · ${label(turnaroundLabel)}` : null}
           </p>
         </>
       ) : status === "unavailable" || status === "error" ? (
         <div className="po-price-alert">
           <AlertTriangle size={16} aria-hidden />
-          <span>{message || "This combination isn't available. Please choose different options."}</span>
+          <span>{message || t("options.comboUnavailable")}</span>
         </div>
       ) : status === "incomplete" ? (
-        <p className="po-price-meta">Choose your options to see the price.</p>
+        <p className="po-price-meta">{t("options.chooseToSeePrice")}</p>
       ) : (
         <div className="po-price-loading">
           <Loader2 size={16} className="po-spin" aria-hidden />
-          {status === "finding" ? "Finding an available option…" : "Updating price…"}
+          {status === "finding" ? t("options.findingOption") : t("options.updatingPrice")}
         </div>
       )}
     </div>
@@ -368,11 +394,12 @@ export function PriceBlock({ status, price, salePrice, saleDiscountPercent, quan
 }
 
 /** Mobile-only sticky bar with the current price and a Continue button. */
-export function StickyPriceBar({ visible, status, price, salePrice, onContinue, label = "Continue" }) {
+export function StickyPriceBar({ visible, status, price, salePrice, onContinue, label }) {
+  const t = useT();
   if (!visible) return null;
   const hasSale = salePrice !== null && salePrice !== undefined && Number(salePrice) < Number(price);
   return (
-    <div className="po-sticky" role="region" aria-label="Price summary">
+    <div className="po-sticky" role="region" aria-label={t("options.priceSummary")}>
       <div className="po-sticky-price">
         {status === "ok" ? (
           <>
@@ -380,13 +407,13 @@ export function StickyPriceBar({ visible, status, price, salePrice, onContinue, 
             <span>CAD</span>
           </>
         ) : status === "unavailable" || status === "error" ? (
-          <span className="po-sticky-muted">Not available</span>
+          <span className="po-sticky-muted">{t("options.notAvailable")}</span>
         ) : (
-          <span className="po-sticky-muted"><Loader2 size={14} className="po-spin" aria-hidden /> Pricing…</span>
+          <span className="po-sticky-muted"><Loader2 size={14} className="po-spin" aria-hidden /> {t("options.pricing")}</span>
         )}
       </div>
       <button type="button" className="btn btn-primary po-sticky-btn" onClick={onContinue} disabled={status !== "ok"}>
-        {label}
+        {label ?? t("options.continue")}
       </button>
     </div>
   );

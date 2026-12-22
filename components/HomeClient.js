@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
-import { HERO_SLIDES, heroSrcSet } from "@/lib/home-hero";
+import { HERO_SLIDES, heroSrcSet, heroAlt } from "@/lib/home-hero";
+import { useT, useLang } from "@/components/I18nProvider";
 import { 
   Printer, 
   Zap, 
@@ -25,8 +26,22 @@ import {
 
 // The banner slides live in lib/home-hero.js (shared with the home page placeholder).
 
+// French only (about 25% longer): let headings, links and card footers wrap instead of overflowing.
+// Never applied in English, so the English layout is unchanged.
+const FR_CSS = `
+        .home-h2, .home-h3, .home-section-head h2, section h2 { text-wrap: balance; overflow-wrap: break-word; }
+        .home-section-head > div { min-width: 0; }
+        .home-head-link { white-space: normal; }
+        .home-apparel-tile-body h3, .home-apparel-tile-body p { overflow-wrap: break-word; hyphens: auto; }
+        .home-fr-card-foot { flex-wrap: wrap; gap: 0.5rem; }
+        .home-fr-card-foot > div { min-width: 0; }
+        .home-trust-grid p { overflow-wrap: break-word; }
+        section .btn { white-space: normal; text-align: center; }
+`;
+
 /** Home page apparel: category tiles + popular products (data from app/page.js getApparelHome). */
 function ApparelSections({ apparel }) {
+  const t = useT();
   const tiles = apparel?.tiles || [];
   const products = apparel?.products || [];
   if (!tiles.length && !products.length) return null;
@@ -35,24 +50,24 @@ function ApparelSections({ apparel }) {
       <div className="home-wrap">
         <div className="home-section-head">
           <div>
-            <span className="home-eyebrow">Custom Apparel</span>
-            <h2 className="home-h2">Branded Apparel & Workwear</h2>
-            <p className="home-sub">Add your logo with DTF printing, screen printing or embroidery. Live design preview and volume pricing on every style.</p>
+            <span className="home-eyebrow">{t("home.apparel.eyebrow")}</span>
+            <h2 className="home-h2">{t("home.apparel.title")}</h2>
+            <p className="home-sub">{t("home.apparel.sub")}</p>
           </div>
-          <Link href="/apparel" className="home-head-link">Shop All Apparel <ArrowRight size={16} /></Link>
+          <Link href="/apparel" className="home-head-link">{t("home.apparel.shopAll")} <ArrowRight size={16} /></Link>
         </div>
 
         {tiles.length > 0 && (
           <div className="home-apparel-tiles">
-            {tiles.map((t) => (
-              <Link key={t.href} href={t.href} className="home-apparel-tile">
+            {tiles.map((tile) => (
+              <Link key={tile.href} href={tile.href} className="home-apparel-tile">
                 <div className="home-apparel-tile-img">
-                  {t.image && <img src={t.image} alt={t.name} loading="lazy" decoding="async" width={300} height={300} />}
+                  {tile.image && <img src={tile.image} alt={tile.name} loading="lazy" decoding="async" width={300} height={300} />}
                 </div>
                 <div className="home-apparel-tile-body">
-                  <h3>{t.name}</h3>
-                  <p>{t.desc}</p>
-                  <span>{t.count} {t.count === 1 ? "style" : "styles"} <ArrowRight size={12} /></span>
+                  <h3>{tile.name}</h3>
+                  <p>{tile.desc}</p>
+                  <span>{t("home.apparel.styles", { count: tile.count })} <ArrowRight size={12} /></span>
                 </div>
               </Link>
             ))}
@@ -61,19 +76,19 @@ function ApparelSections({ apparel }) {
 
         {products.length > 0 && (
           <>
-            <h3 className="home-h3">Popular Apparel</h3>
+            <h3 className="home-h3">{t("home.apparel.popular")}</h3>
             <div className="home-apparel-grid">
               {products.map((p) => (
                 <Link key={p.id} href={p.href} className="home-apparel-card">
                   <div className="home-apparel-card-img">
                     <img src={p.image} alt={p.name} loading="lazy" decoding="async" width={400} height={400} />
-                    {p.bestDiscountPercent ? <span className="home-apparel-badge">Up to {p.bestDiscountPercent}% off</span> : null}
+                    {p.bestDiscountPercent ? <span className="home-apparel-badge">{t("home.apparel.upTo", { percent: p.bestDiscountPercent })}</span> : null}
                   </div>
                   <div className="home-apparel-card-body">
                     {p.brand && <span className="home-apparel-brand">{p.brand}</span>}
                     <h4>{p.name}</h4>
                     {p.colors.length > 0 && (
-                      <div className="home-apparel-swatches" aria-label={`${p.colorCount} colours`}>
+                      <div className="home-apparel-swatches" aria-label={t("home.apparel.colours", { count: p.colorCount })}>
                         {p.colors.map((hex, i) => <span key={i} style={{ backgroundColor: hex }} />)}
                         {p.colorCount > p.colors.length && <em>+{p.colorCount - p.colors.length}</em>}
                       </div>
@@ -82,10 +97,10 @@ function ApparelSections({ apparel }) {
                       {p.bestPrice ? (
                         <>
                           <span className="was">${p.price.toFixed(2)}</span>
-                          <span className="now">As low as ${p.bestPrice.toFixed(2)} <small>CAD</small></span>
+                          <span className="now">{t("home.apparel.asLowAsPrice", { price: `$${p.bestPrice.toFixed(2)}` })} <small>CAD</small></span>
                         </>
                       ) : (
-                        <span className="now">From ${p.price.toFixed(2)} <small>CAD</small></span>
+                        <span className="now">{t("home.apparel.fromPrice", { price: `$${p.price.toFixed(2)}` })} <small>CAD</small></span>
                       )}
                     </div>
                   </div>
@@ -100,6 +115,9 @@ function ApparelSections({ apparel }) {
 }
 
 export default function HomeClient({ categories, featuredProducts = [], apparel = null }) {
+  const t = useT();
+  const lang = useLang();
+  const isFr = lang === "fr-CA";
   const [searchVal, setSearchVal] = useState("");
   const [activeFaq, setActiveFaq] = useState(null);
   const [sliderIndex, setSliderIndex] = useState(0);
@@ -162,7 +180,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
       category: "Business Cards",
       price: "$13.22",
       image: "https://images.unsplash.com/photo-1589254065878-42c9da997008?q=80&w=600&auto=format&fit=crop",
-      badge: "Best Seller"
+      badge: t("home.badges.bestSeller")
     },
     {
       id: "2",
@@ -170,7 +188,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
       category: "Gloss Flyers",
       price: "$28.50",
       image: "https://images.unsplash.com/photo-1606857521015-7f9fcf423740?q=80&w=600&auto=format&fit=crop",
-      badge: "Trending"
+      badge: t("home.badges.trending")
     },
     {
       id: "3",
@@ -178,7 +196,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
       category: "NCR Forms",
       price: "$45.99",
       image: "https://images.unsplash.com/photo-1450133064473-71024230f91b?q=80&w=600&auto=format&fit=crop",
-      badge: "Popular"
+      badge: t("home.badges.popular")
     },
     {
       id: "4",
@@ -186,7 +204,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
       category: "Coroplast Yard Signs",
       price: "$18.75",
       image: "https://images.unsplash.com/photo-1563245372-f21724e3856d?q=80&w=600&auto=format&fit=crop",
-      badge: "Outdoor"
+      badge: t("home.badges.outdoor")
     }
   ];
 
@@ -218,7 +236,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
               sizes="100vw"
               width={2400}
               height={960}
-              alt={slide.alt}
+              alt={heroAlt(slide, lang)}
               className="hero-slider-img"
               fetchPriority={idx === 0 ? "high" : "low"}
               loading={idx === 0 ? "eager" : "lazy"}
@@ -236,7 +254,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
                 type="button"
                 onClick={() => setSliderIndex(idx)}
                 className="hero-slider-dot"
-                aria-label={`Go to slide ${idx + 1}`}
+                aria-label={t("home.hero.goTo", { n: idx + 1 })}
                 aria-current={sliderIndex === idx}
               >
                 <span style={{ backgroundColor: sliderIndex === idx ? "hsl(var(--accent-hsl))" : "rgba(255,255,255,0.6)" }} />
@@ -248,7 +266,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
             type="button"
             onClick={() => setSliderIndex((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
             className="hero-slider-arrow"
-            aria-label="Previous slide"
+            aria-label={t("home.hero.prev")}
           >
             ←
           </button>
@@ -256,7 +274,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
             type="button"
             onClick={() => setSliderIndex((prev) => (prev + 1) % HERO_SLIDES.length)}
             className="hero-slider-arrow hero-slider-arrow-right"
-            aria-label="Next slide"
+            aria-label={t("home.hero.next")}
           >
             →
           </button>
@@ -274,8 +292,8 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
               <Clock size={20} />
             </div>
             <div>
-              <p style={{ fontWeight: 700, fontSize: "0.9rem" }}>Next-Day Turnarounds</p>
-              <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>GTA shipping calculation on checkout</p>
+              <p style={{ fontWeight: 700, fontSize: "0.9rem" }}>{t("home.trust.nextDayTitle")}</p>
+              <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>{t("home.trust.nextDaySub")}</p>
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
@@ -283,8 +301,8 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
               <Package size={20} />
             </div>
             <div>
-              <p style={{ fontWeight: 700, fontSize: "0.9rem" }}>Zero Order Minimums</p>
-              <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>Print small batches or large volume orders</p>
+              <p style={{ fontWeight: 700, fontSize: "0.9rem" }}>{t("home.trust.noMinTitle")}</p>
+              <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>{t("home.trust.noMinSub")}</p>
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
@@ -292,8 +310,8 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
               <CheckCircle2 size={20} />
             </div>
             <div>
-              <p style={{ fontWeight: 700, fontSize: "0.9rem" }}>Finished in Ontario</p>
-              <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>Proudly finished locally in Canadian plants</p>
+              <p style={{ fontWeight: 700, fontSize: "0.9rem" }}>{t("home.trust.ontarioTitle")}</p>
+              <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>{t("home.trust.ontarioSub")}</p>
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
@@ -301,8 +319,8 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
               <ShieldCheck size={20} />
             </div>
             <div>
-              <p style={{ fontWeight: 700, fontSize: "0.9rem" }}>Wholesale Trade Prices</p>
-              <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>Wholesale print prices mapped dynamically</p>
+              <p style={{ fontWeight: 700, fontSize: "0.9rem" }}>{t("home.trust.wholesaleTitle")}</p>
+              <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>{t("home.trust.wholesaleSub")}</p>
             </div>
           </div>
         </div>
@@ -313,11 +331,11 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
         <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
           <div className="home-section-head">
             <div>
-              <span className="home-eyebrow">Catalog</span>
-              <h2 className="home-h2">Shop Popular Printing Categories</h2>
+              <span className="home-eyebrow">{t("home.categories.eyebrow")}</span>
+              <h2 className="home-h2">{t("home.categories.title")}</h2>
             </div>
             <Link href="/products" className="home-head-link">
-              All Products <ArrowRight size={16} />
+              {t("home.categories.allProducts")} <ArrowRight size={16} />
             </Link>
           </div>
 
@@ -371,7 +389,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
                     <div style={{ padding: "1.5rem", display: "flex", flexDirection: "column", flexGrow: 1, gap: "0.5rem" }}>
                       <h3 style={{ fontSize: "1.2rem", fontWeight: 700 }}>{cat.name}</h3>
                       <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.85rem", flexGrow: 1, lineHeight: "1.5" }}>
-                        {cat.description || `Custom configured print specs for ${cat.name.toLowerCase()}.`}
+                        {cat.description || t("home.categories.fallbackDesc", { name: cat.name.toLowerCase() })}
                       </p>
                       <span style={{ 
                         fontSize: "0.8rem", 
@@ -382,7 +400,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
                         gap: "0.25rem",
                         marginTop: "0.5rem"
                       }}>
-                        Explore Options <ArrowRight size={12} />
+                        {t("home.categories.explore")} <ArrowRight size={12} />
                       </span>
                     </div>
                   </div>
@@ -435,11 +453,11 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
                 textTransform: "uppercase",
                 marginBottom: "0.5rem"
               }}>
-                <Percent size={12} /> Bulk Orders Discount
+                <Percent size={12} /> {t("home.promo.badge")}
               </span>
-              <h2 style={{ color: "white", fontSize: "2rem", fontWeight: 800 }}>Need custom volumes or contractor pricing?</h2>
+              <h2 style={{ color: "white", fontSize: "2rem", fontWeight: 800 }}>{t("home.promo.title")}</h2>
               <p style={{ color: "rgba(255,255,255,0.9)", fontSize: "0.95rem", marginTop: "0.5rem" }}>
-                We provide custom estimates for high-volume orders. Get in touch with our team for contract pricing on business stationery, brochures, or flyers.
+                {t("home.promo.body")}
               </p>
             </div>
             
@@ -449,7 +467,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
                 color: "hsl(var(--accent-hsl))",
                 padding: "0.75rem 1.5rem"
               }}>
-                Get Custom Quote
+                {t("home.promo.cta")}
               </Link>
             </div>
           </div>
@@ -460,8 +478,8 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
       <section style={{ padding: "5rem 1.5rem", backgroundColor: "white" }}>
         <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
           <div style={{ marginBottom: "2.5rem" }}>
-            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.1em", color: "hsl(var(--accent-hsl))" }}>Trending</span>
-            <h2 style={{ fontSize: "2.0rem", fontWeight: 800, marginTop: "0.25rem" }}>Best Sellers & Featured Prints</h2>
+            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.1em", color: "hsl(var(--accent-hsl))" }}>{t("home.featured.eyebrow")}</span>
+            <h2 style={{ fontSize: "2.0rem", fontWeight: 800, marginTop: "0.25rem" }}>{t("home.featured.title")}</h2>
           </div>
 
           <div style={{
@@ -503,7 +521,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
                     zIndex: 5,
                     letterSpacing: "0.05em"
                   }}>
-                    {p.saleBadge || `SALE ${p.saleDiscountPercent ? `-${p.saleDiscountPercent}%` : ""}`}
+                    {p.saleBadge || (p.saleDiscountPercent ? t("home.featured.salePercent", { percent: p.saleDiscountPercent }) : t("home.featured.sale"))}
                   </span>
                 )}
                 <div style={{ width: "100%", height: "180px", overflow: "hidden", borderBottom: "1px solid hsl(var(--border-hsl))", backgroundColor: "white" }}>
@@ -528,10 +546,10 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
                   <span style={{ fontSize: "0.7rem", fontWeight: 700, color: "hsl(var(--muted-hsl))", textTransform: "uppercase" }}>{p.category}</span>
                   <h3 style={{ fontSize: "0.95rem", fontWeight: 700, lineHeight: "1.4" }}>{p.name}</h3>
                   
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto", paddingTop: "0.5rem" }}>
+                  <div className={isFr ? "home-fr-card-foot" : undefined} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto", paddingTop: "0.5rem" }}>
                     <div>
                       <p style={{ fontSize: "0.6rem", color: "hsl(var(--muted-hsl))", textTransform: "uppercase", fontWeight: 600 }}>
-                        {p.salePrice ? (p.saleLabel || "Sale Price") : "Starting from"}
+                        {p.salePrice ? (p.saleLabel || t("home.featured.salePrice")) : t("home.featured.startingFrom")}
                       </p>
                       {p.salePrice ? (
                         <div style={{ display: "flex", flexDirection: "column" }}>
@@ -544,7 +562,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
                         </div>
                       ) : (
                         <p style={{ fontWeight: 800, color: "hsl(var(--accent-hsl))", fontSize: "1rem" }}>
-                          {p.price && p.price !== "$0.00" ? (p.price.includes("$") ? p.price : `$${p.price}`) : "Select Options"} {p.price && p.price !== "$0.00" ? "CAD" : ""}
+                          {p.price && p.price !== "$0.00" ? (p.price.includes("$") ? p.price : `$${p.price}`) : t("home.featured.selectOptions")} {p.price && p.price !== "$0.00" ? "CAD" : ""}
                         </p>
                       )}
                     </div>
@@ -553,7 +571,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
                       padding: "0.4rem 0.8rem",
                       borderRadius: "var(--radius-sm)"
                     }}>
-                      Configure
+                      {t("home.featured.configure")}
                     </Link>
                   </div>
                 </div>
@@ -567,9 +585,9 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
       <section style={{ padding: "5rem 1.5rem", backgroundColor: "hsl(var(--secondary-hsl) / 0.15)" }}>
         <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
           <div style={{ textAlign: "center", marginBottom: "3rem" }}>
-            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.15em", color: "hsl(var(--accent-hsl))" }}>How It Works</span>
+            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.15em", color: "hsl(var(--accent-hsl))" }}>{t("home.how.eyebrow")}</span>
             <h2 style={{ fontSize: "2rem", fontWeight: 800, marginTop: "0.25rem", color: "hsl(var(--primary-hsl))" }}>
-              From Configuration to Checkout in Minutes
+              {t("home.how.title")}
             </h2>
           </div>
 
@@ -578,9 +596,9 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
               <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--primary-hsl))", color: "white", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, lineHeight: 1, fontWeight: 800, fontSize: "0.95rem" }}>
                 1
               </div>
-              <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>Choose Your Product</h3>
+              <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>{t("home.how.s1Title")}</h3>
               <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.85rem", lineHeight: "1.6" }}>
-                Browse 60+ print products and custom apparel. Filter by category, size, or turnaround speed.
+                {t("home.how.s1Body")}
               </p>
             </div>
 
@@ -588,9 +606,9 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
               <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--primary-hsl))", color: "white", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, lineHeight: 1, fontWeight: 800, fontSize: "0.95rem" }}>
                 2
               </div>
-              <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>Configure & Preview</h3>
+              <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>{t("home.how.s2Title")}</h3>
               <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.85rem", lineHeight: "1.6" }}>
-                Select your size, material, and quantity, then upload print ready artwork and preview your order.
+                {t("home.how.s2Body")}
               </p>
             </div>
 
@@ -598,9 +616,9 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
               <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--primary-hsl))", color: "white", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, lineHeight: 1, fontWeight: 800, fontSize: "0.95rem" }}>
                 3
               </div>
-              <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>Checkout Instantly</h3>
+              <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>{t("home.how.s3Title")}</h3>
               <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.85rem", lineHeight: "1.6" }}>
-                See live wholesale pricing as you configure. Pay securely and your order is confirmed right away.
+                {t("home.how.s3Body")}
               </p>
             </div>
 
@@ -608,9 +626,9 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
               <div style={{ width: "32px", height: "32px", borderRadius: "50%", backgroundColor: "hsl(var(--primary-hsl))", color: "white", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, lineHeight: 1, fontWeight: 800, fontSize: "0.95rem" }}>
                 4
               </div>
-              <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>We Print & Ship</h3>
+              <h3 style={{ fontSize: "1.1rem", fontWeight: 700 }}>{t("home.how.s4Title")}</h3>
               <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.85rem", lineHeight: "1.6" }}>
-                Your order enters production immediately with our Ontario production partners. Free shipping in the GTA on eligible orders.
+                {t("home.how.s4Body")}
               </p>
             </div>
           </div>
@@ -623,22 +641,15 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "4rem", alignItems: "center" }} className="why-grid">
             <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
               <h2 style={{ fontSize: "2rem", fontWeight: 800, color: "hsl(var(--primary-hsl))", letterSpacing: "-0.02em" }}>
-                Why GTA Businesses Order From Apex Workwear
+                {t("home.why.title")}
               </h2>
               <p style={{ color: "hsl(var(--foreground-hsl) / 0.85)", lineHeight: "1.7", fontSize: "0.95rem" }}>
-                Apex Workwear connects you directly to wholesale print and apparel pricing. Configure your product, see live pricing, and place your order online in minutes. No quote requests. No waiting on hold.
+                {t("home.why.body")}
               </p>
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-              {[
-                "60+ print products, plus custom apparel",
-                "Zero order minimums on select items",
-                "Next day turnaround on eligible orders",
-                "Wholesale trade pricing, mapped dynamically",
-                "Proudly finished in Ontario production facilities",
-                "Free shipping in the GTA on eligible orders"
-              ].map((item, idx) => (
+              {["p1", "p2", "p3", "p4", "p5", "p6"].map((k) => t(`home.why.${k}`)).map((item, idx) => (
                 <div key={idx} style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
                   <div style={{
                     width: "24px",
@@ -667,13 +678,13 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
       <section style={{ padding: "4rem 1.5rem", borderTop: "1px solid hsl(var(--border-hsl))" }}>
         <div style={{ maxWidth: "800px", margin: "0 auto", textAlign: "center" }}>
           <h2 style={{ fontSize: "1.5rem", fontWeight: 800, color: "hsl(var(--primary-hsl))", marginBottom: "1rem" }}>
-            Print & Apparel Products for Every GTA Business
+            {t("home.seo.title")}
           </h2>
           <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.85rem", lineHeight: "1.8", marginBottom: "1rem" }}>
-            At Apex Workwear, we supply print and apparel products to businesses across the Greater Toronto Area. Our catalogue covers business cards, letterhead, and NCR forms for everyday office use, flyers, brochures, and postcards for marketing campaigns, coroplast yard signs, vinyl banners, and aluminum signage for storefronts and job sites, and labels, stickers, and packaging for product lines. We also produce custom apparel, including t-shirts, hoodies, and hats, with embroidery, DTF, and screen printing available.
+            {t("home.seo.body")}
           </p>
           <p style={{ color: "hsl(var(--primary-hsl))", fontSize: "0.85rem", fontWeight: 700 }}>
-            Configure your specifications, see wholesale pricing instantly, and check out online. No quote requests. No waiting for a callback.
+            {t("home.seo.cta")}
           </p>
         </div>
       </section>
@@ -682,12 +693,12 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
       <section style={{ padding: "5rem 1.5rem", backgroundColor: "white", borderTop: "1px solid hsl(var(--border-hsl))" }}>
         <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
           <div style={{ textAlign: "center", marginBottom: "3.5rem" }}>
-            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.15em", color: "hsl(var(--accent-hsl))" }}>Reviews</span>
+            <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.15em", color: "hsl(var(--accent-hsl))" }}>{t("home.reviews.eyebrow")}</span>
             <h2 style={{ fontSize: "2rem", fontWeight: 800, marginTop: "0.25rem", color: "hsl(var(--primary-hsl))" }}>
-              Trusted by GTA Small Businesses
+              {t("home.reviews.title")}
             </h2>
             <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.95rem", marginTop: "0.5rem" }}>
-              See why Toronto developers, real estate agents, and local shops print with Apex.
+              {t("home.reviews.sub")}
             </p>
           </div>
 
@@ -696,34 +707,34 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
               {
                 text: "Ordering business cards online used to require emailing files back and forth. With Apex Workwear's new storefront, I simply selected 16pt cardstock with UV gloss, saw the instant price, uploaded my PDF, and checked out. They arrived in Mississauga two days later. Unbeatable turnaround.",
                 author: "Liam K.",
-                role: "GTA Real Estate Agent"
+                role: t("home.reviews.role1")
               },
               {
                 text: "We needed custom coroplast lawn signs for our landscaping business. The instant shipping estimate to Scarborough was accurate and the pricing was much better than our previous local shop. The checkout was seamless.",
                 author: "Sophia M.",
-                role: "GreenSpace Ltd. Owner"
+                role: t("home.reviews.role2")
               },
               {
                 text: "Our staff hoodies were exactly what we needed for the winter season. Embroidered logos, fast turnaround, and shipped right to our office in Toronto.",
                 author: "Priya D.",
-                role: "Operations Manager"
+                role: t("home.reviews.role3")
               },
               {
                 text: "We ordered vinyl banners and window decals for our new Brampton location. The instant pricing made budgeting easy, and everything arrived within days.",
                 author: "Marcus T.",
-                role: "Retail Owner"
+                role: t("home.reviews.role4")
               }
-            ].map((t, idx) => (
+            ].map((r, idx) => (
               <div key={idx} className="card" style={{ padding: "1.75rem 1.5rem", display: "flex", flexDirection: "column", gap: "1rem", border: "1px solid hsl(var(--border-hsl))", backgroundColor: "white" }}>
                 <div style={{ display: "flex", gap: "0.05rem", color: "#f59e0b" }}>
                   {[...Array(5)].map((_, i) => <Star key={i} size={14} fill="currentColor" />)}
                 </div>
                 <p style={{ fontStyle: "italic", fontSize: "0.85rem", color: "hsl(var(--foreground-hsl) / 0.85)", lineHeight: "1.6" }}>
-                  "{t.text}"
+                  &quot;{r.text}&quot;
                 </p>
                 <div style={{ marginTop: "auto", paddingTop: "0.5rem" }}>
-                  <p style={{ fontWeight: 700, fontSize: "0.9rem" }}>{t.author}</p>
-                  <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>{t.role}</p>
+                  <p style={{ fontWeight: 700, fontSize: "0.9rem" }}>{r.author}</p>
+                  <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>{r.role}</p>
                 </div>
               </div>
             ))}
@@ -736,23 +747,12 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
         <div style={{ maxWidth: "800px", margin: "0 auto" }}>
           <div style={{ textAlign: "center", marginBottom: "3rem" }}>
             <h2 style={{ fontSize: "2rem", fontWeight: 800, color: "hsl(var(--primary-hsl))" }}>
-              Frequently Asked Questions
+              {t("home.faq.title")}
             </h2>
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-            {[
-              { q: "What types of products do you offer?", a: "We offer 60+ print products, including business cards, flyers, signage, labels, and packaging, plus custom apparel like t-shirts, hoodies, and hats with embroidery, DTF, or screen printing available." },
-              { q: "Is there a minimum order?", a: "No. Most products have zero order minimums. Order one piece or several thousand." },
-              { q: "How does online configuration work?", a: "Choose your product, select size, material, and quantity, then upload your artwork. Pricing updates instantly as you configure. No quote request needed." },
-              { q: "Do you offer bulk or wholesale pricing?", a: "Yes. Our pricing is mapped directly to wholesale trade rates, so larger orders get better per unit pricing automatically." },
-              { q: "How fast is turnaround?", a: "Most products ship within one to two business days. Select items like flyers and brochures offer same day options." },
-              { q: "Where do you ship?", a: "We ship across the Greater Toronto Area and Ontario wide, with free shipping on eligible orders in the GTA." },
-              { q: "Can I use my own design?", a: "Yes. Upload print ready artwork during checkout, or contact us for design assistance." },
-              { q: "Can I see a proof before printing?", a: "Yes. Digital proofs are available before your order enters production." },
-              { q: "Do you offer custom or contractor pricing?", a: "Yes. For high volume or recurring orders, contact our team for custom contract pricing." },
-              { q: "Where are my products printed?", a: "All orders are finished locally at our Ontario production partners." }
-            ].map((faq, idx) => {
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => ({ q: t(`home.faq.q${n}`), a: t(`home.faq.a${n}`) })).map((faq, idx) => {
               const isOpen = activeFaq === idx;
               return (
                 <div key={idx} style={{
@@ -814,7 +814,7 @@ export default function HomeClient({ categories, featuredProducts = [], apparel 
           color: white !important;
           border-color: transparent !important;
         }
-      `}</style>
+      ${isFr ? FR_CSS : ""}`}</style>
     </div>
   );
 }

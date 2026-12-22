@@ -14,9 +14,9 @@ import ApparelCard from "@/components/ApparelCard";
 import { MainCategoryTracker, SafeCategoryImage } from "@/components/MainCategoryTracker";
 import { jsonLdString } from "@/lib/seo-server";
 import { landingJsonLd } from "@/lib/landing-pages";
+import { getT } from "@/lib/i18n/server";
+import { decorationChipsFor, faqShellFor } from "@/lib/main-category-config.fr";
 import {
-  APPAREL_DECORATION_CHIPS,
-  FAQ_SHELL,
   GOOGLE_RATING,
   GOOGLE_REVIEW_COUNT,
   GOOGLE_REVIEWS_URL,
@@ -35,7 +35,7 @@ const TRUST_ICONS = {
 
 const money = (n) => `$${Number(n).toFixed(2)}`;
 
-function Stars({ label = "5 out of 5 stars" }) {
+function Stars({ label = "5 out of 5 stars" }) { // i18n-ignore (callers pass t("landing.stars"))
   return (
     <span style={{ display: "inline-flex", gap: "2px", alignItems: "center" }} role="img" aria-label={label}>
       {[0, 1, 2, 3, 4].map((i) => (
@@ -47,7 +47,7 @@ function Stars({ label = "5 out of 5 stars" }) {
   );
 }
 
-function ProductCard({ product, eager = false }) {
+function ProductCard({ product, eager = false, t }) {
   const displayPrice = product.salePrice || product.price || null;
   const isPopular = SHOW_MOST_POPULAR_BADGE && product.mostPopular;
 
@@ -82,7 +82,7 @@ function ProductCard({ product, eager = false }) {
               boxShadow: "0 2px 6px rgba(249,112,21,.35)",
             }}
           >
-            Most popular
+            {t("landing.mostPopular")}
           </span>
         )}
         <SafeCategoryImage src={product.image} alt={product.name} width={600} height={600} priority={eager} />
@@ -99,7 +99,7 @@ function ProductCard({ product, eager = false }) {
             href={product.href}
             className="mcp-card-link"
             data-product-id={product.id}
-            data-product-name={product.name}
+            data-product-name={product.nameEn || product.name}
             data-product-price={displayPrice || 0}
             style={{ textDecoration: "none", color: "inherit" }}
           >
@@ -120,21 +120,21 @@ function ProductCard({ product, eager = false }) {
           <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.15 }}>
             {displayPrice ? (
               <>
-                <span style={{ fontSize: "11.5px", color: "#64748B" }}>From</span>
+                <span style={{ fontSize: "11.5px", color: "#64748B" }}>{t("landing.from")}</span>
                 <b style={{ fontSize: "18px", fontWeight: 800, color: "#0F172A" }}>{money(displayPrice)}</b>
               </>
             ) : (
-              <span style={{ fontSize: "13px", fontWeight: 700, color: "#64748B" }}>Instant quote</span>
+              <span style={{ fontSize: "13px", fontWeight: 700, color: "#64748B" }}>{t("landing.instantQuote")}</span>
             )}
           </span>
           <Link
             href={product.href}
             className="mcp-buy"
             data-product-id={product.id}
-            data-product-name={product.name}
+            data-product-name={product.nameEn || product.name}
             data-product-price={displayPrice || 0}
           >
-            Customize
+            {t("landing.customize")}
           </Link>
         </div>
       </div>
@@ -147,16 +147,17 @@ function ProductCard({ product, eager = false }) {
  * (lib/apparel-browse.js apparelCardsById). Print keeps this page's own card. ProductCard is only a
  * safety net for apparel if the apparel list could not be read at all.
  */
-function Card({ product, eager, apparelCards }) {
+function Card({ product, eager, apparelCards, t }) {
   const card = apparelCards?.get(String(product.id));
-  if (!card) return <ProductCard product={product} eager={eager} />;
+  if (!card) return <ProductCard product={product} eager={eager} t={t} />;
   const price = card._price?.hasTierDeal ? card._price.bestPrice : card._price?.regularPrice;
   return (
     <ApparelCard
       product={card}
+      t={t}
       eager={eager}
       sizes="(max-width: 760px) 50vw, (max-width: 1100px) 25vw, 200px"
-      linkProps={{ "data-product-id": product.id, "data-product-name": product.name, "data-product-price": price || 0 }}
+      linkProps={{ "data-product-id": product.id, "data-product-name": product.nameEn || card.nameEn || product.name, "data-product-price": price || 0 }}
     />
   );
 }
@@ -165,7 +166,11 @@ function Card({ product, eager, apparelCards }) {
  * page: lib/landing-pages.js. apparelCards (apparel pages): Map id -> shop card fields
  * (lib/apparel-browse.js), so apparel products show the same card as the category shop.
  */
-export default function MainCategoryPage({ page, apparelCards = null }) {
+export default async function MainCategoryPage({ page, apparelCards = null }) {
+  const t = await getT();
+  const FAQ_SHELL = faqShellFor(t.lang);
+  const APPAREL_DECORATION_CHIPS = decorationChipsFor(t.lang);
+  const starsLabel = t("landing.stars");
   const isApparel = page.kind === "apparel";
   const tileCount = page.sections.length;
   const tileGridClass =
@@ -299,6 +304,14 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
 
         .mcp-mbar { display: none; }
 
+        /* French copy is ~25% longer: balanced headings, buttons and labels may wrap (English unchanged). */
+        .mcp-root:lang(fr) h1, .mcp-root:lang(fr) h2, .mcp-root:lang(fr) h3 { text-wrap: balance; overflow-wrap: break-word; }
+        .mcp-root:lang(fr) .mcp-cta, .mcp-root:lang(fr) .mcp-ghost, .mcp-root:lang(fr) .mcp-buy,
+        .mcp-root:lang(fr) .mcp-subbtn, .mcp-root:lang(fr) .mcp-rel, .mcp-root:lang(fr) .mcp-viewall { white-space: normal; text-align: center; max-width: 100%; }
+        .mcp-root:lang(fr) .mcp-cta, .mcp-root:lang(fr) .mcp-ghost { padding-top: 8px; padding-bottom: 8px; }
+        .mcp-root:lang(fr) section h3 { white-space: normal !important; min-width: 0; }
+        .mcp-root:lang(fr) .mcp-mbar .mcp-cta { min-width: 0; }
+
         @media (max-width: 1100px) {
           .mcp-pg, .mcp-pg6 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
           .mcp-tg, .mcp-tg5, .mcp-tg4 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -333,8 +346,8 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
           <div className="mcp-in" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "48px", paddingTop: "56px", paddingBottom: "40px" }}>
             <div style={{ flex: "1 1 480px", minWidth: 0 }}>
               {/* Breadcrumb */}
-              <nav aria-label="Breadcrumb" style={{ margin: "0 0 22px", fontSize: "13.5px", color: "#9AA3B8" }}>
-                <Link href="/" style={{ color: "#9AA3B8", textDecoration: "none" }}>Home</Link>
+              <nav aria-label={t("landing.breadcrumb")} style={{ margin: "0 0 22px", fontSize: "13.5px", color: "#9AA3B8" }}>
+                <Link href="/" style={{ color: "#9AA3B8", textDecoration: "none" }}>{t("common.home")}</Link>
                 {(page.crumbs && page.crumbs.length > 0 ? page.crumbs : [{ name: page.name, href: page.path }]).map((crumb, idx, arr) => (
                   <span key={crumb.href || crumb.name}>
                     <span style={{ opacity: 0.5, margin: "0 8px" }}>/</span>
@@ -385,15 +398,15 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
               {/* Rating line */}
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px 18px", fontSize: "14.5px", color: "#C3CADA" }}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-                  <Stars />
-                  <span><b style={{ color: "#FFFFFF" }}>{GOOGLE_RATING}</b> on Google</span>
+                  <Stars label={starsLabel} />
+                  <span><b style={{ color: "#FFFFFF" }}>{GOOGLE_RATING}</b> {t("landing.onGoogle")}</span>
                 </span>
                 <span style={{ opacity: 0.35 }} aria-hidden="true">|</span>
-                <span>{GOOGLE_REVIEW_COUNT} reviews</span>
+                <span>{t("landing.reviewsCount", { count: GOOGLE_REVIEW_COUNT })}</span>
                 {page.minPrice != null && (
                   <>
                     <span style={{ opacity: 0.35 }} aria-hidden="true">|</span>
-                    <span>Starting at <b style={{ color: "#FFFFFF" }}>{money(page.minPrice)}</b></span>
+                    <span>{t("landing.startingAt")} <b style={{ color: "#FFFFFF" }}>{money(page.minPrice)}</b></span>
                   </>
                 )}
               </div>
@@ -458,7 +471,7 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
 
                 {/* 2b. Decoration Chips (Apparel only) */}
                 {page.decorationChips && (
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }} aria-label="Decoration methods">
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }} aria-label={t("landing.decorationMethods")}>
                     {APPAREL_DECORATION_CHIPS.map((chip) => (
                       <span
                         key={chip.label}
@@ -496,7 +509,7 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
                     <div style={{ padding: "14px 16px 16px", display: "flex", flexDirection: "column", gap: "4px" }}>
                       <span style={{ fontWeight: 700, fontSize: "16px", lineHeight: 1.25 }}>{sec.name}</span>
                       <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13.5px", color: "#64748B" }}>
-                        <span>{sec.minPrice != null ? `From ${money(sec.minPrice)}` : `${sec.totalCount} options`}</span>
+                        <span>{sec.minPrice != null ? t("landing.fromPrice", { price: money(sec.minPrice) }) : t("landing.optionsCount", { count: sec.totalCount })}</span>
                         <span style={{ color: "#0F172A", display: "inline-flex" }}>
                           <ArrowRight size={16} strokeWidth={2} aria-hidden="true" />
                         </span>
@@ -529,17 +542,17 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
                   </div>
                   <div style={{ flex: "0 1 auto", maxWidth: "100%", minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "7px 12px", borderRadius: "8px", background: "#FFFFFF", border: "1px solid #E2E8F0", fontSize: "13.5px", fontWeight: 600, color: "#64748B" }}>
-                      {sec.totalCount} {sec.totalCount === 1 ? "option" : "options"}
+                      {t("landing.optionsCount", { count: sec.totalCount })}
                       {sec.minPrice != null && (
                         <>
-                          {" · from "}
+                          {t("landing.fromSep")}
                           <b style={{ color: "#0F172A" }}>{money(sec.minPrice)}</b>
                         </>
                       )}
                     </span>
                     {sec.href && sec.href !== page.path && (
                       <Link href={sec.href} className="mcp-subbtn" style={{ padding: "7px 13px", fontSize: "13px" }}>
-                        View {sec.name}
+                        {t("landing.viewName", { name: sec.name })}
                         <ArrowRight size={13} strokeWidth={2} aria-hidden="true" />
                       </Link>
                     )}
@@ -557,11 +570,11 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
                           </h3>
                           <span style={{ flex: "1 1 40px", height: "1px", background: "#E2E8F0" }} />
                           <span style={{ fontSize: "13px", color: "#64748B", whiteSpace: "nowrap" }}>
-                            {(sg.totalCount ?? sg.products.length)} {(sg.totalCount ?? sg.products.length) === 1 ? "option" : "options"}
+                            {t("landing.optionsCount", { count: sg.totalCount ?? sg.products.length })}
                           </span>
                           {sg.href && sg.href !== page.path && (
                             <Link href={sg.href} className="mcp-subbtn">
-                              View {sg.name}
+                              {t("landing.viewName", { name: sg.name })}
                               <ArrowRight size={13} strokeWidth={2} aria-hidden="true" />
                             </Link>
                           )}
@@ -569,7 +582,7 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
                       )}
                       <div className={productGridClass}>
                         {sg.products.map((p, pIdx) => (
-                          <Card key={p.id} product={p} apparelCards={isApparel ? apparelCards : null} eager={secIdx === 0 && sgIdx === 0 && pIdx < 4} />
+                          <Card key={p.id} product={p} apparelCards={isApparel ? apparelCards : null} t={t} eager={secIdx === 0 && sgIdx === 0 && pIdx < 4} />
                         ))}
                       </div>
                     </div>
@@ -578,7 +591,7 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
                   <div style={{ marginBottom: "20px" }}>
                     <div className={productGridClass}>
                       {sec.products.map((p, pIdx) => (
-                        <Card key={p.id} product={p} apparelCards={isApparel ? apparelCards : null} eager={secIdx === 0 && pIdx < 4} />
+                        <Card key={p.id} product={p} apparelCards={isApparel ? apparelCards : null} t={t} eager={secIdx === 0 && pIdx < 4} />
                       ))}
                     </div>
                   </div>
@@ -588,7 +601,7 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
                 {sec.viewAllHref && (
                   <div style={{ marginTop: "20px", display: "flex", justifyContent: "center" }}>
                     <Link href={sec.viewAllHref} className="mcp-viewall">
-                      View all {sec.totalCount} {sec.name.toLowerCase()}
+                      {t("landing.viewAll", { count: sec.totalCount, name: sec.name.toLowerCase() })}
                       <ArrowRight size={16} strokeWidth={2} aria-hidden="true" />
                     </Link>
                   </div>
@@ -599,19 +612,19 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
         })}
 
         {/* 4. Reviews Band (Dark Navy) */}
-        <section style={{ background: "#14122B", padding: "60px 0" }} aria-label="Customer Google Reviews">
+        <section style={{ background: "#14122B", padding: "60px 0" }} aria-label={t("landing.reviewsLabel")}>
           <div className="mcp-in" style={{ display: "flex", flexWrap: "wrap", gap: "40px", alignItems: "stretch" }}>
             <div style={{ flex: "0 1 260px", display: "flex", flexDirection: "column", justifyContent: "center", gap: "10px", color: "#FFFFFF" }}>
               <span style={{ fontSize: "76px", lineHeight: 1, fontWeight: 800, letterSpacing: "-2px" }}>{GOOGLE_RATING}</span>
-              <Stars />
-              <span style={{ fontSize: "15px", color: "#C3CADA" }}>from {GOOGLE_REVIEW_COUNT} Google reviews</span>
+              <Stars label={starsLabel} />
+              <span style={{ fontSize: "15px", color: "#C3CADA" }}>{t("landing.fromGoogleReviews", { count: GOOGLE_REVIEW_COUNT })}</span>
               <a
                 href={GOOGLE_REVIEWS_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{ color: "#FB923C", fontWeight: 600, fontSize: "14.5px", textDecoration: "none" }}
               >
-                Read all reviews
+                {t("landing.readAllReviews")}
               </a>
             </div>
 
@@ -631,12 +644,12 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
                     gap: "14px",
                   }}
                 >
-                  <Stars />
+                  <Stars label={starsLabel} />
                   <blockquote style={{ margin: 0, fontSize: "16px", lineHeight: 1.6, color: "#E3E7F0" }}>
                     &ldquo;{quote}&rdquo;
                   </blockquote>
                   <figcaption style={{ marginTop: "auto", fontSize: "13.5px", color: "#9AA3B8" }}>
-                    Google review
+                    {t("landing.googleReview")}
                   </figcaption>
                 </figure>
               ))}
@@ -718,7 +731,7 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
                             color: "#0F172A",
                           }}
                         >
-                          Continue reading
+                          {t("landing.continueReading")}
                         </summary>
                         <div style={{ marginTop: "8px" }}>
                           {restArticle.map((sec) => (
@@ -744,8 +757,8 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
 
                 {/* Related categories */}
                 {page.related && page.related.length > 0 && (
-                  <nav aria-label="Related categories" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px", marginTop: "40px", paddingTop: "28px", borderTop: "1px solid #E2E8F0" }}>
-                    <span style={{ fontSize: "14px", fontWeight: 600, color: "#64748B", marginRight: "6px" }}>Related categories</span>
+                  <nav aria-label={t("landing.relatedCategories")} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px", marginTop: "40px", paddingTop: "28px", borderTop: "1px solid #E2E8F0" }}>
+                    <span style={{ fontSize: "14px", fontWeight: 600, color: "#64748B", marginRight: "6px" }}>{t("landing.relatedCategories")}</span>
                     {page.related.map((rel) => (
                       <Link key={rel.href} href={rel.href} className="mcp-rel">
                         {rel.name}
@@ -781,7 +794,7 @@ export default function MainCategoryPage({ page, apparelCards = null }) {
         <a
           href={PHONE_HREF}
           className="mcp-buy"
-          aria-label={`Call ${PHONE_DISPLAY}`}
+          aria-label={t("landing.call", { phone: PHONE_DISPLAY })}
           style={{ width: "50px", minHeight: "50px", padding: 0 }}
         >
           <Phone size={18} strokeWidth={2} aria-hidden="true" />

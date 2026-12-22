@@ -6,9 +6,11 @@
 
 import { useState } from "react";
 import { OptionGroup, QuantityPicker, SimpleListPicker } from "@/components/product-options/ProductOptions";
+import { useT } from "@/components/I18nProvider";
 import { isBlockedCombination, parseInches, shapeValue } from "@/lib/roll-labels";
 
 function SizeInput({ id, label, value, onChange, error, size }) {
+  const t = useT();
   // Keep what the customer types (e.g. "2." or "1 1/2") while it is being typed.
   const [text, setText] = useState(value ?? "");
   const [seen, setSeen] = useState(value);
@@ -39,18 +41,19 @@ function SizeInput({ id, label, value, onChange, error, size }) {
             if (Number.isFinite(n)) setText(String(Math.round(n * 1000) / 1000));
           }}
         />
-        <span className="rl-size-unit" aria-hidden>in</span>
+        <span className="rl-size-unit" aria-hidden>{t("options.roll.inchUnit")}</span>
       </span>
       {error ? (
         <span id={`${id}-error`} className="rl-size-error" role="alert">{error}</span>
       ) : (
-        <span id={`${id}-hint`} className="rl-size-hint">{size.min}&quot; to {size.max}&quot;</span>
+        <span id={`${id}-hint`} className="rl-size-hint">{t("options.roll.sizeRange", { min: size.min, max: size.max })}</span>
       )}
     </label>
   );
 }
 
 export default function RollLabelOptions({ model, value, onChange, issues = {} }) {
+  const t = useT();
   const shape = shapeValue(model, value);
   const stockGroup = model.groups.find((g) => g.supplierName === "stock");
   const colorGroup = model.groups.find((g) => g.supplierName === "color");
@@ -81,17 +84,17 @@ export default function RollLabelOptions({ model, value, onChange, issues = {} }
 
   const sizeBlock = shape === "circle" && model.diameter ? (
     <SimpleListPicker
-      group={{ key: model.diameter.key, label: "Diameter", options: model.diameter.options }}
+      group={{ key: model.diameter.key, label: t("options.roll.diameter"), options: model.diameter.options }}
       value={value?.[model.diameter.key]}
       onChange={onChange}
     />
   ) : model.hasWidthLength && shape ? (
     <fieldset className="po-group">
-      <legend className="po-label">Size (inches)</legend>
+      <legend className="po-label">{t("options.roll.sizeInches")}</legend>
       <div className="rl-size-row">
         <SizeInput
           id="rl-width"
-          label={shape === "square" ? "Width & height" : "Width"}
+          label={shape === "square" ? t("options.roll.widthHeight") : t("options.roll.width")}
           value={value?.width}
           size={model.size}
           error={issues.width}
@@ -103,7 +106,7 @@ export default function RollLabelOptions({ model, value, onChange, issues = {} }
         {shape !== "square" && (
           <>
             <span className="rl-size-x" aria-hidden>×</span>
-            <SizeInput id="rl-length" label="Height" value={value?.length} size={model.size} error={issues.length} onChange={(v) => onChange("length", v)} />
+            <SizeInput id="rl-length" label={t("options.roll.height")} value={value?.length} size={model.size} error={issues.length} onChange={(v) => onChange("length", v)} />
           </>
         )}
       </div>
@@ -120,7 +123,7 @@ export default function RollLabelOptions({ model, value, onChange, issues = {} }
         } else if (group.supplierName === "stock") {
           control = (
             <>
-              <SimpleListPicker group={group} value={value?.[group.key]} onChange={changeStock} />
+              <SimpleListPicker group={group} value={value?.[group.key]} onChange={changeStock} localize />
               {stockInfo?.best_uses && <p className="po-note rl-stock-note">{stockInfo.best_uses}</p>}
             </>
           );

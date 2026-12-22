@@ -7,7 +7,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ChevronRight, ChevronDown } from "lucide-react";
-import { APPAREL_AUDIENCES, APPAREL_DEPARTMENTS, APPAREL_SHOP_BY, COLOR_FAMILIES, TAXONOMY_VERSION, getTaxonomyTop } from "@/lib/apparel-taxonomy";
+import { APPAREL_AUDIENCES, APPAREL_DEPARTMENTS, APPAREL_SHOP_BY, COLOR_FAMILIES, TAXONOMY_VERSION, getTaxonomyTop, localName } from "@/lib/apparel-taxonomy";
+import { useLang, useT } from "@/components/I18nProvider";
 
 let countsCache = null; // shared by every menu on the page; fetched once
 let countsPromise = null;
@@ -45,32 +46,36 @@ const shopHref = ({ category, audience, color, isNew } = {}) => {
   return q.length ? `/apparel?${q.join("&")}` : "/apparel";
 };
 
+// Names are shown in the visitor's language (nameFr in lib/apparel-taxonomy.js); ids and links stay English.
 function useMenuData() {
   const counts = useMenuCounts();
+  const lang = useLang();
+  const t = useT();
   // null = counts unknown (still loading or unavailable): show everything as a link.
   const n = (key) => (counts ? counts[key] || 0 : null);
-  const item = (key, name, extra = {}) => ({ key, name, count: n(key), href: shopHref({ category: key }), ...extra });
+  const item = (key, node, extra = {}) => ({ key, name: localName(node, lang), count: n(key), href: shopHref({ category: key }), ...extra });
   const dept = (top) => ({
     id: top.id,
-    name: top.name,
+    name: localName(top, lang),
     count: n(top.id),
     href: shopHref({ category: top.id }),
-    children: top.children.map((sub) => item(`${top.id}/${sub.id}`, sub.name, {
-      children: (sub.children || []).map((leaf) => item(`${top.id}/${sub.id}/${leaf.id}`, leaf.name)),
+    children: top.children.map((sub) => item(`${top.id}/${sub.id}`, sub, {
+      children: (sub.children || []).map((leaf) => item(`${top.id}/${sub.id}/${leaf.id}`, leaf)),
     })),
   });
   return {
     departments: APPAREL_DEPARTMENTS.map(dept),
     audiences: APPAREL_AUDIENCES.map((a) => ({
       ...a,
+      name: localName(a, lang),
       count: n(`aud:${a.id}`),
       href: shopHref({ audience: a.id }),
-      children: a.depts.map((d) => ({ key: d, name: getTaxonomyTop(d)?.name, count: n(`aud:${a.id}|${d}`), href: shopHref({ audience: a.id, category: d }) })),
+      children: a.depts.map((d) => ({ key: d, name: localName(getTaxonomyTop(d), lang), count: n(`aud:${a.id}|${d}`), href: shopHref({ audience: a.id, category: d }) })),
     })),
     shopBy: {
-      isNew: { name: "What's New", count: n("new"), href: shopHref({ isNew: true }) },
+      isNew: { name: t("nav.apparel.whatsNew"), count: n("new"), href: shopHref({ isNew: true }) },
       groups: APPAREL_SHOP_BY.map(dept),
-      colors: COLOR_FAMILIES.map((f) => ({ ...f, count: n(`color:${f.id}`), href: shopHref({ color: f.id }) })),
+      colors: COLOR_FAMILIES.map((f) => ({ ...f, name: localName(f, lang), count: n(`color:${f.id}`), href: shopHref({ color: f.id }) })),
     },
   };
 }
@@ -79,8 +84,9 @@ const isEmpty = (x) => x.count === 0;
 
 /** A link, or dimmed text when nothing is in it yet. */
 function MenuLink({ item, className, onNavigate, children }) {
+  const t = useT();
   if (isEmpty(item)) {
-    return <span className={`${className} is-empty`} title="Coming soon">{children}</span>;
+    return <span className={`${className} is-empty`} title={t("nav.apparel.comingSoon")}>{children}</span>;
   }
   return <Link href={item.href} className={className} onClick={onNavigate}>{children}</Link>;
 }
@@ -96,13 +102,21 @@ function Card({ item, onNavigate, solo = false }) {
 }
 
 /** One department: categories with subcategories as columns, the rest as cards. */
+/** "Shop all tops" (English lower-cases the name, as before; French keeps it as is). */
+function useShopAll() {
+  const t = useT();
+  const lang = useLang();
+  return (name) => t("nav.apparel.shopAll", { name: lang === "fr-CA" ? name : name.toLowerCase() });
+}
+
 function DeptView({ dept, onNavigate }) {
+  const shopAll = useShopAll();
   const hasGroups = dept.children.some((c) => c.children.length);
   return (
     <>
       <div className="amp-head">
         <h3>{dept.name}</h3>
-        <Link href={dept.href} onClick={onNavigate}>Shop all {dept.name.toLowerCase()} <ArrowRight size={14} /></Link>
+        <Link href={dept.href} onClick={onNavigate}>{shopAll(dept.name)} <ArrowRight size={14} /></Link>
       </div>
       {hasGroups ? (
         <div className="amp-columns">
@@ -131,9 +145,10 @@ function DeptView({ dept, onNavigate }) {
 }
 
 function GenderView({ audiences, onNavigate }) {
+  const t = useT();
   return (
     <>
-      <div className="amp-head"><h3>Shop by gender &amp; age</h3></div>
+      <div className="amp-head"><h3>{t("nav.apparel.shopByGenderAge")}</h3></div>
       <div className="amp-cards amp-cards-3">
         {audiences.map((a) => (
           <div key={a.id} className={`amp-aud${isEmpty(a) ? " is-empty" : ""}`}>
@@ -153,9 +168,10 @@ function GenderView({ audiences, onNavigate }) {
 }
 
 function ShopByView({ shopBy, onNavigate }) {
+  const t = useT();
   return (
     <>
-      <div className="amp-head"><h3>More ways to shop</h3></div>
+      <div className="amp-head"><h3>{t("nav.apparel.moreWays")}</h3></div>
       <div className="amp-columns">
         <div className="amp-block"><Card item={shopBy.isNew} onNavigate={onNavigate} solo /></div>
         {shopBy.groups.map((g) => (
@@ -173,7 +189,7 @@ function ShopByView({ shopBy, onNavigate }) {
           </div>
         ))}
         <div className="amp-block">
-          <span className="amp-group-title">Color</span>
+          <span className="amp-group-title">{t("nav.apparel.color")}</span>
           <div className="amp-swatches">
             {shopBy.colors.map((c) => (
               <MenuLink key={c.id} item={c} className="amp-swatch" onNavigate={onNavigate}>
@@ -190,18 +206,19 @@ function ShopByView({ shopBy, onNavigate }) {
 
 export default function ApparelMegaPanel({ onNavigate }) {
   const { departments, audiences, shopBy } = useMenuData();
+  const t = useT();
   const [active, setActive] = useState(departments[0]?.id);
   const rail = [
     ...departments.map((d) => ({ id: d.id, name: d.name })),
-    { id: "gender", name: "Gender", sep: true },
-    { id: "shop-by", name: "Shop By" },
+    { id: "gender", name: t("nav.apparel.gender"), sep: true },
+    { id: "shop-by", name: t("nav.apparel.shopByTab") },
   ];
   const dept = departments.find((d) => d.id === active);
 
   return (
     <div className="amp">
-      <nav className="amp-rail" aria-label="Shop custom apparel by">
-        <p className="amp-eyebrow">Shop by</p>
+      <nav className="amp-rail" aria-label={t("nav.apparel.shopApparelBy")}>
+        <p className="amp-eyebrow">{t("nav.apparel.shopBy")}</p>
         {rail.map((r) => (
           <div key={r.id}>
             {r.sep && <div className="amp-rail-sep" />}
@@ -219,7 +236,7 @@ export default function ApparelMegaPanel({ onNavigate }) {
           </div>
         ))}
         <Link href="/apparel" className="amp-all" onClick={onNavigate}>
-          All custom apparel <ArrowRight size={14} />
+          {t("nav.apparel.allApparel")} <ArrowRight size={14} />
         </Link>
       </nav>
 
@@ -268,8 +285,11 @@ export default function ApparelMegaPanel({ onNavigate }) {
           color: hsl(var(--foreground-hsl));
           cursor: pointer;
           text-align: left;
+          gap: 0.5rem;
           transition: background 0.15s ease, color 0.15s ease;
         }
+        .amp-rail-item > span { min-width: 0; }
+        .amp-rail-item svg { flex-shrink: 0; }
         .amp-rail-item svg { opacity: 0.35; transition: opacity 0.15s ease, transform 0.15s ease; }
         .amp-rail-item:hover { background: #ffffff; }
         .amp-rail-item.is-active {
@@ -293,12 +313,13 @@ export default function ApparelMegaPanel({ onNavigate }) {
         .amp-body { padding: 1.5rem 1.75rem 1.75rem; animation: fadeIn 0.15s ease-in-out; }
         .amp-head {
           display: flex;
+          flex-wrap: wrap;
           align-items: baseline;
           justify-content: space-between;
-          gap: 1rem;
+          gap: 0.35rem 1rem;
           margin-bottom: 1.1rem;
         }
-        .amp-head h3 { font-size: 1.05rem; font-weight: 800; }
+        .amp-head h3 { font-size: 1.05rem; font-weight: 800; min-width: 0; text-wrap: balance; }
         .amp-head a {
           display: inline-flex;
           align-items: center;
@@ -443,22 +464,24 @@ function MTree({ group, onNavigate }) {
 /** Same menu for the phone drawer: each group opens in place. */
 export function ApparelMobileMenu({ onNavigate }) {
   const { departments, audiences, shopBy } = useMenuData();
+  const t = useT();
+  const shopAll = useShopAll();
   const [open, setOpen] = useState(null);
   const toggle = (id) => setOpen((o) => (o === id ? null : id));
 
   return (
     <div>
       <p style={{ fontSize: "0.75rem", fontWeight: 800, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", marginBottom: "0.35rem" }}>
-        Shop custom apparel by
+        {t("nav.apparel.shopApparelBy")}
       </p>
       <div style={{ paddingLeft: "0.5rem" }}>
         {departments.map((d) => (
           <MSection open={open} onToggle={toggle} key={d.id} id={d.id} name={d.name}>
-            <MLink onNavigate={onNavigate} item={d} style={{ ...sub, fontWeight: 700, color: "hsl(var(--accent-hsl))" }}>Shop all {d.name.toLowerCase()}</MLink>
+            <MLink onNavigate={onNavigate} item={d} style={{ ...sub, fontWeight: 700, color: "hsl(var(--accent-hsl))" }}>{shopAll(d.name)}</MLink>
             <MTree group={d} onNavigate={onNavigate} />
           </MSection>
         ))}
-        <MSection open={open} onToggle={toggle} id="gender" name="Gender">
+        <MSection open={open} onToggle={toggle} id="gender" name={t("nav.apparel.gender")}>
           {audiences.map((a) => (
             <div key={a.id} style={{ marginBottom: "0.35rem" }}>
               <MLink onNavigate={onNavigate} item={a} style={{ ...sub, fontWeight: 700 }}>{a.name}</MLink>
@@ -472,7 +495,7 @@ export function ApparelMobileMenu({ onNavigate }) {
             </div>
           ))}
         </MSection>
-        <MSection open={open} onToggle={toggle} id="shop-by" name="Shop By">
+        <MSection open={open} onToggle={toggle} id="shop-by" name={t("nav.apparel.shopByTab")}>
           <MLink onNavigate={onNavigate} item={shopBy.isNew} style={{ ...sub, fontWeight: 700 }}>{shopBy.isNew.name}</MLink>
           {shopBy.groups.map((g) => (
             <div key={g.id}>
@@ -480,7 +503,7 @@ export function ApparelMobileMenu({ onNavigate }) {
               {g.children.map((c) => <MLink onNavigate={onNavigate} key={c.key} item={c} style={{ ...sub, paddingLeft: "0.5rem" }}>{c.name}</MLink>)}
             </div>
           ))}
-          <span style={label}>Color</span>
+          <span style={label}>{t("nav.apparel.color")}</span>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.25rem" }}>
             {shopBy.colors.map((c) => (
               <MLink onNavigate={onNavigate} key={c.id} item={c} style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", padding: "0.2rem 0.55rem", borderRadius: 999, border: "1px solid hsl(var(--border-hsl))", fontSize: "0.775rem", color: "hsl(var(--foreground-hsl))", textDecoration: "none" }}>

@@ -8,6 +8,7 @@
 // Keyboard: ↓ / ↑ move through the suggestions, Enter picks, Escape closes (ARIA combobox pattern).
 import { useEffect, useId, useRef, useState } from "react";
 import { AUTOCOMPLETE_MIN_CHARS } from "@/lib/places-address";
+import { useT } from "@/components/I18nProvider";
 
 const DEBOUNCE_MS = 250;
 
@@ -23,6 +24,7 @@ function newSessionToken() {
  * placeholder, required, id…).
  */
 export default function AddressAutocomplete({ value, onChange, onSelect, ...inputProps }) {
+  const t = useT();
   const [enabled, setEnabled] = useState(false);
   const [open, setOpen] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
@@ -185,7 +187,7 @@ export default function AddressAutocomplete({ value, onChange, onSelect, ...inpu
       <ul
         id={listId}
         role="listbox"
-        aria-label="Address suggestions"
+        aria-label={t("cart.address.suggestions")}
         hidden={!open}
         style={{
           position: "absolute", zIndex: 30, top: "calc(100% + 4px)", left: 0, right: 0, margin: 0, padding: "0.25rem 0",
@@ -215,7 +217,7 @@ export default function AddressAutocomplete({ value, onChange, onSelect, ...inpu
           </li>
         ))}
         <li role="presentation" aria-hidden="true" style={{ padding: "0.3rem 0.85rem 0.15rem", fontSize: "0.68rem", color: "hsl(var(--muted-hsl))", textAlign: "right" }}>
-          Powered by Google
+          {t("cart.address.poweredBy")}
         </li>
       </ul>
     </div>

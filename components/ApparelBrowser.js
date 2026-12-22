@@ -9,7 +9,8 @@ import Footer from "@/components/Footer";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, query, orderBy } from "firebase/firestore";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useSitePathname } from "@/lib/use-site-pathname";
 import { 
   Search, 
   SlidersHorizontal, 
@@ -30,19 +31,26 @@ import {
   Tag
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import ApparelCard, { formatCategoryName } from "@/components/ApparelCard";
+import ApparelCard, { apparelCategoryLabel, formatCategoryName } from "@/components/ApparelCard";
+import { useT } from "@/components/I18nProvider";
 import { searchProducts, searchedColor } from "@/lib/catalog-search";
 import { pageList } from "@/lib/page-list";
 import { SimpleListPicker } from "@/components/product-options/ProductOptions";
 import { ApparelCardBlock } from "@/components/PageSkeletons";
 
-// Sort menu: the same dropdown as the category pages and product options.
-const SORT_GROUP = { key: "sort", label: "Sort by", options: [
-  { id: "priority", label: "Featured" },
-  { id: "price-low", label: "Price: Low to High" },
-  { id: "price-high", label: "Price: High to Low" },
-  { id: "name", label: "Product Name (A-Z)" },
-] };
+// Sort menu: the same dropdown as the category pages and product options (labels in the visitor's language).
+const sortGroup = (t) => ({ key: "sort", label: t("catalog.sort.label"), options: [
+  { id: "priority", label: t("catalog.sort.featured") },
+  { id: "price-low", label: t("catalog.sort.priceAsc") },
+  { id: "price-high", label: t("catalog.sort.priceDesc") },
+  { id: "name", label: t("catalog.sort.nameAsc") },
+] });
+
+/** "Showing {n} apparel styles" with n in <strong> (the sentence order differs by language). */
+function withBold(text, value) {
+  const [before, after = ""] = text.split("\u0001");
+  return <>{before}<strong>{value}</strong>{after}</>;
+}
 import { APPAREL_AUDIENCES, COLOR_FAMILIES, FABRIC_WEIGHTS, apparelCategoryTree, apparelFacets, getFabricWeight, getApparelAudience, getColorFamily, matchesApparelFilters, parseTaxonomyKey, taxonomyKey, taxonomyLabel, unpackFacets } from "@/lib/apparel-taxonomy";
 
 // "?category=" value -> { top, sub, leaf } in the apparel category tree (ids, names and old names work).
@@ -54,9 +62,18 @@ const categoryKey = (sel) => (sel ? taxonomyKey(sel) : "all");
 const syncHeaderSearch = (q) => { try { window.dispatchEvent(new CustomEvent("apex-search-sync", { detail: q || "" })); } catch {} };
 
 function ApparelCatalogContent({ lockedCategory = null, initial = null, searchParams }) {
+  const t = useT();
+  const SORT_GROUP = sortGroup(t);
+  // Names in the visitor's language: category tree nodes, and the gender / colour / weight filters
+  // (their English names come from lib/apparel-taxonomy.js; ids pick the translation).
+  const catLabel = (node) => apparelCategoryLabel(t, node.id, node.name);
+  const facetText = (group, item, field = "name") => {
+    const key = `catalog.apparel.${group}.${item.id}`;
+    return t.lang !== "en" && t.has(key) ? t(key) : item[field];
+  };
   const embedded = !!lockedCategory;
   const router = useRouter();
-  const pathname = usePathname();
+  const pathname = useSitePathname();
   // Every filter lives in the URL (?category=, ?audience=, ?color=, ?new=1), so menu links, the
   // back button and shared links all land on the same view.
   const selectedCategory = embedded ? lockedCategory : categoryKey(parseCategoryParam(searchParams.get("category") || searchParams.get("dept"), searchParams.get("sub")));
@@ -261,7 +278,14 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
 
   const activeTop = selectedNode ? categories.find((c) => c.id === selectedNode.top) || null : null;
   const activeSub = selectedNode?.sub ? activeTop?.children.find((c) => c.id === `${selectedNode.top}/${selectedNode.sub}`) || null : null;
-  const activeCategory = selectedNode ? { id: selectedCategory, name: taxonomyLabel(selectedNode) } : null;
+  // "Tops › T-Shirts" (English exactly as before; other languages name each level by its id).
+  const localTaxonomyLabel = (node) => {
+    const label = taxonomyLabel(node);
+    if (t.lang === "en") return label;
+    const ids = [node.top, node.sub, node.leaf].filter(Boolean);
+    return label.split(" › ").map((name, i) => apparelCategoryLabel(t, ids[i], name)).join(" › ");
+  };
+  const activeCategory = selectedNode ? { id: selectedCategory, name: localTaxonomyLabel(selectedNode) } : null;
   const isActiveCategory = (cat) => cat.id === selectedCategory || selectedCategory.startsWith(`${cat.id}/`);
 
   // Filter products (a product can sit in more than one place, e.g. a polo is also activewear)
@@ -398,22 +422,22 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
         <div style={{ maxWidth: "1300px", margin: "0 auto", position: "relative", zIndex: 2 }}>
           {/* Breadcrumb */}
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.85rem", color: "#94A3B8", marginBottom: "1rem" }}>
-            <Link href="/" style={{ color: "#94A3B8", textDecoration: "none" }}>Home</Link>
+            <Link href="/" style={{ color: "#94A3B8", textDecoration: "none" }}>{t("common.home")}</Link>
             <ChevronRight size={14} />
-            <span style={{ color: "#38BDF8", fontWeight: 600 }}>Custom Apparel & Embroidery</span>
+            <span style={{ color: "#38BDF8", fontWeight: 600 }}>{t("catalog.apparel.breadcrumb")}</span>
           </div>
 
           <div className="apl-hero-row">
             <div>
               <div style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", padding: "0.35rem 0.85rem", borderRadius: "100px", background: "rgba(37,99,235,0.2)", border: "1px solid rgba(56,189,248,0.3)", color: "#38BDF8", fontSize: "0.75rem", fontWeight: 700, marginBottom: "0.75rem", letterSpacing: "0.04em" }}>
                 <Shirt size={14} />
-                DTF PRINTING, SCREEN PRINTING &amp; EMBROIDERY
+                {t("catalog.apparel.eyebrow")}
               </div>
               <h1 style={{ color: "#FFFFFF", fontSize: "clamp(1.75rem, 5vw, 2.75rem)", fontWeight: 900, letterSpacing: "-0.03em", lineHeight: 1.15, marginBottom: "0.75rem" }}>
-                Custom Branded Apparel
+                {t("catalog.apparel.title")}
               </h1>
               <p style={{ color: "#CBD5E1", fontSize: "clamp(0.875rem, 2vw, 1.05rem)", maxWidth: "620px", lineHeight: 1.6 }}>
-                High-performance tees, hoodies, outerwear, polos, and workwear uniforms. Add your logo with full-colour DTF printing from 1 piece, screen printing for bulk orders, or premium embroidery.
+                {t("catalog.apparel.intro")}
               </p>
             </div>
 
@@ -421,11 +445,11 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
             <div className="apl-stats">
               <div style={{ padding: "0.75rem 1rem", borderRadius: "12px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", textAlign: "center", flex: "1 1 0%" }}>
                 <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "#38BDF8" }}>{products.length}</div>
-                <div style={{ fontSize: "0.7rem", color: "#94A3B8", textTransform: "uppercase", fontWeight: 600 }}>Garment Styles</div>
+                <div style={{ fontSize: "0.7rem", color: "#94A3B8", textTransform: "uppercase", fontWeight: 600 }}>{t("catalog.apparel.garmentStyles")}</div>
               </div>
               <div style={{ padding: "0.75rem 1rem", borderRadius: "12px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.1)", textAlign: "center", flex: "1 1 0%" }}>
                 <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "#10B981" }}>100%</div>
-                <div style={{ fontSize: "0.7rem", color: "#94A3B8", textTransform: "uppercase", fontWeight: 600 }}>Quality Guarantee</div>
+                <div style={{ fontSize: "0.7rem", color: "#94A3B8", textTransform: "uppercase", fontWeight: 600 }}>{t("catalog.apparel.qualityGuarantee")}</div>
               </div>
             </div>
           </div>
@@ -452,7 +476,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
               flexShrink: 0
             }}
           >
-            All ({shopTotal})
+            {t("catalog.apparel.allCount", { count: shopTotal })}
           </button>
           {categories.map((cat) => {
             const isSelected = isActiveCategory(cat);
@@ -473,7 +497,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                   flexShrink: 0
                 }}
               >
-                {formatCategoryName(cat.name)} ({cat.count})
+                {catLabel(cat)} ({cat.count})
               </button>
             );
           })}
@@ -482,11 +506,11 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
         {/* Mobile subcategory pills for the chosen category */}
         {activeTop && activeTop.children.length > 0 && (
           <div className="apl-pills apl-mobile-only" style={{ WebkitOverflowScrolling: "touch", marginTop: "-0.5rem" }}>
-            {[{ id: activeTop.id, name: `All ${activeTop.name}`, count: activeTop.count }, ...activeTop.children].map((sub) => {
+            {[{ id: activeTop.id, name: `All ${activeTop.name}`, label: t("catalog.apparel.allIn", { name: catLabel(activeTop) }), count: activeTop.count }, ...activeTop.children].map((sub) => {
               const on = selectedCategory === sub.id || (sub.id !== activeTop.id && selectedCategory.startsWith(`${sub.id}/`));
               return (
                 <button key={sub.id} onClick={() => handleCategoryChange(sub.id)} style={{ padding: "0.3rem 0.7rem", borderRadius: "100px", fontSize: "0.72rem", fontWeight: on ? 700 : 500, color: on ? "#1E40AF" : "#475569", background: on ? "#DBEAFE" : "#FFFFFF", border: "1px solid #E2E8F0", cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0 }}>
-                  {sub.name} ({sub.count})
+                  {sub.label || catLabel(sub)} ({sub.count})
                 </button>
               );
             })}
@@ -494,11 +518,11 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
         )}
         {activeSub && activeSub.children.length > 0 && (
           <div className="apl-pills apl-mobile-only" style={{ WebkitOverflowScrolling: "touch", marginTop: "-0.5rem" }}>
-            {[{ id: activeSub.id, name: `All ${activeSub.name}`, count: activeSub.count }, ...activeSub.children].map((leaf) => {
+            {[{ id: activeSub.id, name: `All ${activeSub.name}`, label: t("catalog.apparel.allIn", { name: catLabel(activeSub) }), count: activeSub.count }, ...activeSub.children].map((leaf) => {
               const on = selectedCategory === leaf.id;
               return (
                 <button key={leaf.id} onClick={() => handleCategoryChange(leaf.id)} style={{ padding: "0.3rem 0.7rem", borderRadius: "100px", fontSize: "0.72rem", fontWeight: on ? 700 : 500, color: on ? "#1E40AF" : "#475569", background: on ? "#DBEAFE" : "#FFFFFF", border: "1px solid #E2E8F0", cursor: "pointer", whiteSpace: "nowrap", flexShrink: 0 }}>
-                  {leaf.name} ({leaf.count})
+                  {leaf.label || catLabel(leaf)} ({leaf.count})
                 </button>
               );
             })}
@@ -519,14 +543,14 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1rem", paddingBottom: "0.75rem", borderBottom: "1px solid #F1F5F9" }}>
               <h3 style={{ fontSize: "0.95rem", fontWeight: 800, color: "#0F172A", display: "flex", alignItems: "center", gap: "0.5rem" }}>
                 <Layers size={16} style={{ color: "#2563EB" }} />
-                Apparel Categories
+                {t("catalog.apparel.categories")}
               </h3>
               {selectedCategory !== "all" && (
                 <button
                   onClick={() => handleCategoryChange("all")}
                   style={{ background: "none", border: "none", fontSize: "0.75rem", color: "#2563EB", fontWeight: 600, cursor: "pointer" }}
                 >
-                  Clear
+                  {t("catalog.apparel.clear")}
                 </button>
               )}
             </div>
@@ -550,7 +574,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                   transition: "all 0.15s"
                 }}
               >
-                <span>All Apparel Styles</span>
+                <span>{t("catalog.apparel.allStyles")}</span>
                 <span style={{ fontSize: "0.75rem", padding: "0.15rem 0.5rem", borderRadius: "100px", background: selectedCategory === "all" ? "#DBEAFE" : "#F1F5F9", color: selectedCategory === "all" ? "#1E40AF" : "#64748B", fontWeight: 600 }}>
                   {shopTotal}
                 </span>
@@ -561,7 +585,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                 return (
                   <div key={cat.id}>
                   {cat.shopBy && !categories[i - 1]?.shopBy && (
-                    <p style={{ margin: "0.75rem 0 0.35rem 0.85rem", fontSize: "0.7rem", fontWeight: 800, color: "#94A3B8", textTransform: "uppercase", letterSpacing: "0.06em" }}>Shop by</p>
+                    <p style={{ margin: "0.75rem 0 0.35rem 0.85rem", fontSize: "0.7rem", fontWeight: 800, color: "#94A3B8", textTransform: "uppercase", letterSpacing: "0.06em" }}>{t("catalog.apparel.shopBy")}</p>
                   )}
                   <button
                     onClick={() => handleCategoryChange(cat.id)}
@@ -582,7 +606,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                       transition: "all 0.15s"
                     }}
                   >
-                    <span>{formatCategoryName(cat.name)}</span>
+                    <span>{catLabel(cat)}</span>
                     <span style={{ fontSize: "0.75rem", padding: "0.15rem 0.5rem", borderRadius: "100px", background: isSelected ? "#DBEAFE" : "#F1F5F9", color: isSelected ? "#1E40AF" : "#64748B", fontWeight: 600 }}>
                       {cat.count}
                     </span>
@@ -598,7 +622,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                               onClick={() => handleCategoryChange(sub.id)}
                               style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.4rem 0.6rem", borderRadius: "6px", fontSize: "0.8rem", fontWeight: subOpen ? 700 : 500, color: subOpen ? "#2563EB" : "#475569", background: subActive ? "#EFF6FF" : "transparent", border: "none", cursor: "pointer", textAlign: "left" }}
                             >
-                              <span>{sub.name}</span>
+                              <span>{catLabel(sub)}</span>
                               <span style={{ fontSize: "0.72rem", color: "#94A3B8", fontWeight: 600 }}>{sub.count}</span>
                             </button>
                             {subOpen && sub.children.length > 0 && (
@@ -611,7 +635,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                                       onClick={() => handleCategoryChange(leaf.id)}
                                       style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.32rem 0.55rem", borderRadius: "6px", fontSize: "0.78rem", fontWeight: leafActive ? 700 : 500, color: leafActive ? "#2563EB" : "#64748B", background: leafActive ? "#EFF6FF" : "transparent", border: "none", cursor: "pointer", textAlign: "left" }}
                                     >
-                                      <span>{leaf.name}</span>
+                                      <span>{catLabel(leaf)}</span>
                                       <span style={{ fontSize: "0.7rem", color: "#94A3B8", fontWeight: 600 }}>{leaf.count}</span>
                                     </button>
                                   );
@@ -631,7 +655,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
             {/* Shop by gender & age (S&S tags, or read from the product name) */}
             {audienceCounts.length > 1 && (
               <div style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px solid #F1F5F9" }}>
-                <h3 style={{ fontSize: "0.8rem", fontWeight: 800, color: "#0F172A", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.6rem" }}>Gender &amp; Age</h3>
+                <h3 style={{ fontSize: "0.8rem", fontWeight: 800, color: "#0F172A", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.6rem" }}>{t("catalog.apparel.genderAge")}</h3>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
                   {audienceCounts.map((a) => {
                     const on = audience === a.id;
@@ -642,7 +666,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                         aria-pressed={on}
                         style={{ padding: "0.35rem 0.75rem", borderRadius: "100px", fontSize: "0.78rem", fontWeight: on ? 700 : 500, color: on ? "#FFFFFF" : "#475569", background: on ? "#2563EB" : "#F1F5F9", border: "none", cursor: "pointer" }}
                       >
-                        {a.name} <span style={{ opacity: 0.7, fontWeight: 600 }}>{a.count}</span>
+                        {facetText("audience", a)} <span style={{ opacity: 0.7, fontWeight: 600 }}>{a.count}</span>
                       </button>
                     );
                   })}
@@ -653,7 +677,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
             {/* Colour (S&S colour families, or read from the colour names) */}
             {colorCounts.length > 1 && (
               <div style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px solid #F1F5F9" }}>
-                <h3 style={{ fontSize: "0.8rem", fontWeight: 800, color: "#0F172A", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.6rem" }}>Color</h3>
+                <h3 style={{ fontSize: "0.8rem", fontWeight: 800, color: "#0F172A", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.6rem" }}>{t("catalog.apparel.color")}</h3>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
                   {colorCounts.map((c) => {
                     const on = color === c.id;
@@ -662,8 +686,8 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                         key={c.id}
                         onClick={() => setShopBy({ color: on ? null : c.id })}
                         aria-pressed={on}
-                        aria-label={`${c.name} (${c.count})`}
-                        title={`${c.name} (${c.count})`}
+                        aria-label={`${facetText("colorFamily", c)} (${c.count})`}
+                        title={`${facetText("colorFamily", c)} (${c.count})`}
                         style={{ width: 26, height: 26, borderRadius: "50%", background: c.hex, border: on ? "2px solid #2563EB" : "1px solid #CBD5E1", boxShadow: on ? "0 0 0 2px #FFFFFF inset" : "none", cursor: "pointer", padding: 0 }}
                       />
                     );
@@ -675,7 +699,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
             {/* Fabric weight (read from the "6 oz." in the garment's name or description) */}
             {weightCounts.length > 0 && (
               <div style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px solid #F1F5F9" }}>
-                <h3 style={{ fontSize: "0.8rem", fontWeight: 800, color: "#0F172A", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.6rem" }}>Fabric weight</h3>
+                <h3 style={{ fontSize: "0.8rem", fontWeight: 800, color: "#0F172A", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "0.6rem" }}>{t("catalog.apparel.fabricWeight")}</h3>
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
                   {weightCounts.map((w) => {
                     const on = weight === w.id;
@@ -686,7 +710,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                         aria-pressed={on}
                         style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", padding: "0.45rem 0.7rem", borderRadius: "8px", fontSize: "0.8rem", fontWeight: on ? 700 : 500, color: on ? "#2563EB" : "#475569", background: on ? "#EFF6FF" : "transparent", border: on ? "1px solid #BFDBFE" : "1px solid transparent", cursor: "pointer", textAlign: "left" }}
                       >
-                        <span>{w.name} <span style={{ color: "#94A3B8", fontWeight: 500 }}>{w.range}</span></span>
+                        <span>{facetText("weight", w)} <span style={{ color: "#94A3B8", fontWeight: 500 }}>{facetText("weightRange", w, "range")}</span></span>
                         <span style={{ fontSize: "0.72rem", color: "#94A3B8", fontWeight: 600 }}>{w.count}</span>
                       </button>
                     );
@@ -698,17 +722,17 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
             {/* What's new */}
             <label style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px solid #F1F5F9", display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.82rem", fontWeight: 600, color: "#334155", cursor: "pointer" }}>
               <input type="checkbox" checked={onlyNew} onChange={(e) => setShopBy({ new: e.target.checked ? "1" : null })} />
-              What&apos;s new only
+              {t("catalog.apparel.newOnly")}
             </label>
 
             {/* Decoration card */}
             <div style={{ marginTop: "1.75rem", padding: "1rem", borderRadius: "10px", background: "#F8FAFC", border: "1px solid #E2E8F0" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "#0F172A", fontWeight: 700, fontSize: "0.85rem", marginBottom: "0.35rem" }}>
                 <Sparkles size={15} style={{ color: "#F59E0B" }} />
-                Custom Decoration
+                {t("catalog.apparel.decorationTitle")}
               </div>
               <p style={{ fontSize: "0.78rem", color: "#64748B", lineHeight: 1.5, margin: 0 }}>
-                Every garment is custom decorated with your logos, text, or artwork. Visual mockups available instantly on each product.
+                {t("catalog.apparel.decorationText")}
               </p>
             </div>
           </aside>
@@ -725,8 +749,8 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                   value={searchQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   className="input"
-                  aria-label="Search apparel"
-                  placeholder={embedded && activeCategory ? `Search ${formatCategoryName(activeCategory.name.split(/[›>]/).pop().trim()).toLowerCase()}...` : "Search apparel by name, colour, brand, style #..."}
+                  aria-label={t("catalog.apparel.searchLabel")}
+                  placeholder={embedded && activeCategory ? t("catalog.apparel.searchIn", { name: formatCategoryName(activeCategory.name.split(/[›>]/).pop().trim()).toLowerCase() }) : t("catalog.apparel.searchPlaceholder")}
                   style={{ paddingLeft: "2.5rem", paddingRight: "2.25rem" }}
                 />
                 {searchQuery && (
@@ -744,7 +768,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                 {/* Phones: all filters in a sheet */}
                 <button type="button" onClick={() => setMobileFilterOpen(true)} className="apl-mobile-only apl-filter-btn">
                   <Filter size={15} aria-hidden="true" />
-                  <span>Filters{activeFilterCount ? ` (${activeFilterCount})` : ""}</span>
+                  <span>{activeFilterCount ? t("catalog.apparel.filtersCount", { count: activeFilterCount }) : t("catalog.apparel.filters")}</span>
                 </button>
     
                 {/* Sort selector */}
@@ -760,7 +784,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
             {loading ? (
               <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "350px", gap: "1rem" }}>
                 <Loader2 size={36} className="animate-spin" style={{ color: "#2563EB" }} />
-                <span style={{ fontSize: "0.95rem", color: "#64748B", fontWeight: 600 }}>Loading apparel catalog...</span>
+                <span style={{ fontSize: "0.95rem", color: "#64748B", fontWeight: 600 }}>{t("catalog.apparel.loading")}</span>
               </div>
             ) : sortedProducts.length === 0 ? (
               <div style={{
@@ -775,9 +799,9 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                 gap: "1rem"
               }}>
                 <Shirt size={48} style={{ color: "#94A3B8" }} />
-                <h3 style={{ fontSize: "1.25rem", fontWeight: 800, color: "#0F172A", margin: 0 }}>No apparel products found</h3>
+                <h3 style={{ fontSize: "1.25rem", fontWeight: 800, color: "#0F172A", margin: 0 }}>{t("catalog.apparel.noneTitle")}</h3>
                 <p style={{ color: "#64748B", fontSize: "0.9rem", maxWidth: "420px", margin: 0 }}>
-                  {searchQuery ? `No results matching "${searchQuery}". Try adjusting your filters.` : "There are currently no active products in this category."}
+                  {searchQuery ? t("catalog.apparel.noneSearch", { q: searchQuery }) : t("catalog.apparel.noneCategory")}
                 </p>
                 {(selectedCategory !== "all" || audience || color || weight || onlyNew) && (
                   <button
@@ -785,7 +809,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                     className="btn btn-primary"
                     style={{ marginTop: "0.5rem", padding: "0.65rem 1.25rem", fontSize: "0.85rem" }}
                   >
-                    View All Apparel
+                    {t("catalog.apparel.viewAll")}
                   </button>
                 )}
               </div>
@@ -793,12 +817,12 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
               <>
                 {/* Result count & active filters */}
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "1.25rem", fontSize: "0.85rem", color: "#64748B" }}>
-                  <span>Showing <strong>{sortedProducts.length}</strong> apparel styles</span>
+                  <span>{withBold(t("catalog.apparel.showing", { n: "\u0001" }), sortedProducts.length)}</span>
                   <span style={{ display: "inline-flex", flexWrap: "wrap", gap: "0.4rem", justifyContent: "flex-end" }}>
                   {audienceInfo && (
                     <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", padding: "0.25rem 0.65rem", borderRadius: "100px", background: "#EFF6FF", color: "#2563EB", fontWeight: 600 }}>
-                      {audienceInfo.name}
-                      <button aria-label={`Remove ${audienceInfo.name} filter`} onClick={() => setShopBy({ audience: null })} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
+                      {facetText("audience", audienceInfo)}
+                      <button aria-label={t("catalog.apparel.removeFilter", { name: facetText("audience", audienceInfo) })} onClick={() => setShopBy({ audience: null })} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
                         <X size={12} />
                       </button>
                     </span>
@@ -806,31 +830,31 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                   {colorInfo && (
                     <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", padding: "0.25rem 0.65rem", borderRadius: "100px", background: "#EFF6FF", color: "#2563EB", fontWeight: 600 }}>
                       <i style={{ width: 10, height: 10, borderRadius: "50%", background: colorInfo.hex, border: "1px solid #CBD5E1" }} />
-                      {colorInfo.name}
-                      <button aria-label={`Remove ${colorInfo.name} filter`} onClick={() => setShopBy({ color: null })} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
+                      {facetText("colorFamily", colorInfo)}
+                      <button aria-label={t("catalog.apparel.removeFilter", { name: facetText("colorFamily", colorInfo) })} onClick={() => setShopBy({ color: null })} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
                         <X size={12} />
                       </button>
                     </span>
                   )}
                   {weightInfo && (
                     <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", padding: "0.25rem 0.65rem", borderRadius: "100px", background: "#EFF6FF", color: "#2563EB", fontWeight: 600 }}>
-                      {weightInfo.name}
-                      <button aria-label={`Remove ${weightInfo.name} filter`} onClick={() => setShopBy({ weight: null })} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
+                      {facetText("weight", weightInfo)}
+                      <button aria-label={t("catalog.apparel.removeFilter", { name: facetText("weight", weightInfo) })} onClick={() => setShopBy({ weight: null })} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
                         <X size={12} />
                       </button>
                     </span>
                   )}
                   {onlyNew && (
                     <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", padding: "0.25rem 0.65rem", borderRadius: "100px", background: "#EFF6FF", color: "#2563EB", fontWeight: 600 }}>
-                      What&apos;s new
-                      <button aria-label="Remove what's new filter" onClick={() => setShopBy({ new: null })} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
+                      {t("catalog.apparel.whatsNew")}
+                      <button aria-label={t("catalog.apparel.removeNew")} onClick={() => setShopBy({ new: null })} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
                         <X size={12} />
                       </button>
                     </span>
                   )}
                   {selectedCategory !== "all" && !embedded && (
                     <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", padding: "0.25rem 0.65rem", borderRadius: "100px", background: "#EFF6FF", color: "#2563EB", fontWeight: 600 }}>
-                      Category: {formatCategoryName(activeCategory?.name || selectedCategory)}
+                      {t("catalog.apparel.categoryChip", { name: formatCategoryName(activeCategory?.name || selectedCategory) })}
                       <button onClick={() => handleCategoryChange("all")} style={{ background: "none", border: "none", cursor: "pointer", color: "#2563EB", padding: 0 }}>
                         <X size={12} />
                       </button>
@@ -848,6 +872,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                       <ApparelCard
                         key={product.id}
                         product={product}
+                        t={t}
                         searchColor={searchQuery.trim() ? searchedColor(product, searchQuery) : null}
                         eager={currentPage === 1 && i < 4}
                       />
@@ -864,7 +889,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                       className="btn btn-secondary"
                       style={{ padding: "0.45rem 0.85rem", fontSize: "0.8rem", opacity: currentPage === 1 ? 0.5 : 1 }}
                     >
-                      Previous
+                      {t("catalog.pager.previous")}
                     </button>
 
                     <div className="flex gap-1 flex-wrap justify-center">
@@ -897,7 +922,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                       className="btn btn-secondary"
                       style={{ padding: "0.45rem 0.85rem", fontSize: "0.8rem", opacity: currentPage === totalPages ? 0.5 : 1 }}
                     >
-                      Next
+                      {t("catalog.pager.next")}
                     </button>
                   </div>
                 )}
@@ -944,7 +969,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "1.25rem 1.5rem", borderBottom: "1px solid #E2E8F0" }}>
                 <h3 style={{ fontSize: "1.1rem", fontWeight: 800, color: "#0F172A", margin: 0, display: "flex", alignItems: "center", gap: "0.5rem" }}>
                   <Layers size={18} style={{ color: "#2563EB" }} />
-                  Filters
+                  {t("catalog.apparel.filters")}
                 </h3>
                 <button
                   onClick={() => setMobileFilterOpen(false)}
@@ -955,16 +980,16 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
               </div>
 
               <div className="apl-sheet-body" style={{ padding: "1rem 1.25rem", overflowY: "auto", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                <p className="apl-sheet-h" style={{ order: 4, marginTop: "0.25rem" }}>Category</p>
+                <p className="apl-sheet-h" style={{ order: 4, marginTop: "0.25rem" }}>{t("catalog.apparel.category")}</p>
                 {audienceCounts.length > 1 && (
                   <div style={{ order: 1, display: "flex", flexWrap: "wrap", gap: "0.4rem", paddingBottom: "0.75rem", marginBottom: "0.25rem", borderBottom: "1px solid #F1F5F9" }}>
-                    <p className="apl-sheet-h">Gender &amp; Age</p>
+                    <p className="apl-sheet-h">{t("catalog.apparel.genderAge")}</p>
                     {audienceCounts.map((a) => {
                       const on = audience === a.id;
                       return (
                         <button key={a.id} aria-pressed={on} onClick={() => { setShopBy({ audience: on ? null : a.id }); }}
                           style={{ padding: "0.45rem 0.85rem", borderRadius: "100px", fontSize: "0.82rem", fontWeight: on ? 700 : 500, color: on ? "#FFFFFF" : "#475569", background: on ? "#2563EB" : "#F1F5F9", border: "none", cursor: "pointer" }}>
-                          {a.name}
+                          {facetText("audience", a)}
                         </button>
                       );
                     })}
@@ -972,13 +997,13 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                 )}
                 {weightCounts.length > 0 && (
                   <div style={{ order: 3, display: "flex", flexWrap: "wrap", gap: "0.4rem", paddingBottom: "0.75rem", marginBottom: "0.25rem", borderBottom: "1px solid #F1F5F9" }}>
-                    <p className="apl-sheet-h">Fabric weight</p>
+                    <p className="apl-sheet-h">{t("catalog.apparel.fabricWeight")}</p>
                     {weightCounts.map((w) => {
                       const on = weight === w.id;
                       return (
                         <button key={w.id} aria-pressed={on} onClick={() => setShopBy({ weight: on ? null : w.id })}
                           style={{ padding: "0.45rem 0.85rem", borderRadius: "100px", fontSize: "0.82rem", fontWeight: on ? 700 : 500, color: on ? "#FFFFFF" : "#475569", background: on ? "#2563EB" : "#F1F5F9", border: "none", cursor: "pointer" }}>
-                          {w.name} <span style={{ opacity: 0.7 }}>{w.range}</span>
+                          {facetText("weight", w)} <span style={{ opacity: 0.7 }}>{facetText("weightRange", w, "range")}</span>
                         </button>
                       );
                     })}
@@ -986,11 +1011,11 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                 )}
                 {colorCounts.length > 1 && (
                   <div style={{ order: 2, display: "flex", flexWrap: "wrap", gap: "0.5rem", paddingBottom: "0.75rem", marginBottom: "0.25rem", borderBottom: "1px solid #F1F5F9" }}>
-                    <p className="apl-sheet-h">Colour</p>
+                    <p className="apl-sheet-h">{t("catalog.apparel.colour")}</p>
                     {colorCounts.map((c) => {
                       const on = color === c.id;
                       return (
-                        <button key={c.id} aria-pressed={on} aria-label={c.name} title={c.name} onClick={() => setShopBy({ color: on ? null : c.id })}
+                        <button key={c.id} aria-pressed={on} aria-label={facetText("colorFamily", c)} title={facetText("colorFamily", c)} onClick={() => setShopBy({ color: on ? null : c.id })}
                           style={{ width: 30, height: 30, borderRadius: "50%", background: c.hex, border: on ? "2px solid #2563EB" : "1px solid #CBD5E1", boxShadow: on ? "0 0 0 2px #FFFFFF inset" : "none", cursor: "pointer", padding: 0 }} />
                       );
                     })}
@@ -1013,7 +1038,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                     textAlign: "left"
                   }}
                 >
-                  <span>All Apparel Styles</span>
+                  <span>{t("catalog.apparel.allStyles")}</span>
                   <span style={{ fontSize: "0.8rem", fontWeight: 700, color: selectedCategory === "all" ? "#2563EB" : "#64748B" }}>
                     {shopTotal}
                   </span>
@@ -1040,7 +1065,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                         textAlign: "left"
                       }}
                     >
-                      <span>{formatCategoryName(cat.name)}</span>
+                      <span>{catLabel(cat)}</span>
                       <span style={{ fontSize: "0.8rem", fontWeight: 700, color: isSelected ? "#2563EB" : "#64748B" }}>
                         {cat.count}
                       </span>
@@ -1055,7 +1080,7 @@ function ApparelCatalogContent({ lockedCategory = null, initial = null, searchPa
                   className="btn btn-primary"
                   style={{ width: "100%", padding: "0.75rem", fontSize: "0.95rem", fontWeight: 700, borderRadius: "10px" }}
                 >
-                  Apply Filters ({searchedProducts.length} Items)
+                  {t("catalog.apparel.applyFilters", { count: searchedProducts.length })}
                 </button>
               </div>
             </motion.div>

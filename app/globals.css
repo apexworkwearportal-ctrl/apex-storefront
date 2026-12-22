@@ -915,6 +915,11 @@ input[type="number"] {
   .avc-size-input { width: 72px !important; min-height: 40px; font-size: 16px !important; border-radius: 8px !important; background: #F8FAFC !important; }
   .avc-locs > button { padding: 0.8rem 0.85rem !important; min-height: 48px; }
   .avc-quick-colors { width: 100%; }
+  /* Step 2: colour row stays on top, the Front / Back tabs go right under the garment preview. */
+  .avc-side-row { display: contents !important; }
+  .avc-side-tabs { order: 1; }
+  .avc-side-tabs > button { flex: 1 1 0; justify-content: center; }
+  .avc-viewport ~ * { order: 2; }
   .avc-actions { flex-direction: column-reverse; gap: 0.6rem !important; }
   .avc-actions > button { width: 100%; justify-content: center; }
   .avc-quick-colors > div button { width: 28px !important; height: 28px !important; }

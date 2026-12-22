@@ -5,9 +5,10 @@
 // photo proportions, heading heights; CSS at the end of app/globals.css), so when the page arrives
 // the content fills in where the blocks were instead of the layout jumping. Purely visual: no data,
 // no requests (except the home banner's first picture, which the home page shows anyway).
-import { usePathname } from "next/navigation";
+import { useSitePathname } from "@/lib/use-site-pathname";
 import { Sparkles } from "lucide-react";
 import Header from "@/components/Header";
+import { useT } from "@/components/I18nProvider";
 import { navTarget } from "@/lib/nav-target";
 import { HERO_SLIDES, heroSrcSet } from "@/lib/home-hero";
 import { isMainApparelSubcategorySlug, isMainPrintCategorySlug } from "@/lib/main-category-config";
@@ -16,8 +17,11 @@ const Block = ({ w = "100%", h = 16, r = 8, style, className = "" }) => (
   <span className={`skel ${className}`} aria-hidden="true" style={{ width: w, height: h, borderRadius: r, ...style }} />
 );
 
-/** Header + placeholder area. bare: the placeholder draws its own full-width bands. */
-function Frame({ children, label = "Loading page", bare = false }) {
+/** Header + placeholder area. bare: the placeholder draws its own full-width bands.
+ * label: a nav.skeleton key (loadingPage, loadingProducts, loadingProduct). */
+function Frame({ children, label: labelKey = "loadingPage", bare = false }) {
+  const t = useT();
+  const label = t(`nav.skeleton.${labelKey}`);
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
       <Header />
@@ -96,7 +100,7 @@ export const ApparelCardBlock = () => (
 /** An apparel category page (/apparel/beanies…): crumbs, hero, then the shop (sidebar, toolbar, cards). */
 export function ApparelShopSkeleton() {
   return (
-    <Frame label="Loading products" bare>
+    <Frame label="loadingProducts" bare>
       <CrumbStrip />
       <ShopHero />
       <div className="skel-shop">
@@ -124,7 +128,7 @@ export function ApparelShopSkeleton() {
 /** A print category page (/print/door-hangers…) or the catalog: crumbs, hero, sidebar, toolbar, cards. */
 export function PrintShopSkeleton({ lead = false }) {
   return (
-    <Frame label="Loading products" bare>
+    <Frame label="loadingProducts" bare>
       <CrumbStrip />
       <ShopHero lead={lead} />
       <div className="skel-shop">
@@ -160,21 +164,22 @@ export function PrintShopSkeleton({ lead = false }) {
  * from the page's own sizes (CSS .skel-cat-* in app/globals.css), so the grid fills in in place.
  */
 export function CatalogSkeleton() {
+  const t = useT();
   return (
     <div style={{ display: "flex", flexDirection: "column", minHeight: "100vh", backgroundColor: "hsl(var(--background-hsl))" }}>
       <Header />
-      <main className="skel-page" style={{ flex: 1, display: "flex", flexDirection: "column" }} aria-busy="true" aria-label="Loading products">
-        <span className="sr-only" role="status">Loading products…</span>
+      <main className="skel-page" style={{ flex: 1, display: "flex", flexDirection: "column" }} aria-busy="true" aria-label={t("nav.skeleton.loadingProducts")}>
+        <span className="sr-only" role="status">{t("nav.skeleton.loadingProducts")}…</span>
         <div className="skel-cat-crumbs"><div><Block w={36} h={12} /><Block w={90} h={12} /></div></div>
         {/* The catalogue's own hero photo (the page's default), so it is already loading. */}
         <section className="skel-cat-hero" style={{ backgroundImage: "linear-gradient(to bottom, rgba(15, 23, 42, 0.85), rgba(15, 23, 42, 0.95)), url(https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1200&auto=format&fit=crop)", backgroundSize: "cover", backgroundPosition: "center" }}>
           <div style={{ maxWidth: "800px", margin: "0 auto" }}>
             <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.1em", color: "hsl(var(--accent-hsl))", marginBottom: "0.5rem" }}>
-              <Sparkles size={12} /> Instant Pricing Configurator
+              <Sparkles size={12} /> {t("nav.skeleton.catalogEyebrow")}
             </span>
-            <h1 style={{ fontSize: "2.5rem", fontWeight: 900, color: "white", marginBottom: "0.75rem", letterSpacing: "-0.02em", lineHeight: 1.25 }}>GTA Commercial Print Catalog</h1>
+            <h1 style={{ fontSize: "2.5rem", fontWeight: 900, color: "white", marginBottom: "0.75rem", letterSpacing: "-0.02em", lineHeight: 1.25 }}>{t("nav.skeleton.catalogTitle")}</h1>
             <p style={{ fontSize: "1.05rem", color: "rgba(255,255,255,0.85)", maxWidth: "680px", margin: "0 auto", lineHeight: "1.6" }}>
-              Browse the full Apex Workwear catalogue: configure your size, material, and quantity, see wholesale pricing instantly, and order online. Most products ship with no minimum order.
+              {t("nav.skeleton.catalogIntro")}
             </p>
           </div>
         </section>
@@ -187,7 +192,7 @@ export function CatalogSkeleton() {
               {/* The catalogue's intro, as on the page (so it takes the same height). */}
               <div style={{ border: "1px solid hsl(var(--border-hsl))", borderRadius: "var(--radius-lg)", backgroundColor: "hsl(var(--secondary-hsl) / 0.2)", padding: "1.5rem 1.75rem" }}>
                 <p style={{ fontSize: "0.95rem", lineHeight: "1.6", color: "hsl(var(--foreground-hsl) / 0.85)", margin: 0 }}>
-                  Browse the full Apex Workwear catalogue: configure your size, material, and quantity, see wholesale pricing instantly, and order online. Most products ship with no minimum order.
+                  {t("nav.skeleton.catalogIntro")}
                 </p>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: "2rem" }}>
@@ -212,7 +217,7 @@ export function CatalogSkeleton() {
 /** A main category page (/apparel, /apparel/headwear, /print/signs-banners…): the dark hero with its photo, then tiles. */
 export function MainCategorySkeleton() {
   return (
-    <Frame label="Loading products" bare>
+    <Frame label="loadingProducts" bare>
       <div className="skel-mcp-hero">
         <div className="skel-mcp-in">
           <div className="skel-mcp-text">
@@ -248,7 +253,7 @@ export function MainCategorySkeleton() {
 /** A print product page: picture on the left, name, price and options on the right. */
 export function ProductSkeleton() {
   return (
-    <Frame label="Loading product">
+    <Frame label="loadingProduct">
       <Crumbs />
       <div className="product-detail-grid">
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
@@ -279,7 +284,7 @@ export function ProductSkeleton() {
 /** An apparel product page (the design studio): crumb bar, the white studio card with its steps bar, photo and options. */
 export function ApparelProductSkeleton() {
   return (
-    <Frame label="Loading product" bare>
+    <Frame label="loadingProduct" bare>
       <div className="skel-apd-top"><Block w={320} h={12} style={{ maxWidth: "80%" }} /></div>
       <div className="skel-apd-main">
         <div className="skel-apd-studio">
@@ -335,11 +340,12 @@ export function PageSkeleton() {
  * Uses the home page's own layout classes, so the bands sit exactly where the real ones will.
  */
 export function HomeSkeleton() {
+  const t = useT();
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", backgroundColor: "hsl(var(--background-hsl))" }}>
       <Header />
-      <main className="skel-page" style={{ flex: 1 }} aria-busy="true" aria-label="Loading page">
-        <span className="sr-only" role="status">Loading page…</span>
+      <main className="skel-page" style={{ flex: 1 }} aria-busy="true" aria-label={t("nav.skeleton.loadingPage")}>
+        <span className="sr-only" role="status">{t("nav.skeleton.loadingPage")}…</span>
         {/* The banner's first slide itself (same picture and sizes as the page), so it is on screen
             straight away and the page's banner then shows from the browser's copy. */}
         <div className="skel skel-home-hero" style={{ position: "relative", overflow: "hidden", borderRadius: 0, display: "block" }}>
@@ -405,7 +411,7 @@ const isApparelProduct = (seg) => /^ss-\d+$/i.test(seg) || /^[A-Za-z0-9]{20}$/.t
 
 /** Picks the right placeholder for the page being opened. */
 export function RouteSkeleton() {
-  const current = usePathname() || "/";
+  const current = useSitePathname() || "/";
   const path = (navTarget() || current).split(/[?#]/)[0];
   const parts = path.split("/").filter(Boolean);
   if (!parts.length) return <HomeSkeleton />;

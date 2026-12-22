@@ -13,6 +13,8 @@ import { Loader2, Pencil } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { sortSizes } from "@/lib/size-order";
 import { quoteInHouseApparel, ssQuoteRequest } from "@/lib/apparel-pricing";
+import { useLang, useT } from "@/components/I18nProvider";
+import { apiErrorText } from "@/lib/i18n";
 
 const REPRICE_DELAY_MS = 600;
 const isSsLine = (item) => /^ss-\d+$/.test(String(item?.productId || "")) || item?.supplier === "ss";
@@ -73,6 +75,13 @@ function summaryWithSizes(item, sizes) {
   return [item.color?.name, sizeText, item.printLocation?.label].filter(Boolean).join(" • ");
 }
 
+/** An error whose text the editor shows; body = the { error, code, params } it came from. */
+function pricingError(body) {
+  const err = new Error(body?.error || "");
+  err.body = body || null;
+  return err;
+}
+
 /** The cart fields a new price changes (same fields the designer saves when adding to the cart). */
 async function priceLine(item, product, sizes) {
   const full = Object.fromEntries(Object.entries(sizes).map(([n, q]) => [n, Math.max(0, parseInt(q, 10) || 0)]));
@@ -83,8 +92,8 @@ async function priceLine(item, product, sizes) {
       body: JSON.stringify(ssQuoteRequest(item, full)),
     });
     const q = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(q.error || "Pricing is unavailable right now. Please try again.");
-    if (!(q.totalQuantity > 0) || !(q.grandTotal > 0)) throw new Error("Pricing is unavailable right now. Please try again.");
+    if (!res.ok) throw pricingError(q);
+    if (!(q.totalQuantity > 0) || !(q.grandTotal > 0)) throw pricingError(null);
     const tierPct = q.tierDiscountPercent || 0;
     return {
       sizeBreakdown: full,
@@ -102,7 +111,7 @@ async function priceLine(item, product, sizes) {
     };
   }
   const r = quoteInHouseApparel(product, { ...item, sizeBreakdown: full });
-  if (r.error) throw new Error(r.error);
+  if (r.error) throw pricingError({ error: r.error, code: r.code, params: r.params });
   return {
     sizeBreakdown: full,
     quantity: r.quantity,
@@ -124,6 +133,13 @@ async function priceLine(item, product, sizes) {
  *                           yet (checkout waits), false once they are
  */
 export default function CartApparelEditor({ item, onUpdate, onBusyChange }) {
+  const t = useT();
+  const lang = useLang();
+  const unavailable = t("cart.apparel.pricingUnavailable");
+  // English keeps the text the server / pricing sent; French uses errors.<code> when there is one.
+  const errorText = (err) => (lang === "en"
+    ? (err?.body?.error || err?.message || unavailable)
+    : apiErrorText(t, err?.body, unavailable));
   const [product, setProduct] = useState(null);
   const [productState, setProductState] = useState("loading"); // loading | ok | failed
   const [draft, setDraft] = useState(null); // sizes typed but not saved yet
@@ -167,7 +183,7 @@ export default function CartApparelEditor({ item, onUpdate, onBusyChange }) {
         setStatus({ kind: "idle", message: "" });
       } catch (err) {
         if (request !== requestRef.current) return;
-        setStatus({ kind: "error", message: err.message || "Pricing is unavailable right now. Please try again." });
+        setStatus({ kind: "error", message: errorText(err) });
       }
     }, REPRICE_DELAY_MS);
     return () => clearTimeout(timer);
@@ -201,9 +217,9 @@ export default function CartApparelEditor({ item, onUpdate, onBusyChange }) {
   return (
     <div className="cart-apparel-edit" style={{ display: "flex", flexDirection: "column", gap: "0.5rem", width: "100%" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
-        <span style={{ fontSize: "0.85rem", fontWeight: 600 }}>Sizes</span>
+        <span style={{ fontSize: "0.85rem", fontWeight: 600 }}>{t("cart.apparel.sizes")}</span>
         <Link href={editHref} style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.8rem", fontWeight: 700, color: "hsl(var(--accent-hsl))" }}>
-          <Pencil size={13} /> Edit design
+          <Pencil size={13} /> {t("cart.apparel.editDesign")}
         </Link>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
@@ -217,7 +233,7 @@ export default function CartApparelEditor({ item, onUpdate, onBusyChange }) {
               inputMode="numeric"
               value={parseInt(shown[name], 10) || 0}
               disabled={!canEdit}
-              aria-label={`Quantity for size ${name}`}
+              aria-label={t("cart.apparel.sizeQtyAria", { size: name })}
               onChange={(e) => setSize(name, e.target.value)}
               style={{ width: "62px", padding: "0.3rem 0.4rem", fontSize: "0.85rem", textAlign: "center" }}
             />
@@ -225,17 +241,17 @@ export default function CartApparelEditor({ item, onUpdate, onBusyChange }) {
         ))}
       </div>
       <div style={{ fontSize: "0.75rem", lineHeight: 1.45, color: "hsl(var(--muted-hsl))" }} role="status" aria-live="polite">
-        {productState === "loading" && "Loading sizes…"}
-        {productState === "failed" && "Sizes can't be changed right now. Use Edit design, or try again later."}
-        {canEdit && !busy && `${totalOf(shown)} pieces · minimum ${minimum}`}
+        {productState === "loading" && t("cart.apparel.loadingSizes")}
+        {productState === "failed" && t("cart.apparel.sizesUnavailable")}
+        {canEdit && !busy && t("cart.apparel.piecesMinimum", { total: totalOf(shown), minimum })}
         {below && (
           <span style={{ color: "hsl(var(--destructive-hsl))", fontWeight: 600 }}>
-            The minimum for this item is {minimum} piece{minimum === 1 ? "" : "s"} (you have {totalOf(shown)}). Add more, or remove the item.
+            {t("cart.apparel.belowMinimum", { count: minimum, have: totalOf(shown) })}
           </span>
         )}
         {!below && status.kind === "pricing" && (
           <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", color: "hsl(var(--foreground-hsl))", fontWeight: 600 }}>
-            <Loader2 size={12} className="animate-spin" style={{ animation: "spin 1s linear infinite" }} /> Updating price…
+            <Loader2 size={12} className="animate-spin" style={{ animation: "spin 1s linear infinite" }} /> {t("cart.checkout.updatingPrice")}
           </span>
         )}
         {!below && status.kind === "error" && (
@@ -243,7 +259,7 @@ export default function CartApparelEditor({ item, onUpdate, onBusyChange }) {
         )}
         {busy && (below || status.kind !== "pricing") && (
           <button type="button" onClick={undo} style={{ marginLeft: "0.5rem", background: "none", border: "none", padding: 0, color: "hsl(var(--accent-hsl))", fontWeight: 700, cursor: "pointer", fontSize: "0.75rem", textDecoration: "underline" }}>
-            Undo changes
+            {t("cart.apparel.undo")}
           </button>
         )}
       </div>
