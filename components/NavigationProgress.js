@@ -2,11 +2,12 @@
 // A thin orange bar across the top of the window from the moment a link to another page is clicked
 // until that page is on screen, so a click never looks ignored while a page loads.
 import { useEffect, useRef, useState } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useSitePathname } from "@/lib/use-site-pathname";
 import { setNavTarget } from "@/lib/nav-target";
 
 export default function NavigationProgress() {
-  const pathname = usePathname();
+  const pathname = useSitePathname();
   const search = useSearchParams()?.toString() || "";
   const here = `${pathname}?${search}`;
   // The address the click was made on. Still on it: loading. Moved on: finished.

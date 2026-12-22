@@ -82,7 +82,7 @@ export default function HowPriceWasCalculatedModal({ isOpen, onClose, breakdown 
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label="Close" /* i18n-ignore: admin-only modal */
             style={{
               background: "none",
               border: "none",
@@ -171,7 +171,7 @@ export default function HowPriceWasCalculatedModal({ isOpen, onClose, breakdown 
           }}
         >
           <div style={{ display: "flex", flexDirection: "column" }}>
-            <span style={{ fontSize: "0.75rem", color: "#64748B" }}>Total Calculated Price</span>
+            <span style={{ fontSize: "0.75rem", color: "#64748B" }}>Total Calculated Price</span>{/* i18n-ignore: admin-only modal */}
             <span style={{ fontSize: "1.1rem", fontWeight: 800, color: "#0F172A" }}>
               ${breakdown.finalPrice?.toFixed(2)} CAD
             </span>

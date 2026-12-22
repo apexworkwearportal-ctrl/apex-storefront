@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ChevronRight } from "lucide-react";
+import { useT } from "@/components/I18nProvider";
 
 let menuCache = null; // Promise<departments[]>
 function loadPrintMenu() {
@@ -33,7 +34,9 @@ export function usePrintMenu() {
  * id: the menu item's id (= department slug). name: the heading shown in the header.
  * fallback: the menu's own subcategory links, used if the department isn't in the category tree.
  */
+// Group and product names come from the live catalogue and stay as saved (English for now).
 export default function PrintMegaPanel({ id, name, href, fallback = [], onNavigate }) {
+  const t = useT();
   const departments = usePrintMenu();
   const dept = departments?.find((d) => d.id === id) || null;
   const groups = dept?.groups || [];
@@ -44,12 +47,12 @@ export default function PrintMegaPanel({ id, name, href, fallback = [], onNaviga
       <div className="pmp-head">
         <h3>{name}</h3>
         <Link href={allHref} onClick={onNavigate}>
-          Shop all{dept ? ` ${dept.count}` : ""} products <ArrowRight size={15} aria-hidden="true" />
+          {dept ? t("nav.print.shopAllCount", { count: dept.count }) : t("nav.print.shopAll")} <ArrowRight size={15} aria-hidden="true" />
         </Link>
       </div>
 
       {dept?.featured?.length > 0 && (
-        <div className="pmp-featured" aria-label="Popular">
+        <div className="pmp-featured" aria-label={t("nav.print.popular")}>
           {dept.featured.map((f) => (
             <Link key={f.href} href={f.href} className="pmp-feat" onClick={onNavigate}>
               <span className="pmp-feat-img">
@@ -63,7 +66,7 @@ export default function PrintMegaPanel({ id, name, href, fallback = [], onNaviga
       )}
 
       {departments === null ? (
-        <p className="pmp-loading">Loading…</p>
+        <p className="pmp-loading">{t("common.loading")}</p>
       ) : (
         <div className="pmp-columns">
           {(groups.length ? groups : [{ name, href: allHref, items: fallback, more: false }]).map((g) => (
@@ -73,7 +76,7 @@ export default function PrintMegaPanel({ id, name, href, fallback = [], onNaviga
                 {g.items.map((it) => (
                   <li key={it.href}><Link href={it.href} onClick={onNavigate}>{it.name}</Link></li>
                 ))}
-                {g.more && <li><Link href={g.href} className="pmp-more" onClick={onNavigate}>See all {g.count} <ChevronRight size={13} aria-hidden="true" /></Link></li>}
+                {g.more && <li><Link href={g.href} className="pmp-more" onClick={onNavigate}>{t("nav.print.seeAllCount", { count: g.count })} <ChevronRight size={13} aria-hidden="true" /></Link></li>}
               </ul>
             </div>
           ))}
@@ -82,7 +85,7 @@ export default function PrintMegaPanel({ id, name, href, fallback = [], onNaviga
 
       <style jsx global>{`
         .pmp { max-width: 1380px; margin: 0 auto; padding: 1.75rem 2.5rem 2.25rem; max-height: calc(100vh - 190px); overflow-y: auto; animation: fadeIn 0.15s ease-in-out; }
-        .pmp-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding-bottom: 1rem; margin-bottom: 1.5rem; border-bottom: 1px solid hsl(var(--border-hsl)); }
+        .pmp-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.35rem 1rem; padding-bottom: 1rem; margin-bottom: 1.5rem; border-bottom: 1px solid hsl(var(--border-hsl)); }
         .pmp-head h3 { font-size: 1.2rem; font-weight: 800; margin: 0; color: hsl(var(--primary-hsl)); }
         .pmp-head a { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.85rem; font-weight: 700; color: hsl(var(--accent-hsl)); text-decoration: none; }
         .pmp-head a:hover { text-decoration: underline; }

@@ -2,15 +2,26 @@
 
 import { X, Ruler, Info, ExternalLink } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { Fragment } from "react";
+import { useT } from "@/components/I18nProvider";
+
+// Text with <b>…</b> parts in bold (the message strings mark them).
+function Rich({ text }) {
+  return String(text).split(/<b>(.*?)<\/b>/).map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : <Fragment key={i}>{part}</Fragment>));
+}
 
 export default function ApparelSizeChartModal({
   isOpen,
   onClose,
-  productName = "Custom Apparel",
-  fit = "Semi-fitted",
+  productName,
+  fit,
   sizeChart = null
 }) {
+  const t = useT();
   if (!isOpen) return null;
+  // Size chart values (sizes, inches, supplier column names) stay as they are: factual data.
+  if (productName === undefined) productName = t("apparel.page.customApparel");
+  if (fit === undefined) fit = t("apparel.step1.defaultFit");
 
   const defaultTable = [
     { size: "S", chest: "36 - 38\"", length: "28\"", sleeve: "15.5\"" },
@@ -77,7 +88,7 @@ export default function ApparelSizeChartModal({
             backgroundColor: "#F8FAFC"
           }}>
             <div>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.35rem" }}>
+              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.35rem" }}>
                 <span style={{
                   display: "inline-flex",
                   alignItems: "center",
@@ -91,7 +102,7 @@ export default function ApparelSizeChartModal({
                   textTransform: "uppercase",
                   letterSpacing: "0.03em"
                 }}>
-                  <Ruler size={13} /> Size & Measurement Guide
+                  <Ruler size={13} /> {t("apparel.sizeChart.guide")}
                 </span>
                 {fit && (
                   <span style={{
@@ -102,12 +113,12 @@ export default function ApparelSizeChartModal({
                     fontSize: "0.75rem",
                     fontWeight: 600
                   }}>
-                    Fit: {fit}
+                    {t("apparel.sizeChart.fit", { fit })}
                   </span>
                 )}
               </div>
               <h2 style={{ fontSize: "1.35rem", fontWeight: 800, color: "#0F172A", margin: 0 }}>
-                {productName} Sizing Chart
+                {t("apparel.sizeChart.title", { name: productName })}
               </h2>
             </div>
             <button
@@ -126,7 +137,7 @@ export default function ApparelSizeChartModal({
               }}
               onMouseEnter={(e) => e.currentTarget.style.backgroundColor = "#E2E8F0"}
               onMouseLeave={(e) => e.currentTarget.style.backgroundColor = "transparent"}
-              aria-label="Close modal"
+              aria-label={t("apparel.sizeChart.closeAria")}
             >
               <X size={20} />
             </button>
@@ -138,7 +149,7 @@ export default function ApparelSizeChartModal({
               <div style={{ display: "flex", flexDirection: "column", gap: "1rem", alignItems: "center" }}>
                 {sizeChart.type === "pdf" ? (
                   <div style={{ textAlign: "center", padding: "2rem", backgroundColor: "#F8FAFC", borderRadius: "12px", border: "1px dashed #CBD5E1", width: "100%" }}>
-                    <p style={{ fontWeight: 600, color: "#0F172A", marginBottom: "0.75rem" }}>Official Manufacturer Size Specification PDF</p>
+                    <p style={{ fontWeight: 600, color: "#0F172A", marginBottom: "0.75rem" }}>{t("apparel.sizeChart.pdfTitle")}</p>
                     <a
                       href={sizeChart.url}
                       target="_blank"
@@ -146,14 +157,14 @@ export default function ApparelSizeChartModal({
                       className="btn btn-primary"
                       style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", padding: "0.6rem 1.25rem", fontSize: "0.9rem" }}
                     >
-                      <ExternalLink size={16} /> Open PDF Size Chart
+                      <ExternalLink size={16} /> {t("apparel.sizeChart.openPdf")}
                     </a>
                   </div>
                 ) : (
                   <div style={{ width: "100%", borderRadius: "8px", overflow: "hidden", border: "1px solid #E2E8F0" }}>
                     <img
                       src={sizeChart.url}
-                      alt="Size Chart"
+                      alt={t("apparel.sizeChart.imageAlt")}
                       style={{ width: "100%", height: "auto", display: "block" }}
                     />
                   </div>
@@ -169,14 +180,14 @@ export default function ApparelSizeChartModal({
                 }}>
                   <thead>
                     <tr style={{ backgroundColor: "#F8FAFC", borderBottom: "2px solid #E2E8F0" }}>
-                      <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>Size</th>
+                      <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>{t("apparel.sizeChart.size")}</th>
                       {customColumns ? customColumns.map((col) => (
                         <th key={col} style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>{col}</th>
                       )) : (
                         <>
-                          <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>Chest (Pit to Pit)</th>
-                          <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>Body Length (HPS)</th>
-                          <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>Sleeve Length</th>
+                          <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>{t("apparel.sizeChart.chest")}</th>
+                          <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>{t("apparel.sizeChart.bodyLength")}</th>
+                          <th style={{ padding: "0.75rem 1rem", fontWeight: 700, color: "#0F172A" }}>{t("apparel.sizeChart.sleeve")}</th>
                         </>
                       )}
                     </tr>
@@ -219,11 +230,11 @@ export default function ApparelSizeChartModal({
             }}>
               <Info size={20} style={{ color: "#2563EB", flexShrink: 0, marginTop: "0.15rem" }} />
               <div style={{ fontSize: "0.825rem", color: "#1E40AF", lineHeight: 1.5 }}>
-                <p style={{ fontWeight: 700, marginBottom: "0.3rem" }}>How to Measure for Best Fit:</p>
+                <p style={{ fontWeight: 700, marginBottom: "0.3rem" }}>{t("apparel.sizeChart.howTo")}</p>
                 <ul style={{ margin: 0, paddingLeft: "1.2rem", display: "flex", flexDirection: "column", gap: "0.2rem" }}>
-                  <li><strong>Chest Width:</strong> Measure flat across the garment, 1 inch below armholes.</li>
-                  <li><strong>Body Length:</strong> Measure from highest point of shoulder (HPS) straight down to bottom hem.</li>
-                  <li>Measurements are provided in inches and may vary by up to 0.75&quot; due to manufacturing tolerances.</li>
+                  <li><Rich text={t("apparel.sizeChart.chestTip")} /></li>
+                  <li><Rich text={t("apparel.sizeChart.lengthTip")} /></li>
+                  <li>{t("apparel.sizeChart.tolerance")}</li>
                 </ul>
               </div>
             </div>
@@ -242,7 +253,7 @@ export default function ApparelSizeChartModal({
               className="btn btn-primary"
               style={{ padding: "0.5rem 1.5rem", fontSize: "0.9rem" }}
             >
-              Got It, Close Guide
+              {t("apparel.sizeChart.gotIt")}
             </button>
           </div>
         </motion.div>

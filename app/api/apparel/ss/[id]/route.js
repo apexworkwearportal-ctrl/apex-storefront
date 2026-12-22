@@ -8,7 +8,7 @@ export async function GET(req, { params }) {
   const { id } = await params;
   try {
     const [product, settings, merchantSettings] = await Promise.all([getSsProduct(id), getSsSettings(), getMerchantSettings()]);
-    if (!product || product.isVisible === false) return Response.json({ error: "Product not found." }, { status: 404 });
+    if (!product || product.isVisible === false) return Response.json({ error: "Product not found.", code: "apparel_product_not_found" }, { status: 404 });
     // "1 piece with a W×H logo" price per colour: the same price Google Shopping shows.
     const single = ssGooglePrices(product, settings, merchantSettings);
     const singlePieceOffer = {
@@ -21,6 +21,6 @@ export async function GET(req, { params }) {
     return Response.json({ product: { ...toPublicSsProduct(product, settings), singlePieceOffer } }, { headers: { "Cache-Control": "private, max-age=60" } });
   } catch (err) {
     console.error("[S&S] public product failed:", err.message);
-    return Response.json({ error: "Could not load this product." }, { status: 502 });
+    return Response.json({ error: "Could not load this product.", code: "apparel_product_load_failed" }, { status: 502 });
   }
 }

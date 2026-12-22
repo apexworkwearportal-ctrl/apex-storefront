@@ -10,7 +10,7 @@ import { TOO_MANY_UPLOADS_MESSAGE } from "@/lib/upload-rules";
 export const maxDuration = 300;
 
 export async function POST(request) {
-  if (!finishLimiter.hit(clientIp(request)).ok) return Response.json({ error: TOO_MANY_UPLOADS_MESSAGE }, { status: 429, headers: { "Cache-Control": "no-store" } });
+  if (!finishLimiter.hit(clientIp(request)).ok) return Response.json({ error: TOO_MANY_UPLOADS_MESSAGE, code: "rate_limited" }, { status: 429, headers: { "Cache-Control": "no-store" } });
   const setup = await uploadSetup();
   if (!setup.store) return setupFailed(setup);
   return handleComplete(request, setup);

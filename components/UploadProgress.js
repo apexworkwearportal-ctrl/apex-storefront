@@ -14,18 +14,23 @@
 //
 // Shows "Uploading… 42%", then "Checking file…", then "Uploaded ✓", or the error, with Cancel.
 // Inline styles only (no global CSS).
+// Text follows the visitor's language (upload.* messages); on /admin it always stays English.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { UploadArtworkError, uploadArtwork, UPLOAD_FAILED_MESSAGE } from "@/lib/upload-artwork";
+import { useSitePathname } from "@/lib/use-site-pathname";
+import { UploadArtworkError, uploadArtwork, uploadErrorText, UPLOAD_FAILED_MESSAGE } from "@/lib/upload-artwork";
+import { useT } from "@/components/I18nProvider";
 
 export { ARTWORK_ACCEPT } from "@/lib/upload-artwork";
 
 /**
- * { upload(file, extra?) → Promise<result | null>, percent, phase, error, fileName, busy, cancel, reset }
+ * { upload(file, extra?) → Promise<result | null>, percent, phase, error, errorCode, fileName, busy, cancel, reset }
  * phase: "idle" | "uploading" | "verifying" | "done" | "error" | "cancelled".
+ * error: ready to show, in the visitor's language (English on /admin); errorCode: the stable code.
  * options: { purpose, fetch } (fetch: adminFetch for admin uploads), passed to uploadArtwork.
  */
 export function useArtworkUpload(options = {}) {
-  const [state, setState] = useState({ percent: 0, phase: "idle", error: "", fileName: "" });
+  const tr = useUploadT();
+  const [state, setState] = useState({ percent: 0, phase: "idle", error: "", errorCode: "", fileName: "" });
   const ctrl = useRef(null);
   const opts = useRef(options);
   useEffect(() => { opts.current = options; });
@@ -35,7 +40,7 @@ export function useArtworkUpload(options = {}) {
     ctrl.current?.abort();
     const c = new AbortController();
     ctrl.current = c;
-    setState({ percent: 0, phase: "uploading", error: "", fileName: String(file?.name || "") });
+    setState({ percent: 0, phase: "uploading", error: "", errorCode: "", fileName: String(file?.name || "") });
     try {
       const art = await uploadArtwork(file, {
         ...opts.current,
@@ -51,7 +56,13 @@ export function useArtworkUpload(options = {}) {
     } catch (e) {
       if (ctrl.current === c) {
         const cancelled = e instanceof UploadArtworkError && e.code === "cancelled";
-        setState((s) => ({ ...s, phase: cancelled ? "cancelled" : "error", error: cancelled ? "" : (e instanceof UploadArtworkError ? e.message : UPLOAD_FAILED_MESSAGE) }));
+        const known = e instanceof UploadArtworkError;
+        setState((s) => ({
+          ...s,
+          phase: cancelled ? "cancelled" : "error",
+          error: cancelled ? "" : (known ? e.message : UPLOAD_FAILED_MESSAGE),
+          errorCode: cancelled ? "" : (known ? e.code : "failed"),
+        }));
       }
       return null;
     } finally {
@@ -63,10 +74,28 @@ export function useArtworkUpload(options = {}) {
   const reset = useCallback(() => {
     ctrl.current?.abort();
     ctrl.current = null;
-    setState({ percent: 0, phase: "idle", error: "", fileName: "" });
+    setState({ percent: 0, phase: "idle", error: "", errorCode: "", fileName: "" });
   }, []);
 
-  return { ...state, busy: state.phase === "uploading" || state.phase === "verifying", upload, cancel, reset };
+  // The English message is kept in state; the shown text is translated at render time.
+  const error = state.error ? tr.error({ message: state.error, code: state.errorCode }) : "";
+  return { ...state, error, busy: state.phase === "uploading" || state.phase === "verifying", upload, cancel, reset };
+}
+
+/**
+ * { cancel, text(key, english, vars), error(err) }: the upload text in the visitor's language, or the
+ * English as written here on /admin (the admin stays English whatever the language cookie says).
+ */
+function useUploadT() {
+  const t = useT();
+  const pathname = useSitePathname() || "";
+  const admin = pathname === "/admin" || pathname.startsWith("/admin/");
+  const fill = (s, vars) => (vars ? s.replace(/\{(\w+)\}/g, (w, k) => (vars[k] != null ? String(vars[k]) : w)) : s);
+  return {
+    cancel: admin ? "Cancel" : t("common.cancel"),
+    text: (key, english, vars) => (admin ? fill(english, vars) : t(`upload.progress.${key}`, vars)),
+    error: (err) => (admin ? (err?.message || UPLOAD_FAILED_MESSAGE) : uploadErrorText(t, err)),
+  };
 }
 
 const ACCENT = "hsl(var(--accent-hsl, 24 95% 53%))";
@@ -75,11 +104,15 @@ const RED = "#B91C1C";
 
 /** The bar. Renders nothing while idle (or after a cancel). Pass the hook's result: <UploadProgress {...up} />. */
 export default function UploadProgress({ percent = 0, phase = "idle", error = "", fileName = "", cancel, reset, compact = false, style }) {
+  const tr = useUploadT();
   if (phase === "idle" || phase === "cancelled") return null;
   const busy = phase === "uploading" || phase === "verifying";
   const pct = Math.max(0, Math.min(100, Math.round(phase === "done" || phase === "verifying" ? 100 : percent)));
   const color = phase === "error" ? RED : phase === "done" ? GREEN : ACCENT;
-  const label = phase === "uploading" ? `Uploading… ${pct}%` : phase === "verifying" ? "Checking file…" : phase === "done" ? "Uploaded ✓" : error || UPLOAD_FAILED_MESSAGE;
+  const label = phase === "uploading" ? tr.text("uploading", "Uploading… {percent}%", { percent: pct })
+    : phase === "verifying" ? tr.text("verifying", "Checking file…")
+    : phase === "done" ? tr.text("done", "Uploaded ✓")
+    : error || tr.error(null);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: compact ? "0.72rem" : "0.8rem", width: "100%", ...style }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
@@ -89,11 +122,11 @@ export default function UploadProgress({ percent = 0, phase = "idle", error = ""
         </span>
         {busy && typeof cancel === "function" && (
           <button type="button" onClick={cancel} style={{ background: "none", border: "none", padding: 0, color: "inherit", textDecoration: "underline", cursor: "pointer", fontSize: "inherit", flexShrink: 0 }}>
-            Cancel
+            {tr.cancel}
           </button>
         )}
         {phase === "error" && typeof reset === "function" && (
-          <button type="button" onClick={reset} aria-label="Dismiss" style={{ background: "none", border: "none", padding: 0, color: "inherit", cursor: "pointer", fontSize: "inherit", flexShrink: 0 }}>
+          <button type="button" onClick={reset} aria-label={tr.text("dismiss", "Dismiss")} style={{ background: "none", border: "none", padding: 0, color: "inherit", cursor: "pointer", fontSize: "inherit", flexShrink: 0 }}>
             ✕
           </button>
         )}
@@ -101,7 +134,7 @@ export default function UploadProgress({ percent = 0, phase = "idle", error = ""
       {phase !== "error" && (
         <div
           role="progressbar"
-          aria-label="Upload progress"
+          aria-label={tr.text("label", "Upload progress")}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={pct}

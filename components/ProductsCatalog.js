@@ -18,7 +18,8 @@ import { searchProducts } from "@/lib/catalog-search";
 import { getProductImage } from "@/lib/product-image";
 import { getApparelCardPricing } from "@/lib/apparel-pricing";
 import { buildCategoryIndex, categoryWithDescendants, productInCategory } from "@/lib/category-match";
-import { isShownPrintProduct, displayCategoryName } from "@/lib/print-visibility";
+import { isShownPrintProduct, displayCategoryName, localCategoryName } from "@/lib/print-visibility";
+import { useT } from "@/components/I18nProvider";
 
 // Helper to format category names nicely (Title Case, remove trailing hyphens)
 function formatCategoryName(name) {
@@ -31,6 +32,9 @@ function formatCategoryName(name) {
 }
 
 function CatalogContent({ initial }) {
+  const t = useT();
+  // A category name as shown: tidied, and in French for the renamed departments.
+  const catName = (name) => localCategoryName(t, formatCategoryName(name));
   const searchParams = useSearchParams();
   const initialCategory = searchParams.get("category") || "all";
 
@@ -384,8 +388,8 @@ function CatalogContent({ initial }) {
     if (!catObj && (selectedCategory === "apparel" || selectedCategory === "custom-apparel" || selectedCategory === "apparel-promotional-wear")) {
       catObj = categories.find(c => c.id === "apparel-promotional-wear") || {
         id: "apparel-promotional-wear",
-        name: "Custom Apparel & Promotional Wear",
-        description: "Custom t-shirts, hoodies, headwear, and embroidered apparel for teams, staff, and merch runs.",
+        name: t("catalog.products.apparelRootName"),
+        description: t("catalog.products.apparelRootDesc"),
         isVisible: true,
         parentId: null
       };
@@ -409,20 +413,20 @@ function CatalogContent({ initial }) {
   }
 
   // Determine dynamic Header title and intros
-  let pageTitle = "GTA Commercial Print Catalog";
-  let pageIntro = "Browse the full Apex Workwear catalogue: configure your size, material, and quantity, see wholesale pricing instantly, and order online. Most products ship with no minimum order.";
+  let pageTitle = t("catalog.products.defaultTitle");
+  let pageIntro = t("catalog.products.defaultIntro");
 
   if (selectedProduct) {
     pageTitle = selectedProduct.name || selectedProduct.sinalite?.name;
-    pageIntro = selectedProduct.description || "Configure option weights, turnarounds, and coating options for custom prints.";
+    pageIntro = selectedProduct.description || t("catalog.card.printDescFallback");
   } else if (activeLeaf) {
-    pageTitle = activeLeaf.name;
+    pageTitle = localCategoryName(t, activeLeaf.name);
     pageIntro = activeLeaf.description || "";
   } else if (activeChild) {
-    pageTitle = activeChild.name;
+    pageTitle = localCategoryName(t, activeChild.name);
     pageIntro = activeChild.description || "";
   } else if (activeParent) {
-    pageTitle = activeParent.name;
+    pageTitle = localCategoryName(t, activeParent.name);
     pageIntro = activeParent.description || "";
   }
 
@@ -520,7 +524,7 @@ function CatalogContent({ initial }) {
       <div style={{ position: "relative", marginBottom: "0.75rem" }}>
         <input
           className="input"
-          placeholder="Filter categories..."
+          placeholder={t("catalog.sidebar.filterPlaceholder")}
           value={categorySearch}
           onChange={(e) => setCategorySearch(e.target.value)}
           style={{ paddingLeft: "2rem", paddingRight: "0.75rem", fontSize: "0.85rem", height: "36px" }}
@@ -534,7 +538,7 @@ function CatalogContent({ initial }) {
       </div>
 
       {/* All Products button */}
-      {(!categorySearch || "all products".includes(categorySearch.toLowerCase())) && (
+      {(!categorySearch || t("catalog.products.allProducts").toLowerCase().includes(categorySearch.toLowerCase())) && (
         <button
           onClick={() => { 
             setSelectedCategory("all"); 
@@ -560,7 +564,7 @@ function CatalogContent({ initial }) {
           }}
         >
           <span style={{ display: "flex", alignItems: "center" }}>
-            All Products
+            {t("catalog.products.allProducts")}
             <span style={{ fontSize: "0.7rem", color: "hsl(var(--muted-hsl))", marginLeft: "0.3rem", fontWeight: 550 }}>
               ({products.length})
             </span>
@@ -604,7 +608,7 @@ function CatalogContent({ initial }) {
               }}
             >
               <span style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontSize: "0.825rem", fontWeight: 700 }}>
-                {formatCategoryName(parentCat.name)}
+                {catName(parentCat.name)}
               </span>
               <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
                 <span style={{
@@ -659,7 +663,7 @@ function CatalogContent({ initial }) {
                         }}
                       >
                         <span style={{ display: "flex", alignItems: "center" }}>
-                          {formatCategoryName(subCat.name)}
+                          {catName(subCat.name)}
                         </span>
                         <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
                           <span style={{ fontSize: "0.675rem", color: "hsl(var(--muted-hsl))", fontWeight: 600 }}>
@@ -703,7 +707,7 @@ function CatalogContent({ initial }) {
                                   transition: "all 0.2s ease"
                                 }}
                               >
-                                <span>{formatCategoryName(leafCat.name)}</span>
+                                <span>{catName(leafCat.name)}</span>
                                 <span style={{ fontSize: "0.65rem", color: "hsl(var(--muted-hsl))" }}>
                                   ({leafCount})
                                 </span>
@@ -747,16 +751,16 @@ function CatalogContent({ initial }) {
           color: "hsl(var(--muted-hsl))",
           fontWeight: 600
         }}>
-          <Link href="/" style={{ color: "hsl(var(--muted-hsl))", textDecoration: "none" }}>Home</Link>
+          <Link href="/" style={{ color: "hsl(var(--muted-hsl))", textDecoration: "none" }}>{t("common.home")}</Link>
           <ChevronRight size={12} />
           <button onClick={() => { setSelectedCategory("all"); setSelectedProduct(null); }} style={{ background: "none", border: "none", color: "hsl(var(--muted-hsl))", fontWeight: 600, cursor: "pointer", padding: "12px 0", margin: "-12px 0" }}>
-            Print Products
+            {t("catalog.products.breadcrumb")}
           </button>
           {activeParent && (
             <>
               <ChevronRight size={12} />
               <button onClick={() => { setSelectedCategory(activeParent.id); setSelectedProduct(null); }} style={{ background: "none", border: "none", color: "hsl(var(--muted-hsl))", fontWeight: 600, cursor: "pointer", padding: "12px 0", margin: "-12px 0" }}>
-                {activeParent.name}
+                {localCategoryName(t, activeParent.name)}
               </button>
             </>
           )}
@@ -764,7 +768,7 @@ function CatalogContent({ initial }) {
             <>
               <ChevronRight size={12} />
               <button onClick={() => { setSelectedCategory(activeChild.id); setSelectedProduct(null); }} style={{ background: "none", border: "none", color: "hsl(var(--muted-hsl))", fontWeight: 600, cursor: "pointer", padding: 0 }}>
-                {activeChild.name}
+                {localCategoryName(t, activeChild.name)}
               </button>
             </>
           )}
@@ -772,7 +776,7 @@ function CatalogContent({ initial }) {
             <>
               <ChevronRight size={12} />
               <button onClick={() => { setSelectedCategory(activeLeaf.id); setSelectedProduct(null); }} style={{ background: "none", border: "none", color: "hsl(var(--muted-hsl))", fontWeight: 600, cursor: "pointer", padding: 0 }}>
-                {activeLeaf.name}
+                {localCategoryName(t, activeLeaf.name)}
               </button>
             </>
           )}
@@ -819,7 +823,7 @@ function CatalogContent({ initial }) {
             color: "hsl(var(--accent-hsl))",
             marginBottom: "0.5rem"
           }}>
-            <Sparkles size={12} /> Instant Pricing Configurator
+            <Sparkles size={12} /> {t("catalog.products.eyebrow")}
           </span>
           <h1 style={{ fontSize: "2.5rem", fontWeight: 900, color: "white", marginBottom: "0.75rem", letterSpacing: "-0.02em", lineHeight: 1.25 }}>
             {pageTitle}
@@ -834,7 +838,7 @@ function CatalogContent({ initial }) {
       <div style={{ maxWidth: "1200px", margin: "3rem auto", padding: "0 1.5rem", width: "100%", flexGrow: 1 }}>
         {loading ? (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "300px", color: "hsl(var(--muted-hsl))", fontWeight: 500 }}>
-            <Loader2 className="animate-spin" style={{ animation: "spin 1.5s linear infinite", marginRight: "0.5rem" }} /> Loading catalog selections...
+            <Loader2 className="animate-spin" style={{ animation: "spin 1.5s linear infinite", marginRight: "0.5rem" }} /> {t("catalog.products.loading")}
           </div>
         ) : (
           <div style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: "2.5rem" }} className="catalog-grid">
@@ -843,7 +847,7 @@ function CatalogContent({ initial }) {
             <aside className="desktop-sidebar" style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
               <div className="card" style={{ padding: "1.5rem", display: "flex", flexDirection: "column", gap: "1rem", border: "1px solid hsl(var(--border-hsl))" }}>
                 <h3 style={{ fontSize: "1.05rem", fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "space-between", textTransform: "uppercase", letterSpacing: "0.05em", borderBottom: "1px solid hsl(var(--border-hsl))", paddingBottom: "0.5rem", color: "hsl(var(--primary-hsl))" }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}><SlidersHorizontal size={16} /> Categories</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}><SlidersHorizontal size={16} /> {t("catalog.sidebar.categories")}</span>
                   <button 
                     onClick={() => setAllExpanded(!allExpanded)}
                     style={{
@@ -857,7 +861,7 @@ function CatalogContent({ initial }) {
                       margin: "-12px 0"
                     }}
                   >
-                    {allExpanded ? "Collapse All" : "Expand All"}
+                    {allExpanded ? t("catalog.sidebar.collapseAll") : t("catalog.sidebar.expandAll")}
                   </button>
                 </h3>
 
@@ -943,10 +947,10 @@ function CatalogContent({ initial }) {
                         </div>
                         <div>
                           <h3 style={{ fontSize: "1.05rem", fontWeight: 800, color: "hsl(var(--primary-hsl))", margin: 0 }}>
-                            Select Category
+                            {t("catalog.products.selectCategory")}
                           </h3>
                           <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))", margin: 0 }}>
-                            Choose a product type to filter catalog
+                            {t("catalog.products.chooseType")}
                           </p>
                         </div>
                       </div>
@@ -964,11 +968,11 @@ function CatalogContent({ initial }) {
                             padding: "0.25rem 0.5rem"
                           }}
                         >
-                          {allExpanded ? "Collapse" : "Expand All"}
+                          {allExpanded ? t("catalog.sidebar.collapse") : t("catalog.sidebar.expandAll")}
                         </button>
                         <button
                           onClick={() => setMobileFilterOpen(false)}
-                          aria-label="Close categories popup"
+                          aria-label={t("catalog.products.closePopup")}
                           style={{
                             width: "32px",
                             height: "32px",
@@ -1023,7 +1027,7 @@ function CatalogContent({ initial }) {
                           cursor: "pointer"
                         }}
                       >
-                        Reset All
+                        {t("catalog.products.resetAll")}
                       </button>
                       <button
                         onClick={() => setMobileFilterOpen(false)}
@@ -1039,7 +1043,7 @@ function CatalogContent({ initial }) {
                           gap: "0.4rem"
                         }}
                       >
-                        Show {filteredProducts.length} Products
+                        {t("catalog.products.showProducts", { count: filteredProducts.length })}
                       </button>
                     </div>
                   </motion.div>
@@ -1084,12 +1088,12 @@ function CatalogContent({ initial }) {
                     </div>
                     <div>
                       <div style={{ fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "hsl(var(--muted-hsl))", fontWeight: 750 }}>
-                        Category Filter
+                        {t("catalog.products.categoryFilter")}
                       </div>
                       <div style={{ fontSize: "0.95rem", fontWeight: 800, color: "hsl(var(--primary-hsl))", display: "flex", alignItems: "center", gap: "0.4rem" }}>
                         {selectedCategory === "all" && !selectedProduct
-                          ? "All Products"
-                          : (activeLeaf?.name || activeChild?.name || activeParent?.name || selectedProduct?.name || "Filtered")}
+                          ? t("catalog.products.allProducts")
+                          : (localCategoryName(t, activeLeaf?.name || activeChild?.name || activeParent?.name) || selectedProduct?.name || t("catalog.products.filtered"))}
                         <span style={{ fontSize: "0.75rem", color: "hsl(var(--accent-hsl))", fontWeight: 700, backgroundColor: "hsl(var(--accent-hsl) / 0.1)", padding: "0.1rem 0.45rem", borderRadius: "10px" }}>
                           {filteredProducts.length}
                         </span>
@@ -1107,7 +1111,7 @@ function CatalogContent({ initial }) {
                     alignItems: "center",
                     gap: "0.3rem"
                   }}>
-                    Browse <ChevronRight size={14} />
+                    {t("catalog.products.browse")} <ChevronRight size={14} />
                   </span>
                 </button>
               </div>
@@ -1118,7 +1122,7 @@ function CatalogContent({ initial }) {
                 <div style={{ position: "relative", flex: 1, minWidth: "250px" }}>
                   <input
                     className="input"
-                    placeholder="Search print products..."
+                    placeholder={t("catalog.products.searchPlaceholder")}
                     value={searchQuery}
                     onChange={(e) => { setSearchQuery(e.target.value); setSelectedProduct(null); }}
                     style={{ paddingLeft: "2.25rem", paddingRight: "1rem" }}
@@ -1140,11 +1144,11 @@ function CatalogContent({ initial }) {
                     onChange={(e) => setSortBy(e.target.value)}
                     style={{ width: "200px", padding: "0.6rem 1rem", fontSize: "0.85rem" }}
                   >
-                    <option value="priority">Priority Order</option>
-                    <option value="name-asc">Product Name (A-Z)</option>
-                    <option value="name-desc">Product Name (Z-A)</option>
-                    <option value="price-asc">Price: Low to High</option>
-                    <option value="price-desc">Price: High to Low</option>
+                    <option value="priority">{t("catalog.sort.priority")}</option>
+                    <option value="name-asc">{t("catalog.sort.nameAsc")}</option>
+                    <option value="name-desc">{t("catalog.sort.nameDesc")}</option>
+                    <option value="price-asc">{t("catalog.sort.priceAsc")}</option>
+                    <option value="price-desc">{t("catalog.sort.priceDesc")}</option>
                   </select>
                 </div>
               </div>
@@ -1177,7 +1181,7 @@ function CatalogContent({ initial }) {
                     style={{ textAlign: "center", padding: "4rem", color: "hsl(var(--muted-hsl))", border: "1px solid hsl(var(--border-hsl))" }}
                   >
                     <ShoppingBag size={48} style={{ strokeWidth: 1, marginBottom: "1rem", opacity: 0.5, display: "inline-block" }} />
-                    <p>No products matched &quot;{searchQuery}.&quot; Try a broader term, or browse categories in the sidebar.</p>
+                    <p>{t("catalog.products.noMatch", { q: searchQuery })}</p>
                   </motion.div>
                 ) : (
                   <motion.div 
@@ -1247,7 +1251,7 @@ function CatalogContent({ initial }) {
                                   zIndex: 2,
                                   border: "1px solid rgba(37, 99, 235, 0.3)"
                                 }}>
-                                  Custom Apparel
+                                  {t("catalog.card.customApparel")}
                                 </span>
                               ) : null}
                               {/* SALE badge */}
@@ -1266,7 +1270,7 @@ function CatalogContent({ initial }) {
                                   zIndex: 2,
                                   letterSpacing: "0.05em"
                                 }}>
-                                  {product.isApparel ? `Up to ${cardSaleDiscount}% off` : `SALE ${cardSaleDiscount ? `-${cardSaleDiscount}%` : ""}`}
+                                  {product.isApparel ? t("catalog.card.upToOff", { pct: cardSaleDiscount }) : cardSaleDiscount ? t("catalog.card.saleOff", { pct: cardSaleDiscount }) : `${t("catalog.card.sale")} `}
                                 </span>
                               )}
                               <Link 
@@ -1295,12 +1299,12 @@ function CatalogContent({ initial }) {
                                   <h3 style={{ fontSize: "0.95rem", fontWeight: 700, lineHeight: "1.4" }}>{product.name || product.sinalite?.name}</h3>
                                 </Link>
                                 <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.8rem", overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", minHeight: "36px", lineHeight: "1.4" }}>
-                                  {product.shortDescription || product.description || "Configure option weights, turnarounds, and coating options for custom prints."}
+                                  {product.shortDescription || product.description || t("catalog.card.printDescFallback")}
                                 </p>
                                 
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto", paddingTop: "0.5rem" }}>
                                   <div>
-                                    <p style={{ fontSize: "0.6rem", textTransform: "uppercase", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>{product.isApparel && cardSalePrice !== null ? "As low as" : "Starting at"}</p>
+                                    <p style={{ fontSize: "0.6rem", textTransform: "uppercase", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>{product.isApparel && cardSalePrice !== null ? t("catalog.card.asLowAs") : t("catalog.card.startingAt")}</p>
                                     {cardSalePrice !== null ? (
                                       <div style={{ display: "flex", flexDirection: "column", gap: "0" }}>
                                         <span style={{ fontWeight: 700, fontSize: "0.82rem", color: "hsl(var(--muted-hsl))", textDecoration: "line-through" }}>
@@ -1316,7 +1320,7 @@ function CatalogContent({ initial }) {
                                       </p>
                                     ) : (
                                       <p style={{ fontWeight: 700, fontSize: "0.85rem", color: "hsl(var(--muted-hsl))" }}>
-                                        Select Options
+                                        {t("catalog.card.selectOptions")}
                                       </p>
                                     )}
                                   </div>
@@ -1329,7 +1333,7 @@ function CatalogContent({ initial }) {
                                       borderRadius: "var(--radius-sm)"
                                     }}
                                   >
-                                    {product.isApparel ? "Customize & Size" : "Configure"}
+                                    {product.isApparel ? t("catalog.card.customizeSize") : t("catalog.card.configure")}
                                   </Link>
                                 </div>
                               </div>
@@ -1364,7 +1368,7 @@ function CatalogContent({ initial }) {
                             transition: "all 0.2s ease"
                           }}
                         >
-                          Prev
+                          {t("catalog.pager.prev")}
                         </button>
                         {getPaginationRange().map((page, index) => {
                           if (page === "...") {
@@ -1414,7 +1418,7 @@ function CatalogContent({ initial }) {
                             transition: "all 0.2s ease"
                           }}
                         >
-                          Next
+                          {t("catalog.pager.next")}
                         </button>
                       </div>
                     )}
@@ -1431,7 +1435,7 @@ function CatalogContent({ initial }) {
                   marginTop: "1.5rem"
                 }}>
                   <h4 style={{ fontSize: "0.9rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em", color: "hsl(var(--muted-hsl))", marginBottom: "1rem" }}>
-                    Complete Your Outdoor Signage / Marketing Set
+                    {t("catalog.products.related")}
                   </h4>
                   <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
                     {relatedList.map(name => {
@@ -1478,7 +1482,7 @@ function CatalogContent({ initial }) {
                   gap: "1rem"
                 }}>
                   <h4 style={{ fontSize: "0.95rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em", color: "hsl(var(--primary-hsl))", borderBottom: "1px solid hsl(var(--border-hsl))", paddingBottom: "0.5rem" }}>
-                    Frequently Asked Questions
+                    {t("catalog.products.faq")}
                   </h4>
                   <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
                     {faqList.map((faq, idx) => {
@@ -1571,10 +1575,11 @@ function CatalogContent({ initial }) {
 }
 
 export default function ProductsCatalog({ initial = null }) {
+  const t = useT();
   return (
     <Suspense fallback={
       <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100vh", color: "hsl(var(--muted-hsl))", fontWeight: 500 }}>
-        <Loader2 className="animate-spin" style={{ animation: "spin 1.5s linear" }} /> Loading catalog page...
+        <Loader2 className="animate-spin" style={{ animation: "spin 1.5s linear" }} /> {t("catalog.products.loadingPage")}
       </div>
     }>
       <CatalogContent initial={initial} />

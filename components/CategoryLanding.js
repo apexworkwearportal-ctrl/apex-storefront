@@ -12,31 +12,33 @@ import CategorySidebar from "@/components/CategorySidebar";
 import ApparelBrowser from "@/components/ApparelBrowser";
 import { jsonLdString } from "@/lib/seo-server";
 import { landingJsonLd } from "@/lib/landing-pages";
+import { getT } from "@/lib/i18n/server";
 
 const money = (n) => `$${Number(n).toFixed(2)}`;
 
+// Text: messages "landing.benefits.<kind>.<key>Title / <key>Text".
 const BENEFITS = {
   print: [
-    { Icon: Zap, title: "Instant pricing", text: "Choose stock, size, finish and quantity and see your price right away. No quote forms." },
-    { Icon: Printer, title: "Professional print quality", text: "Commercial presses, accurate colour and thick premium stocks on every order." },
-    { Icon: Truck, title: "Shipped across Canada", text: "From our Mississauga, Ontario shop to your door, anywhere in Canada." },
-    { Icon: Award, title: "Real people to help", text: "Questions about files, stocks or deadlines? Call or email our team." },
+    { Icon: Zap, key: "pricing" },
+    { Icon: Printer, key: "quality" },
+    { Icon: Truck, key: "shipping" },
+    { Icon: Award, key: "help" },
   ],
   apparel: [
-    { Icon: Eye, title: "Live design preview", text: "Upload your logo, place it on the garment and see it to scale before you order." },
-    { Icon: Palette, title: "DTF, screen print & embroidery", text: "Full-colour prints from one piece, screen printing for bulk, stitched logos for a premium look." },
-    { Icon: Tag, title: "Bulk pricing", text: "The price per piece drops automatically as your quantity grows." },
-    { Icon: MapPin, title: "Decorated in Mississauga", text: "Made in Ontario and shipped across Canada." },
+    { Icon: Eye, key: "preview" },
+    { Icon: Palette, key: "methods" },
+    { Icon: Tag, key: "bulk" },
+    { Icon: MapPin, key: "local" },
   ],
 };
 
-function CardPrice({ price, salePrice, apparel }) {
+function CardPrice({ price, salePrice, apparel, t }) {
   if (!price) {
-    return <p style={{ fontWeight: 700, fontSize: "0.85rem", color: "hsl(var(--muted-hsl))", margin: 0 }}>Select options</p>;
+    return <p style={{ fontWeight: 700, fontSize: "0.85rem", color: "hsl(var(--muted-hsl))", margin: 0 }}>{t("landing.selectOptions")}</p>;
   }
   return (
     <div>
-      <p style={{ fontSize: "0.6rem", textTransform: "uppercase", fontWeight: 700, color: "hsl(var(--muted-hsl))", margin: 0 }}>Starting at</p>
+      <p style={{ fontSize: "0.6rem", textTransform: "uppercase", fontWeight: 700, color: "hsl(var(--muted-hsl))", margin: 0 }}>{t("landing.startingAt")}</p>
       {salePrice ? (
         <div style={{ display: "flex", flexDirection: "column" }}>
           <s style={{ fontWeight: 700, fontSize: "0.8rem", color: "hsl(var(--muted-hsl))" }}>{money(price)} CAD</s>
@@ -44,22 +46,31 @@ function CardPrice({ price, salePrice, apparel }) {
         </div>
       ) : (
         <p style={{ fontWeight: 850, fontSize: "1.05rem", color: "hsl(var(--accent-hsl))", margin: 0 }}>
-          {money(price)} CAD{apparel ? <span style={{ fontSize: "0.7rem", color: "hsl(var(--muted-hsl))", fontWeight: 600 }}> / piece</span> : null}
+          {money(price)} CAD{apparel ? <span style={{ fontSize: "0.7rem", color: "hsl(var(--muted-hsl))", fontWeight: 600 }}>{t("landing.perPiece")}</span> : null}
         </p>
       )}
     </div>
   );
 }
 
-export default function CategoryLanding({ page, browse = null }) {
+export default async function CategoryLanding({ page, browse = null }) {
+  const t = await getT();
+  const fr = t.lang === "fr-CA";
   const isApparel = page.kind === "apparel";
-  const benefits = BENEFITS[page.kind] || BENEFITS.print;
-  const lead = page.intro || page.summary || page.lead || "";
+  const benefitKind = BENEFITS[page.kind] ? page.kind : "print";
+  const benefits = BENEFITS[benefitKind].map(({ Icon, key }) => ({
+    Icon,
+    title: t(`landing.benefits.${benefitKind}.${key}Title`),
+    text: t(`landing.benefits.${benefitKind}.${key}Text`),
+  }));
+  // French: the French guide lead first (admin intro / category description are English database text).
+  const frLead = fr && page.contentLang === "fr-CA" ? page.lead || "" : "";
+  const lead = frLead || page.intro || page.summary || page.lead || "";
   const article = page.article || [];
   // Background photo behind the navy band: the category's own hero image, else the original default.
   const heroImage = page.heroImage || "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1600&auto=format&fit=crop";
   // Intro under the toolbar (the archive's grey description card).
-  const introText = page.summary || page.lead || page.intro || "";
+  const introText = frLead || page.summary || page.lead || page.intro || "";
   const introCard = introText ? <div className="cl-intro"><p>{introText}</p></div> : null;
   const cards = page.products.map((p) => (
               <div key={p.id} className="card card-hover cl-pcard" style={{ position: "relative" }}>
@@ -79,9 +90,9 @@ export default function CategoryLanding({ page, browse = null }) {
                     <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.8rem", lineHeight: 1.4, margin: 0, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{p.blurb}</p>
                   )}
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", marginTop: "auto", paddingTop: "0.5rem" }}>
-                    <CardPrice price={p.price} salePrice={p.salePrice} apparel={isApparel} />
+                    <CardPrice price={p.price} salePrice={p.salePrice} apparel={isApparel} t={t} />
                     <Link href={p.href} className="btn btn-primary cl-pcard-cta" style={{ fontSize: "0.75rem", padding: "0.45rem 0.95rem", borderRadius: "var(--radius-sm)" }}>
-                      {isApparel ? "Customize" : "Configure"}
+                      {isApparel ? t("landing.customize") : t("landing.configure")}
                     </Link>
                   </div>
                 </div>
@@ -140,6 +151,10 @@ export default function CategoryLanding({ page, browse = null }) {
         .cl-pager-gap { padding: 0 .25rem; color: hsl(var(--muted-hsl)); }
         .cl-pager-info { width: 100%; text-align: center; font-size: .8rem; color: hsl(var(--muted-hsl)); margin-top: .35rem; }
         .cl-page { overflow-x: clip; }
+        /* French copy is longer: balanced headings and wrapping buttons (English layout unchanged). */
+        .cl-page:lang(fr) h1, .cl-page:lang(fr) h2 { text-wrap: balance; overflow-wrap: break-word; }
+        .cl-page:lang(fr) .btn { white-space: normal; text-align: center; }
+        .cl-page:lang(fr) .cl-pill, .cl-page:lang(fr) .cl-type strong { overflow-wrap: break-word; }
         /* Near full width like Vistaprint: narrow side gutters, wide cap only on very large screens. */
         .cl-main { --cl-max: 1380px; --cl-pad: clamp(1rem, 2.5vw, 2.5rem);
           max-width: var(--cl-max); width: 100%; margin: 0 auto 4rem; padding: 2.5rem var(--cl-pad) 0; flex-grow: 1; }
@@ -189,9 +204,9 @@ export default function CategoryLanding({ page, browse = null }) {
 
       {/* Breadcrumb strip */}
       <div style={{ backgroundColor: "hsl(var(--secondary-hsl) / 0.15)", borderBottom: "1px solid hsl(var(--border-hsl))", padding: "0.75rem clamp(1rem, 2.5vw, 2.5rem)" }}>
-        <nav aria-label="Breadcrumb" className="cl-crumbs" style={{ fontSize: "0.8rem", fontWeight: 600, color: "hsl(var(--muted-hsl))" }}>
+        <nav aria-label={t("landing.breadcrumb")} className="cl-crumbs" style={{ fontSize: "0.8rem", fontWeight: 600, color: "hsl(var(--muted-hsl))" }}>
           <ol style={{ listStyle: "none", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.35rem 0.5rem", margin: 0, padding: 0 }}>
-            <li><Link href="/" style={{ color: "inherit", textDecoration: "none" }}>Home</Link></li>
+            <li><Link href="/" style={{ color: "inherit", textDecoration: "none" }}>{t("common.home")}</Link></li>
             {page.crumbs.map((c, i) => (
               <li key={c.href} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                 <ChevronRight size={12} aria-hidden="true" />
@@ -208,15 +223,15 @@ export default function CategoryLanding({ page, browse = null }) {
       <section className="cl-hero" style={{ backgroundImage: `linear-gradient(to bottom, rgba(15, 23, 42, 0.85), rgba(15, 23, 42, 0.95)), url(${heroImage})` }}>
         <div className="cl-hero-text">
           <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.1em", color: "hsl(var(--accent-hsl))" }}>
-            <Sparkles size={12} aria-hidden="true" /> {isApparel ? "Custom Apparel Studio" : "Instant Pricing Configurator"}
+            <Sparkles size={12} aria-hidden="true" /> {isApparel ? t("landing.eyebrowApparel") : t("landing.eyebrowPrint")}
           </span>
           <h1 style={{ fontSize: "2.5rem", fontWeight: 900, color: "white", margin: 0, letterSpacing: "-0.02em", lineHeight: 1.2 }}>{page.heading}</h1>
           {lead && <p style={{ fontSize: "1.05rem", color: "rgba(255,255,255,0.85)", maxWidth: 680, margin: 0, lineHeight: 1.6 }}>{lead}</p>}
           <div className="cl-hero-btns" style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", marginTop: "0.35rem", justifyContent: "center" }}>
             {page.products.length > 0 && (
-              <a href="#products" className="btn btn-primary">Shop {page.products.length} {page.products.length === 1 ? "product" : "products"}</a>
+              <a href="#products" className="btn btn-primary">{t("landing.shopProducts", { count: page.products.length })}</a>
             )}
-            <Link href="/contact" className="btn btn-hero-outline">Questions? Talk to us</Link>
+            <Link href="/contact" className="btn btn-hero-outline">{t("landing.questions")}</Link>
           </div>
         </div>
       </section>
@@ -226,7 +241,7 @@ export default function CategoryLanding({ page, browse = null }) {
             showing this category. Its products come with the page (browse), so it is in the HTML at once. */}
         {isApparel && (
           <section id="products" aria-labelledby="cl-prod-h" style={{ scrollMarginTop: "6rem", marginBottom: "2.75rem" }}>
-            <h2 id="cl-prod-h" className="sr-only">{page.subcategories.length ? `All ${page.name}` : `Custom ${page.name}`}</h2>
+            <h2 id="cl-prod-h" className="sr-only">{page.subcategories.length ? t("landing.allName", { name: page.name }) : t("landing.customName", { name: page.name })}</h2>
             <ApparelBrowser lockedCategory={page.taxonomyKey} initial={browse} />
           </section>
         )}
@@ -237,14 +252,14 @@ export default function CategoryLanding({ page, browse = null }) {
           <div style={{ display: "flex", flexDirection: "column", gap: "2.75rem", minWidth: 0 }}>
 
             {!isApparel && <section id="products" aria-labelledby="cl-prod-h" style={{ scrollMarginTop: "6rem" }}>
-              <h2 id="cl-prod-h" className="sr-only">{page.subcategories.length ? `All ${page.name}` : isApparel ? `Custom ${page.name}` : page.name}</h2>
+              <h2 id="cl-prod-h" className="sr-only">{page.subcategories.length ? t("landing.allName", { name: page.name }) : isApparel ? t("landing.customName", { name: page.name }) : page.name}</h2>
               {page.products.length === 0 ? (
                 <div className="card" style={{ textAlign: "center", color: "hsl(var(--muted-hsl))" }}>
                   {introCard}
-                  New products are on the way. <Link href={page.parent.href} style={{ color: "hsl(var(--accent-hsl))", fontWeight: 700 }}>Browse {page.parent.name}</Link>.
+                  {t("landing.comingSoon")} <Link href={page.parent.href} style={{ color: "hsl(var(--accent-hsl))", fontWeight: 700 }}>{t("landing.browse", { name: page.parent.name })}</Link>.
                 </div>
               ) : (
-                <PagedGrid perPage={isApparel ? 16 : 12} sortKeys={sortKeys} intro={introCard} searchPlaceholder={`Search ${page.name.toLowerCase()}...`}>
+                <PagedGrid perPage={isApparel ? 16 : 12} sortKeys={sortKeys} intro={introCard} searchPlaceholder={t("landing.searchIn", { name: page.name.toLowerCase() })}>
                   {cards}
                 </PagedGrid>
               )}
@@ -252,14 +267,14 @@ export default function CategoryLanding({ page, browse = null }) {
 
             {page.subcategories.length > 0 && (
               <section aria-labelledby="cl-sub-h">
-                <h2 id="cl-sub-h" style={{ fontSize: "1.35rem", fontWeight: 850, margin: "0 0 1rem", color: "hsl(var(--primary-hsl))" }}>Shop by type</h2>
+                <h2 id="cl-sub-h" style={{ fontSize: "1.35rem", fontWeight: 850, margin: "0 0 1rem", color: "hsl(var(--primary-hsl))" }}>{t("landing.shopByType")}</h2>
                 <div className="cl-types">
                   {page.subcategories.map((s) => {
                     return (
                       <Link key={s.href} href={s.href} className="card card-hover cl-type">
                         <span style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1 }}>
                           <strong style={{ fontSize: "0.95rem", color: "hsl(var(--foreground-hsl))" }}>{s.name}</strong>
-                          <span style={{ fontSize: "0.78rem", color: "hsl(var(--muted-hsl))" }}>{s.count} product{s.count === 1 ? "" : "s"}</span>
+                          <span style={{ fontSize: "0.78rem", color: "hsl(var(--muted-hsl))" }}>{t("landing.productCount", { count: s.count })}</span>
                         </span>
                         <ChevronRight size={16} aria-hidden="true" style={{ color: "hsl(var(--muted-hsl))", flex: "none" }} />
                       </Link>
@@ -270,7 +285,7 @@ export default function CategoryLanding({ page, browse = null }) {
             )}
 
 
-            <section aria-label={isApparel ? "Why order apparel from Apex" : "Why print with Apex"} className="cl-benefits">
+            <section aria-label={isApparel ? t("landing.whyApparel") : t("landing.whyPrint")} className="cl-benefits">
               {benefits.map(({ Icon, title, text }) => (
                 <div key={title} className="card" style={{ padding: "1.15rem", display: "flex", flexDirection: "column", gap: "0.45rem" }}>
                   <span className="cl-type-icon" style={{ width: 38, height: 38, borderRadius: 10 }}><Icon size={19} aria-hidden="true" /></span>
@@ -295,7 +310,7 @@ export default function CategoryLanding({ page, browse = null }) {
             {page.faqs.length > 0 && (
               <section aria-labelledby="cl-faq-h" className="cl-faq" style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
                 <h2 id="cl-faq-h" style={{ fontSize: "1.35rem", fontWeight: 850, margin: "0 0 0.4rem", color: "hsl(var(--primary-hsl))" }}>
-                  {page.name}: frequently asked questions
+                  {t("landing.faqHeading", { name: page.name })}
                 </h2>
                 {page.faqs.map((f) => (
                   <details key={f.question}>
@@ -306,14 +321,14 @@ export default function CategoryLanding({ page, browse = null }) {
               </section>
             )}
 
-            <nav aria-label="Related categories" style={{ display: "flex", flexDirection: "column", gap: "0.75rem", borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "1.5rem" }}>
+            <nav aria-label={t("landing.relatedCategoriesLabel")} style={{ display: "flex", flexDirection: "column", gap: "0.75rem", borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "1.5rem" }}>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
-                <span style={{ fontSize: "0.75rem", fontWeight: 800, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", letterSpacing: "0.05em", marginRight: "0.25rem" }}>Back to</span>
+                <span style={{ fontSize: "0.75rem", fontWeight: 800, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", letterSpacing: "0.05em", marginRight: "0.25rem" }}>{t("landing.backTo")}</span>
                 <Link href={page.parent.href} className="cl-pill">‹ {page.parent.name}</Link>
               </div>
               {page.siblings.length > 0 && (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
-                  <span style={{ fontSize: "0.75rem", fontWeight: 800, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", letterSpacing: "0.05em", marginRight: "0.25rem" }}>Related</span>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 800, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", letterSpacing: "0.05em", marginRight: "0.25rem" }}>{t("landing.related")}</span>
                   {page.siblings.map((s) => <Link key={s.href} href={s.href} className="cl-pill">{s.name}</Link>)}
                 </div>
               )}

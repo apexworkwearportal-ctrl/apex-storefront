@@ -19,7 +19,8 @@ import { schedulePaidOrderUploads } from "@/lib/upload-promote-server";
 import { FILE_EXPIRED_MESSAGE } from "@/lib/upload-rules";
 import { checkoutTotals, taxDestination, taxLinesSignature } from "@/lib/tax";
 import { getTaxRegistration, getTaxSettings } from "@/lib/tax-settings-server";
-import { stripeCustomTextFor, stripeLineItemsFor } from "@/lib/checkout-stripe-lines";
+import { stripeCustomTextFor, stripeLineItemsFor, stripeLineNames, stripeLocaleFor } from "@/lib/checkout-stripe-lines";
+import { langFromCookieString } from "@/lib/i18n";
 
 // Staff-only profit for the checkout (costs, margins), kept apart from the order document that
 // customers can read (lib/order-costs-store.js). A failure here never stops the checkout.
@@ -119,17 +120,35 @@ async function saveAddressToUserIfNeeded(userId, shippingAddress) {
   }
 }
 
+// The customer's site language on their profile (users/{uid}.locale), so emails sent outside an
+// order (customer-specific promo codes, lib/promo-customers.js) use it too. Written only when it
+// changes (no value = English); a failure never stops the checkout.
+async function saveLocaleToUserIfNeeded(userId, locale) {
+  if (!userId || userId === "guest" || !adminDb) return;
+  try {
+    const userRef = adminDb.collection("users").doc(userId);
+    const snap = await userRef.get();
+    const current = snap.exists && snap.data()?.locale === "fr-CA" ? "fr-CA" : "en";
+    if (current !== locale) await userRef.set({ locale, updatedAt: new Date() }, { merge: true });
+  } catch (err) {
+    console.warn("Failed to save the site language to the user profile:", err?.message || err);
+  }
+}
+
 export async function POST(req) {
   try {
     const { items: cartItems, shippingAddress, selectedShippingRate, promoCode, isPickup, fulfillmentMethod, expectedTax } = await req.json();
     // Whose order this is: the signed-in customer (verified ID token), otherwise a guest. A userId
     // sent in the request is not trusted, so nobody can attach orders or addresses to someone else.
     const userId = (await getVerifiedUid(req)) || "guest";
+    // The site language (apex_lang cookie): saved on the order as locale, so the customer's emails
+    // and Stripe page are in French for the Quebec French site. No cookie = English.
+    const locale = langFromCookieString(req.headers.get("cookie")) === "fr-CA" ? "fr-CA" : "en";
 
     const pickupOrder = isPickup || fulfillmentMethod === "pickup";
 
     if (!Array.isArray(cartItems) || cartItems.length === 0 || cartItems.length > 50 || !shippingAddress || (!pickupOrder && !selectedShippingRate)) {
-      return Response.json({ error: "Missing required checkout fields" }, { status: 400 });
+      return Response.json({ error: "Missing required checkout fields", code: "cart_missing_fields" }, { status: 400 });
     }
 
     // Sales tax goes by the shipping province (pickup = Ontario). A missing or unknown province, or
@@ -145,14 +164,16 @@ export async function POST(req) {
     const priced = await priceCart(cartItems);
     if (priced.problems.length) {
       const p = priced.problems[0];
-      return Response.json({ error: `${p.name}: ${p.message}`, code: "cart_item_problem", problems: priced.problems }, { status: 409 });
+      return Response.json({ error: `${p.name}: ${p.message}`, code: "cart_item_problem", params: { name: p.name, message: p.message }, problems: priced.problems }, { status: 409 });
     }
     if (priced.changed.length) {
       return Response.json({
         error: priced.changed.length === 1
           ? `The price of ${priced.changed[0].name} has been updated. Please review your cart and check out again.`
           : "Some prices in your cart have been updated. Please review your cart and check out again.",
+        // One code for both texts: the cart refreshes its prices on cart_prices_changed.
         code: "cart_prices_changed",
+        ...(priced.changed.length === 1 ? { params: { name: priced.changed[0].name } } : {}),
         changes: priced.changed,
       }, { status: 409 });
     }
@@ -171,7 +192,7 @@ export async function POST(req) {
     let effectiveShippingRate = { serviceName: "Store Pickup (Free)", price: 0 };
     if (!pickupOrder) {
       const shippingResult = await computeShippingRates(items, shippingAddress, { selectedRate: selectedShippingRate, priced: true });
-      if (shippingResult.error) return Response.json({ error: shippingResult.error, code: "shipping_changed" }, { status: 409 });
+      if (shippingResult.error) return Response.json({ error: shippingResult.error, code: "shipping_changed", ...(shippingResult.code ? { reasonCode: shippingResult.code } : {}) }, { status: 409 });
       const wantName = String(selectedShippingRate?.serviceName || "");
       const wantClass = selectedShippingRate?.classId || null;
       const serverRate = shippingResult.rates.find((r) => r.serviceName === wantName && (r.classId || null) === wantClass);
@@ -182,6 +203,7 @@ export async function POST(req) {
             ? `Shipping for ${wantName} is now ${serverRate.price.toFixed(2)}. Please calculate shipping again and check out.`
             : "Shipping options have changed. Please calculate shipping again and check out.",
           code: "shipping_changed",
+          ...(serverRate ? { params: { service: wantName, price: `$${serverRate.price.toFixed(2)}` } } : {}),
         }, { status: 409 });
       }
       effectiveShippingRate = serverRate;
@@ -191,6 +213,7 @@ export async function POST(req) {
     if (!pickupOrder) {
       await saveAddressToUserIfNeeded(userId, shippingAddress);
     }
+    await saveLocaleToUserIfNeeded(userId, locale);
 
     // 1. Re-check the promo code on the server. The discount is worked out here and never
     //    taken from the browser; customer-specific codes need the customer's verified sign-in.
@@ -212,7 +235,8 @@ export async function POST(req) {
         uid: await getVerifiedUid(req),
       });
       if (!result.valid) {
-        return Response.json({ error: `Promo code: ${result.error} Please remove it and try again.` }, { status: 400 });
+        // code / params: the promo's own reason (errors.promo_*), for the Quebec French site.
+        return Response.json({ error: `Promo code: ${result.error} Please remove it and try again.`, ...(result.code ? { code: result.code } : {}), ...(result.params ? { params: result.params } : {}) }, { status: 400 });
       }
       verifiedPromo = result.promo;
       // The cart sends the discount it showed. If today's discount for this cart is different
@@ -222,6 +246,7 @@ export async function POST(req) {
         return Response.json({
           error: `The discount for promo code ${verifiedPromo.code} on your cart is $${Number(verifiedPromo.discountAmount).toFixed(2)}. Please review your total and check out again.`,
           code: "promo_changed",
+          params: { code: verifiedPromo.code, amount: `$${Number(verifiedPromo.discountAmount).toFixed(2)}` },
           promo: verifiedPromo,
         }, { status: 409 });
       }
@@ -359,6 +384,8 @@ export async function POST(req) {
       // Every tax line charged (GST / PST / RST / QST / HST): rate, base, amount, federal and
       // provincial parts. totals.tax = taxBreakdown.total.
       taxBreakdown: calc.taxBreakdown,
+      // "en" | "fr-CA": the language of the customer's emails and Stripe page (older orders have none = English).
+      locale,
       createdAt: new Date(),
     };
 
@@ -371,7 +398,7 @@ export async function POST(req) {
       // Stripe means no checkout: never an order marked paid without a payment.
       if (!isLocalMachine()) {
         console.error("Checkout refused: Stripe is not configured or is switched off.");
-        return Response.json({ error: "Checkout is temporarily unavailable. Please try again shortly or contact us." }, { status: 503 });
+        return Response.json({ error: "Checkout is temporarily unavailable. Please try again shortly or contact us.", code: "checkout_unavailable" }, { status: 503 });
       }
       console.warn("Stripe is not configured or disabled in Admin Settings. Creating mock completed order.");
       
@@ -416,10 +443,17 @@ export async function POST(req) {
     // Construct Line Items for Stripe: products after the discount (as before), shipping, then one
     // line per tax, e.g. "GST 5%" + "PST 7% (British Columbia)" (lib/checkout-stripe-lines.js).
     // They add up to totals.grandTotal to the cent.
+    // French names for a French order (order.locale), English otherwise (same text as before).
     const lineItems = stripeLineItemsFor(orderData, {
-      productsName: verifiedPromo ? `Print Order Subtotal (${verifiedPromo.code} Applied)` : "Print Order Subtotal",
-      description: items.map(i => `${i.name} (x${i.quantity})`).join(", ") + (verifiedPromo && calc.cents.discount > 0 ? ` [Discount: -$${calc.totals.discount}]` : ""),
-      shippingName: pickupOrder ? "Fulfillment: Store Pickup (Free)" : `Shipping: ${effectiveShippingRate.serviceName}`,
+      ...stripeLineNames({
+        lang: locale,
+        promoCode: verifiedPromo ? verifiedPromo.code : "",
+        isPickup: pickupOrder,
+        serviceName: effectiveShippingRate.serviceName,
+        items,
+        discount: verifiedPromo && calc.cents.discount > 0 ? calc.totals.discount : null,
+      }),
+      lang: locale,
     });
 
     const customerEmail = shippingAddress.ShipEmail || shippingAddress.email || undefined;
@@ -428,9 +462,11 @@ export async function POST(req) {
     // It never throws (recordOrderCosts catches), and it is awaited below before the reply.
     const costsSaved = recordOrderCosts(pendingRef.id, priced, orderData, true);
     // Apex's GST/HST number under the Pay button, when set (Admin → Settings → Sales tax).
-    const customText = stripeCustomTextFor(await getTaxRegistration());
+    const customText = stripeCustomTextFor(await getTaxRegistration(), locale);
     const session = await activeStripe.checkout.sessions.create({
       ...(customText ? { custom_text: customText } : {}),
+      // French site only; English sends no locale, so Stripe keeps following the browser (as before).
+      ...(locale === "fr-CA" ? { locale: stripeLocaleFor(locale) } : {}),
       payment_method_types: ["card"],
       customer_email: customerEmail,
       line_items: lineItems,
@@ -459,6 +495,6 @@ export async function POST(req) {
     return Response.json({ url: session.url, orderId: pendingRef.id });
   } catch (error) {
     console.error("Stripe Checkout Session creation failed:", error);
-    return Response.json({ error: error.message }, { status: 500 });
+    return Response.json({ error: error.message, code: "checkout_failed" }, { status: 500 });
   }
 }

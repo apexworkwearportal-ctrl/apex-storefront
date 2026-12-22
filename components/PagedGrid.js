@@ -7,6 +7,7 @@ import { Children, useMemo, useState } from "react";
 import { ArrowUpDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { pageList } from "@/lib/page-list";
 import { SimpleListPicker } from "@/components/product-options/ProductOptions";
+import { useT } from "@/components/I18nProvider";
 
 export const SORTS = [
   { id: "featured", label: "Featured" },
@@ -15,14 +16,27 @@ export const SORTS = [
   { id: "saving", label: "Biggest Saving" },
   { id: "name", label: "Product Name (A-Z)" },
 ];
-const SORT_GROUP = { key: "sort", label: "Sort by", options: SORTS };
+// Message keys for the sort menu (labels above stay the English values).
+const SORT_KEYS = { featured: "featured", "price-asc": "priceAsc", "price-desc": "priceDesc", saving: "saving", name: "nameAsc" };
+const sortGroup = (t) => ({
+  key: "sort",
+  label: t("catalog.sort.label"),
+  options: SORTS.map((s) => ({ ...s, label: t(`catalog.sort.${SORT_KEYS[s.id]}`) })),
+});
 
 
 // No price sorts last whichever way the list is sorted.
 const byPrice = (dir) => (a, b) => (a.price == null) - (b.price == null) || (a.price == null ? 0 : (a.price - b.price) * dir);
 
-/** sortKeys[i] = { name, price, saving } for the i-th child. `intro` shows between the toolbar and the grid. */
-export default function PagedGrid({ perPage = 12, children, sortKeys = [], anchor = "products", intro = null, searchPlaceholder = "Search products..." }) {
+/**
+ * sortKeys[i] = { name, price, saving } for the i-th child. `intro` shows between the toolbar and the grid.
+ * searchName: what the box searches ("business cards"), shown as "Search business cards..." in the
+ * visitor's language. searchPlaceholder (ready text) wins when given.
+ */
+export default function PagedGrid({ perPage = 12, children, sortKeys = [], anchor = "products", intro = null, searchPlaceholder: placeholderProp, searchName = "" }) {
+  const t = useT();
+  const searchPlaceholder = placeholderProp || (searchName ? t("catalog.grid.searchIn", { name: searchName }) : t("catalog.grid.searchPlaceholder"));
+  const SORT_GROUP = sortGroup(t);
   const items = Children.toArray(children);
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState("featured");
@@ -64,7 +78,7 @@ export default function PagedGrid({ perPage = 12, children, sortKeys = [], ancho
       {intro}
       {order.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: "3rem", color: "hsl(var(--muted-hsl))" }}>
-          No products matched &quot;{query}&quot;. Try a broader term, or browse the categories on the left.
+          {t("catalog.grid.noMatch", { q: query })}
         </div>
       ) : null}
       {/* Cards keep their place in the HTML; sorting moves them with CSS order. */}
@@ -76,14 +90,14 @@ export default function PagedGrid({ perPage = 12, children, sortKeys = [], ancho
         })}
       </div>
       {total > 1 && (
-        <nav className="cl-pager" aria-label="Product pages">
-          <button type="button" onClick={() => go(page - 1)} disabled={page === 1} aria-label="Previous page"><ChevronLeft size={16} aria-hidden="true" /> Prev</button>
+        <nav className="cl-pager" aria-label={t("catalog.pager.productPages")}>
+          <button type="button" onClick={() => go(page - 1)} disabled={page === 1} aria-label={t("catalog.pager.previousPage")}><ChevronLeft size={16} aria-hidden="true" /> {t("catalog.pager.prev")}</button>
           {pageList(page, total).map((n, i) => (n === "…"
             ? <span key={`gap-${i}`} className="cl-pager-gap">…</span>
             : <button key={n} type="button" onClick={() => go(n)} className={n === page ? "is-active" : ""} aria-current={n === page ? "page" : undefined}>{n}</button>
           ))}
-          <button type="button" onClick={() => go(page + 1)} disabled={page === total} aria-label="Next page">Next <ChevronRight size={16} aria-hidden="true" /></button>
-          <span className="cl-pager-info">Showing {first + 1}–{Math.min(first + perPage, order.length)} of {order.length}</span>
+          <button type="button" onClick={() => go(page + 1)} disabled={page === total} aria-label={t("catalog.pager.nextPage")}>{t("catalog.pager.next")} <ChevronRight size={16} aria-hidden="true" /></button>
+          <span className="cl-pager-info">{t("catalog.pager.showing", { from: first + 1, to: Math.min(first + perPage, order.length), total: order.length })}</span>
         </nav>
       )}
     </>

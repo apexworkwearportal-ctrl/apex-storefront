@@ -5,7 +5,8 @@ import { useAuth } from "@/lib/auth-context";
 import { useCart } from "@/lib/cart-context";
 import { cartItemImage } from "@/lib/cart-image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
+import { useSitePathname } from "@/lib/use-site-pathname";
 import { handOffColor, markHydrated, saveSearch } from "@/lib/search-handoff";
 import { withAdParams } from "@/lib/ad-params";
 import { 
@@ -37,33 +38,39 @@ import {
   BadgeCheck
 } from "lucide-react";
 
-import { DEFAULT_MEGA_MENU, getMegaMenuIcon, buildMegaMenuFromCategories, isApparelMenu, withPrintMenuChanges } from "@/lib/mega-menu";
+import { DEFAULT_MEGA_MENU, getMegaMenuIcon, buildMegaMenuFromCategories, isApparelMenu, withPrintMenuChanges, menuText, menuShortName, localizeMenuItem } from "@/lib/mega-menu";
 import ApparelMegaPanel, { ApparelMobileMenu } from "@/components/ApparelMegaPanel";
 import PrintMegaCards from "@/components/PrintMegaCards";
 import { displayCategoryName } from "@/lib/print-visibility";
+import { useLang, useT } from "@/components/I18nProvider";
+import { LanguageSwitchCompact, LanguageSwitchRow, LanguageSwitchToggle } from "@/components/LanguageSwitch";
 
-// Shorter menu labels, used only on narrower desktop screens so the menu stays on one line.
-const NAV_SHORT_NAMES = {
-  "Custom Apparel": "Apparel",
-  "Postcards & Print Advertising": "Postcards & Ads",
-  "Labels & Packaging": "Labels",
-};
+// Text: lib/i18n/messages/nav.*.js. Menu names come from the admin menu (English) and are shown
+// through menuText() (lib/mega-menu.js). Shorter tab names for narrower desktop screens, so the
+// menu stays on one line, are in nav.short (French shortens more tabs than English).
 
 // The Custom Apparel tab gets its own "Shop by" panel (components/ApparelMegaPanel.js).
 
-// Announcement messages
-const ANNOUNCEMENTS = [
-  "🚚 FREE SHIPPING on Custom Apparel orders over $150 | Use code APEXFREE",
-  "⚡ INSTANT LOGO PREVIEW: Upload your logo and build apparel live",
-  "✨ BULK SAVINGS: Save up to 40% on high-volume print orders",
-  "🛡️ 100% Quality Guarantee on all custom print & apparel products"
+// Announcement messages (nav.announcements.<key>)
+const ANNOUNCEMENTS = ["freeShipping", "logoPreview", "bulkSavings", "guarantee"];
+
+// Popular search chips: the label is translated, the search uses the English words (the product
+// index is English).
+const POPULAR_SEARCHES = [
+  { key: "customTShirts", q: "Custom T-Shirts" },
+  { key: "businessCards16pt", q: "16pt Business Cards" },
+  { key: "retractableBanner", q: "Retractable Banner" },
+  { key: "safetyVest", q: "Safety Vest" },
+  { key: "dieCutStickers", q: "Die-Cut Stickers" },
+  { key: "corporatePolos", q: "Corporate Polos" },
 ];
 
 /** The placeholder rows while the first results for the words typed are on their way. */
 function SearchResultsSkeleton({ padding }) {
+  const t = useT();
   return (
     <div style={{ padding, display: "flex", flexDirection: "column", gap: "0.6rem" }} aria-busy="true">
-      <span className="sr-only" role="status">Searching…</span>
+      <span className="sr-only" role="status">{t("nav.searching")}</span>
       {[0, 1, 2].map((i) => (
         <div key={i} style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
           <span className="skel" aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 6, flex: "none" }} />
@@ -81,6 +88,8 @@ export default function Header() {
   const router = useRouter();
   const { user, userData, isAdmin, logout } = useAuth();
   const { cart, cartCount } = useCart();
+  const t = useT();
+  const isFr = useLang() === "fr-CA";
   
   // State
   const [megaMenu, setMegaMenu] = useState(() => withPrintMenuChanges(DEFAULT_MEGA_MENU));
@@ -110,7 +119,7 @@ export default function Header() {
 
   const searchRef = useRef(null);
   const megaMenuTimeoutRef = useRef(null);
-  const pathname = usePathname();
+  const pathname = useSitePathname();
 
   // The search box shows what a shop page is searching for: the /search page and the apparel shop
   // tell it (apex-search-sync). An old ?search= link (bookmarks) on a page that can't search is moved
@@ -203,7 +212,7 @@ export default function Header() {
     setIsSearchFocused(false);
     setMenuOpen(false);
     setActiveResult(-1);
-    const scopeName = scope === "all" ? "" : megaMenu.find((c) => c.id === scope)?.name || "";
+    const scopeName = scope === "all" ? "" : menuText(t, megaMenu.find((c) => c.id === scope)?.name) || "";
     saveSearch(q, scope, scopeName);
     if (pathname !== "/search") router.push("/search");
   };
@@ -271,7 +280,7 @@ export default function Header() {
   }, 0);
 
   return (
-    <header style={{ position: "sticky", top: 0, zIndex: 100, backgroundColor: "#ffffff" }}>
+    <header style={{ position: "sticky", top: 0, zIndex: 100, backgroundColor: "#ffffff" }} className={isFr ? "hdr-fr" : undefined}>
       {/* 1. TOP ANNOUNCEMENT & UTILITY BAR */}
       <div style={{
         backgroundColor: "hsl(var(--primary-hsl))",
@@ -300,7 +309,7 @@ export default function Header() {
             </a>
             <span style={{ opacity: 0.3 }}>|</span>
             <Link href="/contact" style={{ color: "#cbd5e1", textDecoration: "none" }} className="top-bar-link">
-              Help Center & Contact
+              {t("nav.helpCenter")}
             </Link>
           </div>
 
@@ -319,14 +328,14 @@ export default function Header() {
               transition: "all 0.3s ease",
               color: "#f8fafc"
             }}>
-              {ANNOUNCEMENTS[activeAnnouncement]}
+              {t(`nav.announcements.${ANNOUNCEMENTS[activeAnnouncement]}`)}
             </span>
           </div>
 
           {/* Right: Quick Links */}
           <div style={{ display: "flex", alignItems: "center", gap: "1.25rem" }} className="header-top-right">
             <Link href="/account" style={{ color: "#cbd5e1", textDecoration: "none" }} className="top-bar-link">
-              Track Order
+              {t("nav.trackOrder")}
             </Link>
             <span style={{ opacity: 0.3 }}>|</span>
             <span style={{
@@ -340,8 +349,10 @@ export default function Header() {
               alignItems: "center",
               gap: "0.25rem"
             }}>
-              🇨🇦 CAD ($)
+              🇨🇦 CAD ($){/* i18n-ignore */}
             </span>
+            <span style={{ opacity: 0.3 }}>|</span>
+            <LanguageSwitchCompact />
           </div>
         </div>
       </div>
@@ -369,7 +380,7 @@ export default function Header() {
           <Link href="/" style={{ display: "flex", alignItems: "center", textDecoration: "none", flexShrink: 0 }}>
             <img 
               src="/Apex-Workwear-Logo-Horizontal.webp" 
-              alt="Apex Workwear Logo" 
+              alt={t("nav.logoAlt")} 
               className="header-logo-img"
               style={{ height: "44px", width: "auto", display: "block", objectFit: "contain" }} 
             />
@@ -401,9 +412,9 @@ export default function Header() {
                   maxWidth: "140px"
                 }}
               >
-                <option value="all">All Categories</option>
+                <option value="all">{t("nav.allCategories")}</option>
                 {megaMenu.map(c => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
+                  <option key={c.id} value={c.id}>{menuText(t, c.name)}</option>
                 ))}
               </select>
 
@@ -422,8 +433,8 @@ export default function Header() {
                   aria-expanded={isSearchFocused && !!searchQuery}
                   aria-controls="header-search-results"
                   aria-activedescendant={activeResult >= 0 ? `header-search-opt-${activeResult}` : undefined}
-                  aria-label="Search products"
-                  placeholder="Search t-shirts, business cards, vinyl banners, hoodies..."
+                  aria-label={t("nav.searchProducts")}
+                  placeholder={t("nav.searchPlaceholder")}
                   style={{
                     width: "100%",
                     padding: "0.7rem 2.2rem 0.7rem 1rem",
@@ -474,7 +485,7 @@ export default function Header() {
                   transition: "background-color 0.2s ease"
                 }}
                 className="search-btn-hover"
-                aria-label="Search"
+                aria-label={t("nav.search")}
               >
                 <Search size={18} />
               </button>
@@ -499,10 +510,10 @@ export default function Header() {
                 {!searchQuery && (
                   <div style={{ padding: "1rem" }}>
                     <p style={{ fontSize: "0.75rem", fontWeight: 700, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", marginBottom: "0.5rem" }}>
-                      Popular Searches
+                      {t("nav.popularSearches")}
                     </p>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-                      {["Custom T-Shirts", "16pt Business Cards", "Retractable Banner", "Safety Vest", "Die-Cut Stickers", "Corporate Polos"].map(tag => (
+                      {POPULAR_SEARCHES.map(({ key, q: tag }) => (
                         <button
                           key={tag}
                           onClick={() => {
@@ -521,7 +532,7 @@ export default function Header() {
                           }}
                           className="tag-chip"
                         >
-                          {tag}
+                          {t(`nav.popularTags.${key}`)}
                         </button>
                       ))}
                     </div>
@@ -532,9 +543,9 @@ export default function Header() {
                 {searchQuery && (
                   <div>
                     {matchingProducts.length > 0 ? (
-                      <div id="header-search-results" role="listbox" aria-label="Search results" style={{ opacity: resultsPending ? 0.6 : 1, transition: "opacity 0.15s ease" }}>
+                      <div id="header-search-results" role="listbox" aria-label={t("nav.searchResults")} style={{ opacity: resultsPending ? 0.6 : 1, transition: "opacity 0.15s ease" }}>
                         <div style={{ padding: "0.6rem 1rem", backgroundColor: "hsl(var(--secondary-hsl) / 0.5)", fontSize: "0.75rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>
-                          PRODUCT MATCHES ({shownResults.total})
+                          {t("nav.productMatches", { count: shownResults.total })}
                         </div>
                         {matchingProducts.map((v, i) => (
                           <Link
@@ -592,15 +603,15 @@ export default function Header() {
                             gap: "0.35rem"
                           }}
                         >
-                          View all {shownResults.total} results for &quot;{searchQuery}&quot; <ArrowRight size={14} />
+                          {t("nav.viewAllResultsFor", { count: shownResults.total, q: searchQuery })} <ArrowRight size={14} />
                         </button>
                       </div>
                     ) : resultsPending ? (
                       <SearchResultsSkeleton padding="0.75rem 1rem" />
                     ) : (
                       <div style={{ padding: "1.5rem", textAlign: "center", color: "hsl(var(--muted-hsl))" }}>
-                        <p style={{ fontWeight: 600, fontSize: "0.9rem" }}>No products found for &quot;{searchQuery}&quot;</p>
-                        <p style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}>Try searching for t-shirts, business cards, banners or hoodies</p>
+                        <p style={{ fontWeight: 600, fontSize: "0.9rem" }}>{t("nav.noProductsFor", { q: searchQuery })}</p>
+                        <p style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}>{t("nav.noProductsHint")}</p>
                       </div>
                     )}
                   </div>
@@ -626,7 +637,7 @@ export default function Header() {
               }}
             >
               <Sparkles size={16} />
-              <span className="cta-btn-text">Mockup Builder</span>
+              <span className="cta-btn-text">{t("nav.mockupBuilder")}</span>
             </Link>
 
             {/* Account Trigger */}
@@ -646,7 +657,7 @@ export default function Header() {
                       borderRadius: "var(--radius-sm)",
                       transition: "background-color 0.2s ease"
                     }}
-                    className="icon-btn-hover"
+                    className="icon-btn-hover header-account-btn"
                   >
                     <div style={{
                       width: "34px",
@@ -662,7 +673,7 @@ export default function Header() {
                     }}>
                       {user.email ? user.email.charAt(0).toUpperCase() : "U"}
                     </div>
-                    <ChevronDown size={14} style={{ color: "hsl(var(--muted-hsl))" }} />
+                    <ChevronDown size={14} className="header-account-chev" style={{ color: "hsl(var(--muted-hsl))" }} />
                   </button>
 
                   {/* Account Dropdown */}
@@ -708,7 +719,7 @@ export default function Header() {
                           }}
                           className="dropdown-item"
                         >
-                          <Shield size={16} /> Admin Portal
+                          <Shield size={16} /> Admin Portal{/* i18n-ignore: /admin stays English */}
                         </Link>
                       )}
 
@@ -726,7 +737,7 @@ export default function Header() {
                         }}
                         className="dropdown-item"
                       >
-                        <Package size={16} /> My Orders & Proofs
+                        <Package size={16} /> {t("nav.myOrders")}
                       </Link>
 
                       <button
@@ -750,7 +761,7 @@ export default function Header() {
                         }}
                         className="dropdown-item"
                       >
-                        <LogOut size={16} /> Sign Out
+                        <LogOut size={16} /> {t("nav.signOut")}
                       </button>
                     </div>
                   )}
@@ -769,13 +780,18 @@ export default function Header() {
                     padding: "0.4rem 0.75rem",
                     borderRadius: "var(--radius-sm)"
                   }}
-                  className="icon-btn-hover"
+                  className="icon-btn-hover header-account-link"
                 >
                   <User size={20} />
-                  <span className="account-text">Sign In</span>
+                  <span className="account-text">{t("nav.signIn")}</span>
                 </Link>
               )}
             </div>
+
+            {/* Language: in the main bar on every screen size, for every visitor (only the pop-up is for Quebec) */}
+            <span className="header-lang-toggle">
+              <LanguageSwitchToggle />
+            </span>
 
             {/* Cart Trigger with Hover Preview */}
             <div 
@@ -798,7 +814,8 @@ export default function Header() {
                   fontSize: "0.85rem",
                   position: "relative"
                 }} 
-                aria-label="Shopping Cart"
+                className="header-cart-link"
+                aria-label={t("nav.shoppingCart")}
               >
                 <div style={{ position: "relative" }}>
                   <ShoppingCart size={20} />
@@ -843,8 +860,8 @@ export default function Header() {
                   padding: "1rem"
                 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem", paddingBottom: "0.5rem", borderBottom: "1px solid hsl(var(--border-hsl))" }}>
-                    <span style={{ fontWeight: 700, fontSize: "0.875rem" }}>Shopping Cart ({cartCount})</span>
-                    <Link href="/cart" style={{ fontSize: "0.75rem", color: "hsl(var(--accent-hsl))", fontWeight: 700 }}>View All</Link>
+                    <span style={{ fontWeight: 700, fontSize: "0.875rem" }}>{t("nav.cartTitle", { count: cartCount })}</span>
+                    <Link href="/cart" style={{ fontSize: "0.75rem", color: "hsl(var(--accent-hsl))", fontWeight: 700 }}>{t("nav.viewAll")}</Link>
                   </div>
 
                   <div style={{ maxHeight: "200px", overflowY: "auto", display: "flex", flexDirection: "column", gap: "0.6rem" }}>
@@ -857,19 +874,19 @@ export default function Header() {
                         />
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <p style={{ fontSize: "0.8rem", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name}</p>
-                          <p style={{ fontSize: "0.725rem", color: "hsl(var(--muted-hsl))" }}>Qty: {item.quantity || 1}</p>
+                          <p style={{ fontSize: "0.725rem", color: "hsl(var(--muted-hsl))" }}>{t("nav.qty", { count: item.quantity || 1 })}</p>
                         </div>
                         <span style={{ fontSize: "0.8rem", fontWeight: 700 }}>${((item.price || item.unitPrice || 0) * (item.quantity || 1)).toFixed(2)}</span>
                       </div>
                     ))}
                     {cart.length > 3 && (
-                      <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))", textAlign: "center" }}>+ {cart.length - 3} more item(s)</p>
+                      <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))", textAlign: "center" }}>{t("nav.moreItems", { count: cart.length - 3 })}</p>
                     )}
                   </div>
 
                   <div style={{ marginTop: "1rem", paddingTop: "0.75rem", borderTop: "1px solid hsl(var(--border-hsl))" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, fontSize: "0.9rem", marginBottom: "0.75rem" }}>
-                      <span>Subtotal</span>
+                      <span>{t("common.subtotal")}</span>
                       <span style={{ color: "hsl(var(--accent-hsl))" }}>${cartSubtotal.toFixed(2)}</span>
                     </div>
                     <Link 
@@ -877,7 +894,7 @@ export default function Header() {
                       className="btn btn-primary" 
                       style={{ width: "100%", padding: "0.6rem", fontSize: "0.85rem", textAlign: "center" }}
                     >
-                      Checkout Now
+                      {t("nav.checkoutNow")}
                     </Link>
                   </div>
                 </div>
@@ -895,7 +912,7 @@ export default function Header() {
                 padding: "0.35rem"
               }}
               className="mobile-toggle"
-              aria-label="Toggle Menu"
+              aria-label={t("nav.toggleMenu")}
             >
               {menuOpen ? <X size={26} /> : <Menu size={26} />}
             </button>
@@ -924,6 +941,9 @@ export default function Header() {
           {megaMenu.map((cat) => {
             const Icon = getMegaMenuIcon(cat.iconName || cat.icon);
             const isHovered = activeMegaMenu === cat.id;
+            const shownName = displayCategoryName(cat.name);
+            const label = menuText(t, shownName);
+            const shortName = menuShortName(t, shownName);
 
             return (
               <div 
@@ -951,8 +971,8 @@ export default function Header() {
                 >
                   <Icon size={16} className="mega-nav-icon" style={{ color: isHovered ? "hsl(var(--accent-hsl))" : "hsl(var(--muted-hsl))" }} />
                   <span className="mega-nav-label">
-                    <span className={NAV_SHORT_NAMES[displayCategoryName(cat.name)] ? "nav-full" : undefined}>{displayCategoryName(cat.name)}</span>
-                    {NAV_SHORT_NAMES[displayCategoryName(cat.name)] && <span className="nav-short">{NAV_SHORT_NAMES[displayCategoryName(cat.name)]}</span>}
+                    <span className={shortName ? "nav-full" : undefined}>{label}</span>
+                    {shortName && <span className="nav-short">{shortName}</span>}
                   </span>
                   {cat.badge && (
                     <span className="mega-nav-badge" style={{
@@ -986,7 +1006,7 @@ export default function Header() {
                     {isApparelMenu(cat) ? (
                       <ApparelMegaPanel onNavigate={() => setActiveMegaMenu(null)} />
                     ) : (
-                      <PrintMegaCards cat={{ ...cat, name: displayCategoryName(cat.name) }} onNavigate={() => setActiveMegaMenu(null)} />
+                      <PrintMegaCards cat={localizeMenuItem({ ...cat, name: shownName }, t)} onNavigate={() => setActiveMegaMenu(null)} />
                     )}
                   </div>
                 )}
@@ -1014,7 +1034,7 @@ export default function Header() {
               textDecoration: "none"
             }}
           >
-            <Tag size={14} /> 3 Hour Printing
+            <Tag size={14} /> {t("nav.threeHourPrinting")}
           </Link>
         </div>
       </nav>
@@ -1054,10 +1074,10 @@ export default function Header() {
             }}>
               <img 
                 src="/Apex-Workwear-Logo-Horizontal.webp" 
-                alt="Apex Workwear Logo" 
+                alt={t("nav.logoAlt")} 
                 style={{ height: "36px", width: "auto", filter: "brightness(0) invert(1)" }} 
               />
-              <button onClick={() => setMenuOpen(false)} aria-label="Close menu" style={{ background: "none", border: "none", color: "#ffffff", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: "44px", minHeight: "44px", margin: "-10px -10px -10px 0" }}>
+              <button onClick={() => setMenuOpen(false)} aria-label={t("nav.closeMenu")} style={{ background: "none", border: "none", color: "#ffffff", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: "44px", minHeight: "44px", margin: "-10px -10px -10px 0" }}>
                 <X size={24} />
               </button>
             </div>
@@ -1070,8 +1090,8 @@ export default function Header() {
                   value={searchQuery}
                   onChange={(e) => changeSearchQuery(e.target.value)}
                   onKeyDown={handleSearchKeyDown}
-                  aria-label="Search products"
-                  placeholder="Search products..."
+                  aria-label={t("nav.searchProducts")}
+                  placeholder={t("nav.searchPlaceholderShort")}
                   style={{
                     flex: 1,
                     padding: "0.6rem 0.85rem",
@@ -1081,12 +1101,12 @@ export default function Header() {
                     outline: "none"
                   }}
                 />
-                <button type="submit" aria-label="Search" style={{ backgroundColor: "hsl(var(--accent-hsl))", color: "#ffffff", border: "none", padding: "0 0.85rem", borderRadius: "var(--radius-sm)" }}>
+                <button type="submit" aria-label={t("nav.search")} style={{ backgroundColor: "hsl(var(--accent-hsl))", color: "#ffffff", border: "none", padding: "0 0.85rem", borderRadius: "var(--radius-sm)" }}>
                   <Search size={16} />
                 </button>
               </form>
               {searchQuery.trim() && (
-                <div style={{ marginTop: "0.6rem", opacity: resultsPending && matchingProducts.length ? 0.6 : 1 }} role="listbox" aria-label="Search results">
+                <div style={{ marginTop: "0.6rem", opacity: resultsPending && matchingProducts.length ? 0.6 : 1 }} role="listbox" aria-label={t("nav.searchResults")}>
                   {resultsPending && !matchingProducts.length && <SearchResultsSkeleton padding="0.25rem" />}
                   {matchingProducts.map((v, i) => (
                     <Link
@@ -1106,11 +1126,11 @@ export default function Header() {
                   ))}
                   {shownResults && shownResults.total > 0 && (
                     <button type="button" onClick={handleSearchSubmit} style={{ width: "100%", marginTop: "0.5rem", padding: "0.6rem", background: "hsl(var(--secondary-hsl))", border: "none", borderRadius: "var(--radius-sm)", fontWeight: 700, fontSize: "0.82rem", color: "hsl(var(--accent-hsl))", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.35rem" }}>
-                      View all {shownResults.total} results <ArrowRight size={14} />
+                      {t("nav.viewAllResults", { count: shownResults.total })} <ArrowRight size={14} />
                     </button>
                   )}
                   {!resultsPending && shownResults && shownResults.total === 0 && (
-                    <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", padding: "0.5rem 0.25rem" }}>No products found for &quot;{searchQuery}&quot;. Try t-shirts, business cards, banners or hoodies.</p>
+                    <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", padding: "0.5rem 0.25rem" }}>{t("nav.noProductsInline", { q: searchQuery })}</p>
                   )}
                 </div>
               )}
@@ -1119,11 +1139,11 @@ export default function Header() {
             {/* Mobile Links */}
             <div style={{ flex: 1, padding: "1rem 1.25rem", display: "flex", flexDirection: "column", gap: "1.1rem" }}>
               <Link href="/" onClick={() => setMenuOpen(false)} style={{ fontWeight: 700, fontSize: "1rem" }}>
-                Home
+                {t("nav.home")}
               </Link>
               
               <Link href="/apparel" onClick={() => setMenuOpen(false)} style={{ fontWeight: 700, fontSize: "1rem", color: "hsl(var(--accent-hsl))", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                <Sparkles size={18} /> Design Custom Apparel
+                <Sparkles size={18} style={{ flexShrink: 0 }} /> {t("nav.designApparel")}
               </Link>
 
               <ApparelMobileMenu onNavigate={() => setMenuOpen(false)} />
@@ -1148,7 +1168,7 @@ export default function Header() {
                 }}
               >
                 <span style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                  <Tag size={16} /> 3 Hour Printing
+                  <Tag size={16} /> {t("nav.threeHourPrinting")}
                 </span>
                 <span style={{
                   fontSize: "0.7rem",
@@ -1160,13 +1180,13 @@ export default function Header() {
                   textTransform: "uppercase",
                   letterSpacing: "0.04em"
                 }}>
-                  Rush
+                  {t("nav.rush")}
                 </span>
               </Link>
 
               <div>
                 <p style={{ fontSize: "0.75rem", fontWeight: 800, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", marginBottom: "0.75rem" }}>
-                  Product Categories
+                  {t("nav.productCategories")}
                 </p>
                 <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", paddingLeft: "0.5rem" }}>
                   {megaMenu.filter(cat => !isApparelMenu(cat)).map(cat => (
@@ -1176,7 +1196,7 @@ export default function Header() {
                       onClick={() => setMenuOpen(false)}
                       style={{ fontWeight: 600, fontSize: "0.925rem", color: "hsl(var(--foreground-hsl))", textDecoration: "none", display: "flex", alignItems: "center", justifyContent: "space-between" }}
                     >
-                      <span>{displayCategoryName(cat.name)}</span>
+                      <span>{menuText(t, displayCategoryName(cat.name))}</span>
                       <ChevronRight size={16} style={{ color: "hsl(var(--muted-hsl))" }} />
                     </Link>
                   ))}
@@ -1184,20 +1204,28 @@ export default function Header() {
               </div>
 
               <div style={{ borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "1rem", display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                <Link href="/about" onClick={() => setMenuOpen(false)} style={{ fontWeight: 600, fontSize: "0.925rem" }}>About Us</Link>
-                <Link href="/contact" onClick={() => setMenuOpen(false)} style={{ fontWeight: 600, fontSize: "0.925rem" }}>Contact & Support</Link>
+                <Link href="/about" onClick={() => setMenuOpen(false)} style={{ fontWeight: 600, fontSize: "0.925rem" }}>{t("nav.aboutUs")}</Link>
+                <Link href="/contact" onClick={() => setMenuOpen(false)} style={{ fontWeight: 600, fontSize: "0.925rem" }}>{t("nav.contactSupport")}</Link>
                 {isAdmin && (
                   <Link href="/admin" onClick={() => setMenuOpen(false)} style={{ fontWeight: 700, fontSize: "0.925rem", color: "hsl(var(--accent-hsl))", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                    <Shield size={18} /> Admin Portal
+                    <Shield size={18} /> Admin Portal{/* i18n-ignore: /admin stays English */}
                   </Link>
                 )}
+              </div>
+
+              {/* Language */}
+              <div style={{ borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "1rem" }}>
+                <p style={{ fontSize: "0.75rem", fontWeight: 800, color: "hsl(var(--muted-hsl))", textTransform: "uppercase", marginBottom: "0.6rem" }} lang="en">
+                  Language / Langue{/* i18n-ignore: bilingual on purpose */}
+                </p>
+                <LanguageSwitchRow />
               </div>
             </div>
 
             {/* Mobile Footer */}
             <div style={{ padding: "1.25rem", backgroundColor: "hsl(var(--secondary-hsl))", borderTop: "1px solid hsl(var(--border-hsl))" }}>
               <a href="tel:6475701249" style={{ display: "flex", alignItems: "center", justifyCenter: "center", gap: "0.5rem", fontWeight: 700, color: "hsl(var(--primary-hsl))", textDecoration: "none", fontSize: "0.9rem" }}>
-                <Phone size={16} /> Call (647) 570-1249
+                <Phone size={16} /> {t("nav.call", { phone: "(647) 570-1249" })}
               </a>
             </div>
           </div>
@@ -1240,6 +1268,10 @@ export default function Header() {
         .mobile-toggle {
           display: none;
         }
+        /* Language: the toggle sits in the main bar at every width (EN | FR also stays in the utility bar). */
+        .header-lang-toggle { display: inline-flex; flex-shrink: 0; }
+        .header-top-left, .header-top-right { white-space: nowrap; flex-shrink: 0; }
+        .account-text { white-space: nowrap; }
         .header-main-bar {
           padding: 0.75rem 1.5rem;
         }
@@ -1273,6 +1305,25 @@ export default function Header() {
           .mega-nav-row { padding: 0 0.6rem !important; }
           .mega-nav-link { font-size: 0.74rem !important; padding: 0.85rem 0.25rem !important; gap: 0.25rem !important; }
           .mega-nav-pill { font-size: 0.74rem !important; padding: 0.35rem 0.6rem !important; }
+        }
+        /* French names are ~25% longer: short tab names up to wider screens, and the menu button
+           (drawer) from 1239px down instead of 1179px. English is unchanged. */
+        @media (max-width: 1849px) {
+          .hdr-fr .nav-full { display: none; }
+          .hdr-fr .nav-short { display: inline; }
+        }
+        @media (min-width: 861px) and (max-width: 1239px) {
+          .hdr-fr .desktop-mega-nav { display: none !important; }
+          .hdr-fr .mobile-toggle {
+            display: flex !important;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            width: 38px;
+            height: 38px;
+            border-radius: var(--radius-sm);
+            background-color: hsl(var(--secondary-hsl) / 0.5);
+          }
         }
         @media (min-width: 861px) and (max-width: 1179px) {
           .desktop-mega-nav { display: none !important; }
@@ -1318,6 +1369,7 @@ export default function Header() {
           .header-action-group {
             gap: 0.45rem !important;
           }
+          .header-lang-toggle { display: inline-flex; flex-shrink: 0; }
           .mobile-toggle {
             display: flex !important;
             align-items: center;
@@ -1336,6 +1388,27 @@ export default function Header() {
           }
           .header-action-group {
             gap: 0.35rem !important;
+          }
+        }
+        /* Smallest phones (320-380px): room for the language toggle in the main row. */
+        @media (max-width: 380px) {
+          .header-action-group {
+            gap: 0.25rem !important;
+          }
+          .header-account-link,
+          .header-cart-link {
+            padding: 0.4rem 0.5rem !important;
+          }
+          .header-account-btn {
+            padding: 0.25rem !important;
+          }
+          .header-account-chev {
+            display: none;
+          }
+          .header-lang-toggle .apex-ls-toggle {
+            min-width: 36px !important;
+            height: 38px !important;
+            padding: 0 0.35rem !important;
           }
         }
       `}</style>

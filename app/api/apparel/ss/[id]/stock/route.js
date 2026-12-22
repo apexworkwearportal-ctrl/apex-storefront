@@ -9,7 +9,7 @@ export async function GET(req, { params }) {
   try {
     const product = await getSsProduct(id);
     if (!product || product.isVisible === false || !product.ssStyleId) {
-      return Response.json({ error: "Product not found." }, { status: 404 });
+      return Response.json({ error: "Product not found.", code: "apparel_product_not_found" }, { status: 404 });
     }
     const { stock, checkedAt } = await getSsStyleStock(product.ssStyleId);
     // Only the colours and sizes this product sells. null = S&S did not report it (not blocked).
@@ -21,6 +21,6 @@ export async function GET(req, { params }) {
     return Response.json({ stock: out, checkedAt }, { headers: { "Cache-Control": "private, max-age=300" } });
   } catch (err) {
     console.error("[S&S] stock failed:", err?.message || err);
-    return Response.json({ error: "Stock is unavailable right now." }, { status: 502, headers: { "Cache-Control": "no-store" } });
+    return Response.json({ error: "Stock is unavailable right now.", code: "apparel_stock_unavailable" }, { status: 502, headers: { "Cache-Control": "no-store" } });
   }
 }
