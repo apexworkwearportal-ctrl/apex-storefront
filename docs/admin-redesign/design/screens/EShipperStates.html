@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apex admin: eShipper card states</title>
+<link rel="stylesheet" href="apex.css">
+</head>
+<body>
+
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}
+.app,.app .card,.app nav,.app main{transition:background-color .35s ease,color .35s ease}.ptab{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;font:600 12.5px/16px var(--f);color:var(--l2);text-decoration:none;transition:background-color .2s ease,color .2s ease}.ptab:hover{background:var(--surf2);color:var(--l1)}.ptab.on{background:var(--ink);color:var(--surf)}.ptab .n{font-size:11px;line-height:16px;padding:0 6px;border-radius:99px;background:var(--surf2);color:var(--l2)}.ptab.on .n{background:color-mix(in srgb,var(--surf) 24%,transparent);color:var(--surf)}.ptrack-now{display:none}@media (prefers-reduced-motion: reduce){.ptab{transition:none}}
+</style>
+
+<div class="app lt" style="min-height: 100vh; padding: 32px; display: flex; flex-direction: column; gap: 16px"><header><h1 class="lt1">eShipper card states</h1><p class="sub" style="margin: 4px 0 0; font-size: 13px">The Shipping card on the order page, after Check live prices and Make label.</p></header><div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch"><section class="card rise d2" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap"><h2 class="t3">Label created</h2><span class="pill s-ready">Live label</span></div><div style="display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px"><span class="sub">Service</span><span class="num" style="text-align: right; ">UPS Standard</span></div><div style="display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px"><span class="sub">Tracking</span><span class="num" style="text-align: right; ">[tracking number]</span></div><div style="display: flex; gap: 8px"><button class="btn btn-g"><span class="ic i-download" style="width: 14px; height: 14px" aria-hidden="true"></span>Label PDF</button><button class="btn btn-g" style="color: var(--red)">Cancel label…</button></div></section><section class="card rise d2" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap"><h2 class="t3">Label created · test</h2><span class="pill s-pending">Test record</span></div><span class="sub" style="font-size: 12.5px">Live labels are off, so nothing was booked or charged.</span><div style="display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px"><span class="sub">Service</span><span class="num" style="text-align: right; ">UPS Standard</span></div></section><section class="card rise d2" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap"><h2 class="t3">Outcome unknown</h2><span class="pill s-cancel">Check eShipper</span></div><span class="sub" style="font-size: 12.5px">eShipper didn’t answer in time. Check the eShipper account before trying again, so the label isn’t made twice.</span><button class="btn btn-g" style="align-self: flex-start"><span class="ic i-refresh" style="width: 14px; height: 14px" aria-hidden="true"></span>Check again</button></section><section class="card rise d2" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap"><h2 class="t3">Cancelled history</h2><span class="pill s-done">1 cancelled</span></div><div style="display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px"><span class="sub">Dec 20 · UPS Standard</span><span class="num" style="text-align: right; ">Cancelled, refunded</span></div><span class="ter" style="font-size: 12px">Earlier labels stay listed under the current one.</span></section><section class="card rise d2" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; "><div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap"><h2 class="t3">Not eligible</h2><span class="pill s-done">Store pickup</span></div><span class="sub" style="font-size: 12.5px">Pickup orders don’t need a label. Use Mark picked up when the customer collects.</span></section></div><span style="display: none"><button type="button" role="switch" aria-checked="false" aria-label="Dark mode" onclick="apexToggle()" style="display: inline-flex; align-items: center; gap: 8px; padding: 5px 6px 5px 10px; border: 0; border-radius: 99px; background: var(--surf); box-shadow: inset 0 0 0 1px var(--sep); color: var(--l1); font: 600 12.5px/16px var(--f); cursor: pointer"><span style="display: inline-flex; color: var(--l2)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></span>Dark mode<span style="position: relative; width: 40px; height: 22px; border-radius: 99px; background: var(--ctl); transition: background-color .3s"><span style="position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transform: translateX(0); transition: transform .35s cubic-bezier(.2,.9,.3,1.2)"></span></span><span style="display: inline-flex; color: var(--l2)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg></span></button></span></div>
+
+<script>
+(function(){
+  var KEY='apex-dark';
+  function apply(dark){
+    document.querySelectorAll('.app').forEach(function(a){a.classList.toggle('dk',dark);a.classList.toggle('lt',!dark);});
+    document.querySelectorAll('button[aria-label="Dark mode"]').forEach(function(b){
+      b.setAttribute('aria-checked', dark?'true':'false');
+      var spans=b.querySelectorAll('span'), track=null, knob=null;
+      if(b.style.background){track=b; knob=b.querySelector('span');}
+      else{spans.forEach(function(s){if(s.style.height==='22px'&&s.style.width==='40px'){track=s;knob=s.querySelector('span');}});}
+      if(track) track.style.background=dark?'var(--acc)':'var(--ctl)';
+      if(knob) knob.style.transform=dark?(b.style.background?'translateX(18px)':'translateX(18px)'):'translateX(0)';
+    });
+  }
+  window.apexToggle=function(){var d=localStorage.getItem(KEY)!=='1';localStorage.setItem(KEY,d?'1':'0');apply(d);};
+  window.apexFull=function(){var d=document;try{if(d.fullscreenElement)d.exitFullscreen();else d.documentElement.requestFullscreen();}catch(e){}};
+  apply(localStorage.getItem(KEY)==='1');
+})();
+</script>
+</body>
+</html>

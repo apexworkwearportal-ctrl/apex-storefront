@@ -1,0 +1,62 @@
+/* Apparel product editor layout (tokens only, so dark mode works). */
+.grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+.money { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.money > span { font-weight: 600; font-size: 13px; flex: none; }
+.smallNum { max-width: 96px; }
+.tierNum { min-width: 72px; }
+.del { color: var(--red); }
+.del:hover { color: var(--red); }
+.disabled { opacity: .5; cursor: not-allowed; }
+
+.sizeGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.sizeCell { display: flex; align-items: center; gap: 6px; padding: 8px; border-radius: 12px; background: var(--surf2); box-shadow: inset 0 0 0 1px var(--sep); }
+.sizeName { max-width: 76px; font-weight: 700; text-align: center; }
+
+.editTbl td { padding-top: 8px; padding-bottom: 8px; }
+
+.swatchRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: var(--surf2); }
+.swatch { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--l1) 18%, transparent), 0 1px 3px rgba(0,0,0,.1); }
+
+.colorItem { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--sep); overflow: hidden; }
+.colorHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; background: var(--surf2); }
+.colorFields { display: grid; grid-template-columns: 38px minmax(0, 1fr) 110px; gap: 8px; align-items: center; flex: 1 1 300px; min-width: 0; }
+.picker { width: 36px; height: 36px; border: 0; border-radius: 50%; padding: 0; background: transparent; cursor: pointer; }
+.hex { font-size: 12.5px; }
+.colorBody { padding: 12px; border-top: 1px solid var(--sep); display: flex; flex-direction: column; gap: 10px; }
+
+.tile { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--sep); background: var(--surf); min-width: 0; }
+.tileRow { display: flex; gap: 10px; align-items: center; }
+.photo { width: 64px; height: 64px; flex: none; object-fit: contain; border-radius: 9px; background: #fff; box-shadow: inset 0 0 0 1px var(--sep); padding: 2px; }
+.drop { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; padding: 12px; border-radius: 10px; border: 1.5px dashed var(--sep); background: var(--surf2); color: var(--l1); font: 600 12.5px/17px var(--f); cursor: pointer; text-align: center; }
+.drop:hover { border-color: var(--acc); }
+
+.embroidery { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--sep); transition: background-color .25s, box-shadow .25s; }
+.embroideryOn { background: color-mix(in srgb, var(--purple) 8%, transparent); box-shadow: inset 0 0 0 1.5px var(--purple); }
+.embBadge { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 99px; background: var(--purple); color: #fff; }
+
+.views { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.viewImg { width: 100%; height: 150px; object-fit: contain; border-radius: 10px; background: #fff; box-shadow: inset 0 0 0 1px var(--sep); }
+
+.gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.galleryItem { position: relative; aspect-ratio: 1 / 1; border-radius: 10px; overflow: hidden; background: #fff; box-shadow: inset 0 0 0 1px var(--sep); }
+.galleryItem img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.galleryDel { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; }
+
+@media (max-width: 1180px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 860px) {
+  .colorFields { grid-template-columns: 44px minmax(0, 1fr); }
+  .hex { grid-column: 1 / -1; }
+  .picker { width: 44px; height: 44px; }
+  .sizeGrid { grid-template-columns: minmax(0, 1fr); }
+  .sizeName { max-width: none; }
+  .del { min-width: 44px; min-height: 44px; }
+  .smallNum { max-width: none; }
+  .views { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .viewImg { height: 120px; }
+  .galleryDel { width: 36px; height: 36px; }
+  .tileRow { align-items: flex-start; }
+}

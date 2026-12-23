@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   activeShipment, boxRowsFromPackages, buildShipRequest, cancelShipmentCall, cannotCreate, cleanBoxes, cleanPickup, createShipmentCall,
-  createMismatch, defaultPickup, eshipperErrorMessage, isEshipperOrder, labelCall, labelFromAnswer, localTime, markCancelled, newTestShipment, newUnknownShipment,
+  cleanInsurance, createMismatch, orderIdOfReply, replyShape, shipReplyOf, defaultPickup, eshipperErrorMessage, insuranceOfRequest, insuredAmounts, isEshipperOrder, labelCall, labelFromAnswer, localTime, markCancelled, newTestShipment, newUnknownShipment,
   parseShipReply, quoteForService, quoteRequestFromShip, serviceIdOf, shippingPartIdOf, shipRequestHash, shipToOf, shipToProblem,
   checkServiceChoice, defaultServiceId, LABEL_QUOTE_TTL_MS, labelEligibility, labelHostOf, liveSwitchMismatch, paidShippingOf, priceMoved, serviceChoices, shipsFromStore, signLabelQuote, verifyLabelQuote,
 } from "../lib/eshipper-shipments.js";
@@ -70,8 +70,8 @@ test("box checks: counts, 1–108 in sides, 0.1–150 lb, 1–32 boxes", () => {
 });
 
 // ── Pickup ───────────────────────────────────────────────────────────────────────────────────
-test("pickup defaults: next business day in Toronto, 12:00–17:00, front door, Unit 15 inside Canada Copier", () => {
-  assert.deepEqual(defaultPickup(NOW), { date: "2026-12-17", readyTime: "12:00", closeTime: "17:00", location: "FrontDoor", instructions: "Unit 15, Inside Canada Copier" });
+test("pickup defaults: next business day in Toronto, 10:00–16:00, front door, Unit 15 inside Canada Copier", () => {
+  assert.deepEqual(defaultPickup(NOW), { date: "2026-12-17", readyTime: "10:00", closeTime: "16:00", location: "FrontDoor", instructions: "Unit 15, Inside Canada Copier" });
   // Friday Dec 18 → Monday Dec 21.
   assert.equal(defaultPickup(new Date("2026-12-18T15:00:00Z")).date, "2026-12-21");
   // Thursday Dec 24 → Christmas and Boxing Day (moved to Mon 28) are off → Tue Dec 29.
@@ -120,10 +120,15 @@ test("ship request: addresses with CA-ON provinces, Imperial boxes, service id, 
   assert.ok(r.insuranceType);
   assert.deepEqual(r.pickup, {
     contactName: "Apex Workwear", phoneNumber: "+16475701249", pickupDate: "2026-12-17",
-    pickupTime: { hour: 12, minute: 0, second: 0, nano: 0 }, closingTime: { hour: 17, minute: 0, second: 0, nano: 0 },
+    pickupTime: "12:00", closingTime: "17:00",
     location: "Shipping", instructions: "Unit 15",
   });
-  assert.deepEqual(localTime("09:45"), { hour: 9, minute: 45, second: 0, nano: 0 });
+  // eShipper reads LocalTime as a time string (the {hour,minute,...} object made every live create a bare HTTP 400).
+  assert.equal(localTime("09:45"), "09:45");
+  assert.equal(localTime("9:05"), "09:05");
+  // No insurance by default: the same bytes as before the choice existed.
+  assert.equal(r.insuranceType, "Carrier");
+  assert.ok(r.packages.packages.every((p) => !("insuranceAmount" in p)));
 });
 
 test("ship request: a customer without phone or email gets the store's; a company is still residential by default", () => {
@@ -291,6 +296,42 @@ test("cancelShipmentCall and labelCall", async () => {
 test("error messages: status only when eShipper says nothing", () => {
   assert.equal(eshipperErrorMessage(500, null), "eShipper said no (HTTP 500).");
   assert.equal(eshipperErrorMessage(400, { errors: ["bad date"] }), "eShipper said no (HTTP 400): bad date");
+  assert.equal(eshipperErrorMessage(400, null, "\"\""), "eShipper said no (HTTP 400).");
+});
+
+test("error messages: code / type / Spring bodies and raw replies are never hidden", () => {
+  assert.equal(eshipperErrorMessage(400, { code: "E123", type: "BAD_REQUEST" }), "eShipper said no (HTTP 400): code E123; BAD_REQUEST");
+  assert.equal(eshipperErrorMessage(400, { timestamp: "x", status: 400, error: "Bad Request", path: "/api/v2/ship" }), "eShipper said no (HTTP 400): Bad Request");
+  assert.equal(eshipperErrorMessage(400, null, "<html>Bad   request</html>"), "eShipper said no (HTTP 400): eShipper's reply: <html>Bad request</html>");
+});
+
+test("createShipmentCall: a 400 with a non-JSON body shows the start of it", async () => {
+  const fetchText = async () => ({ status: 400, text: async () => "JSON parse error: Cannot deserialize value of type LocalTime" });
+  await assert.rejects(createShipmentCall(fetchText, "tok", request()), (e) => e.status === 400 && /Cannot deserialize value of type LocalTime/.test(e.message));
+});
+
+test("insurance: none by default; insured sends the type and splits the value over the boxes", () => {
+  assert.deepEqual(cleanInsurance(undefined), { insurance: { type: "none", value: 0 } });
+  assert.deepEqual(cleanInsurance({ type: "bogus", value: 50 }), { insurance: { type: "none", value: 0 } });
+  assert.match(cleanInsurance({ type: "eShipper", value: "" }).error, /value to insure/);
+  assert.match(cleanInsurance({ type: "Carrier", value: -5 }).error, /value to insure/);
+  assert.match(cleanInsurance({ type: "Carrier", value: 30000 }).error, /at most/);
+  assert.deepEqual(cleanInsurance({ type: "eShipper", value: "500.005" }), { insurance: { type: "eShipper", value: 500.01 } });
+  assert.deepEqual(insuredAmounts(100, 3), [33.34, 33.33, 33.33]);
+  const base = request();
+  const insured = buildShipRequest({
+    from: STORE_ADDRESS, to: shipToOf(ORDER), boxes: cleanBoxes([{ count: 2, lengthIn: 12, widthIn: 9, heightIn: 9, weightLb: 9.2 }]).boxes,
+    pickup: PICKUP, serviceId: serviceIdOf(ORDER), reference: ORDER.orderCode, storeEmail: "shop@example.com", insurance: { type: "eShipper", value: 501 },
+  });
+  assert.equal(insured.insuranceType, "eShipper");
+  assert.deepEqual(insured.packages.packages.map((p) => p.insuranceAmount), [250.5, 250.5]);
+  // The price check carries the same insured boxes, and the request hash differs from the uninsured one.
+  assert.deepEqual(quoteRequestFromShip(insured).packages, insured.packages);
+  assert.notEqual(shipRequestHash(insured), shipRequestHash(base));
+  assert.deepEqual(insuranceOfRequest(insured), { type: "eShipper", value: 501 });
+  assert.deepEqual(insuranceOfRequest(base), { type: "none", value: 0 });
+  assert.deepEqual(newTestShipment({ request: insured, now: NOW }).insurance, { type: "eShipper", value: 501 });
+  assert.deepEqual(newTestShipment({ request: base, now: NOW }).pickupRequested, { date: "2026-12-17", readyTime: "12:00", closeTime: "17:00", location: "Shipping", instructions: "Unit 15" });
 });
 
 // ── Review fixes ─────────────────────────────────────────────────────────────────────────────
@@ -554,4 +595,34 @@ test("create: the live switch must be as the owner saw it", () => {
   assert.match(liveSwitchMismatch(false, true), /switched ON.*REAL/);
   assert.match(liveSwitchMismatch(true, false), /switched OFF/);
   assert.match(liveSwitchMismatch(undefined, false), /check the price first/);
+});
+
+test("ship replies: the shipment number wherever eShipper puts it; none means 'may exist', with the reply's shape", async () => {
+  assert.equal(orderIdOfReply({ order: { orderId: "123" } }), "123");
+  assert.equal(orderIdOfReply({ order: { orderId: 456 } }), "456");
+  assert.equal(orderIdOfReply([{ order: { orderId: "789" } }]), "789");
+  assert.equal(orderIdOfReply({ data: { order: { orderId: "321" } } }), "321");
+  assert.equal(orderIdOfReply({ orderId: "654" }), "654");
+  assert.equal(orderIdOfReply({ order: { orderId: "", id: "5000012380459" } }), "5000012380459");
+  assert.equal(orderIdOfReply({ order: { orderId: "" }, message: "x" }), "");
+  assert.equal(orderIdOfReply(null), "");
+  assert.deepEqual(shipReplyOf([{ data: { order: { orderId: "1" }, trackingNumber: "T" } }]), { order: { orderId: "1" }, trackingNumber: "T" });
+  assert.equal(replyShape({ carrier: {}, trackingNumber: "T" }), "a reply with: carrier, trackingNumber");
+  assert.equal(replyShape(null), "an empty reply");
+  // A list-wrapped reply is a success now.
+  const ok = await createShipmentCall(fakeFetch(201, [REPLY]), "tok", request());
+  assert.equal(parseShipReply(ok.data).shipment.eshipperOrderId, "987654");
+  // A 201 without any number: "may exist", with what the reply held (never its values), and the reply kept.
+  await assert.rejects(createShipmentCall(fakeFetch(201, { trackingNumber: "1Z999", carrier: { carrierName: "UPS" } }), "tok", request()), (e) => {
+    assert.equal(e.unknownOutcome, true);
+    assert.match(e.message, /HTTP 201.*a reply with: trackingNumber, carrier/);
+    assert.ok(!e.message.includes("1Z999"));
+    const held = newUnknownShipment({ request: request(), reason: e.message, reply: e.reply, now: NOW });
+    assert.equal(held.status, "unknown");
+    assert.equal(held.trackingNumber, "1Z999");
+    assert.equal(held.carrierName, "UPS");
+    return true;
+  });
+  // The order number given when linking fills in a reply that lacks it.
+  assert.equal(parseShipReply({ trackingNumber: "T" }, { orderId: "555" }).shipment.eshipperOrderId, "555");
 });

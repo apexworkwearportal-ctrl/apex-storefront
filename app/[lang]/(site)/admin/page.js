@@ -2,12 +2,15 @@
 // Admin dashboard: money and performance. Sales figures come worked out from the server
 // (GET /api/admin/dashboard, lib/admin-dashboard.js), so the browser never downloads every order.
 // The catalogue counts, sync status and "needs information" list that used to be here are on
-// Admin → Sync operations (/admin/sync).
+// Admin → Sync operations (/admin/sync). Design: docs/admin-redesign Dashboard.html, PhoneDashboard.html.
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Loader2, RefreshCw, Search, TrendingDown, TrendingUp, Users } from "lucide-react";
+import { Box, ChevronRight, Inbox, Plus, Printer, RefreshCw, Search, Shirt, ShoppingCart, TrendingDown, TrendingUp, Users } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
+import { useAuth } from "@/lib/auth-context";
+import { Button, Card, CardHead, ErrorState, PageHeader, Pill, Segmented, Skeleton, SkeletonCard, Stat, Table } from "@/components/admin/ui";
 import ShippingAdjustmentsCard from "@/components/admin/ShippingAdjustmentsCard";
+import s from "./page.module.css";
 
 const RANGES = [7, 30, 90];
 
@@ -17,10 +20,6 @@ async function fetchJson(url, fallback) {
   if (!res.ok) throw new Error(json.error || fallback);
   return json;
 }
-const PRINT = "hsl(var(--primary-hsl))";
-const APPAREL = "hsl(var(--accent-hsl))";
-const muted = { color: "hsl(var(--muted-hsl))" };
-const label = { fontSize: "0.75rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", ...muted };
 
 const money = (n, dp = 0) => (Number(n) || 0).toLocaleString("en-CA", { style: "currency", currency: "CAD", minimumFractionDigits: dp, maximumFractionDigits: dp });
 const shortDay = (key) => new Date(`${key}T12:00:00`).toLocaleDateString("en-CA", { month: "short", day: "numeric" });
@@ -34,23 +33,13 @@ const when = (o, data) => {
 };
 
 function Change({ value, days }) {
-  if (value === null || value === undefined) return <span style={{ ...muted, fontSize: "0.78rem" }}>No sales in the previous {days} days</span>;
+  if (value === null || value === undefined) return <span className="ax-ter">No sales in the previous {days} days</span>;
   const up = value >= 0;
   const Icon = up ? TrendingUp : TrendingDown;
   return (
-    <span style={{ fontSize: "0.78rem", fontWeight: 700, color: up ? "hsl(var(--success-hsl))" : "hsl(var(--destructive-hsl))", display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>
-      <Icon size={14} style={{ flexShrink: 0 }} /> {up ? "Up" : "Down"} {Math.abs(value)}% vs previous {days} days
+    <span className={up ? "ax-ok" : "ax-bad"} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 600 }}>
+      <Icon size={14} aria-hidden="true" style={{ flexShrink: 0 }} /> {up ? "Up" : "Down"} {Math.abs(value)}%<span className="ax-ter" style={{ fontWeight: 400 }}>&nbsp;vs previous {days} days</span>
     </span>
-  );
-}
-
-function Kpi({ name, value, children }) {
-  return (
-    <div className="card" style={{ padding: "1.25rem", display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-      <span style={label}>{name}</span>
-      <span style={{ fontSize: "1.9rem", fontWeight: 900, lineHeight: 1.1, fontVariantNumeric: "tabular-nums" }}>{value}</span>
-      <div>{children}</div>
-    </div>
   );
 }
 
@@ -62,48 +51,29 @@ function RevenueChart({ series }) {
   const [hover, setHover] = useState(null);
   const h = hover !== null ? series[hover] : null;
   return (
-    <div style={{ position: "relative" }}>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Revenue by day, print and apparel" style={{ display: "block" }} onMouseLeave={() => setHover(null)}>
-        {[0, 0.5, 1].map((t) => <line key={t} x1="0" x2={W} y1={1 + t * (H - 2)} y2={1 + t * (H - 2)} stroke="hsl(var(--border-hsl))" strokeWidth="1" />)}
+    <div className={s.chart}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Revenue by day, print and apparel" onMouseLeave={() => setHover(null)}>
+        {[0, 0.5, 1].map((t) => <line key={t} x1="0" x2={W} y1={1 + t * (H - 2)} y2={1 + t * (H - 2)} stroke="var(--sep)" strokeWidth="1" />)}
         {series.map((d, i) => {
           const k = (H - 8) / max, a = d.apparel * k, p = d.print * k, x = i * bw + gap / 2, w = Math.max(1, bw - gap);
           return (
-            <g key={d.day} onMouseEnter={() => setHover(i)}>
+            <g key={d.day} onMouseEnter={() => setHover(i)} onClick={() => setHover(i)}>
               <rect x={i * bw} y="0" width={bw} height={H} fill="transparent" />
-              <rect x={x} y={H - 1 - p} width={w} height={p} fill={PRINT} opacity={hover === null || hover === i ? 1 : 0.45} />
-              <rect x={x} y={H - 1 - p - a - (a && p ? 1 : 0)} width={w} height={a} fill={APPAREL} opacity={hover === null || hover === i ? 1 : 0.45} />
+              <rect className={s.print} x={x} y={H - 1 - p} width={w} height={p} rx="2" opacity={hover === null || hover === i ? 1 : 0.45} />
+              <rect className={s.apparel} x={x} y={H - 1 - p - a - (a && p ? 1 : 0)} width={w} height={a} rx="2" opacity={hover === null || hover === i ? 1 : 0.45} />
             </g>
           );
         })}
       </svg>
-      <div style={{ position: "absolute", top: 4, left: 4, fontSize: "0.7rem", ...muted, background: "rgb(255 255 255 / 0.85)", padding: "0 0.25rem" }}>{money(max)} a day</div>
-      <div style={{ display: "flex", justifyContent: "space-between", marginTop: "0.4rem", fontSize: "0.75rem", ...muted }}>
+      <div className={s.scale}>{money(max)} a day</div>
+      <div className={s.axis}>
         <span>{shortDay(series[0].day)}</span><span>{shortDay(series[Math.floor(series.length / 2)].day)}</span><span>{shortDay(series[series.length - 1].day)}</span>
       </div>
-      <div aria-live="polite" style={{ minHeight: "1.3rem", marginTop: "0.25rem", fontSize: "0.8rem", fontWeight: 600 }}>
-        {h ? `${shortDay(h.day)}: ${money(h.print + h.apparel, 2)} (print ${money(h.print, 2)}, apparel ${money(h.apparel, 2)})` : <span style={muted}>Point at a day to see its sales.</span>}
+      <div aria-live="polite" className={s.readout}>
+        {h ? `${shortDay(h.day)}: ${money(h.print + h.apparel, 2)} (print ${money(h.print, 2)}, apparel ${money(h.apparel, 2)})` : <span className="ax-ter" style={{ fontWeight: 400 }}>Point at a day to see its sales.</span>}
       </div>
     </div>
   );
-}
-
-function Row({ children, href }) {
-  const style = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", padding: "0.6rem 0", borderTop: "1px solid hsl(var(--border-hsl))", fontSize: "0.88rem", color: "inherit", textDecoration: "none" };
-  return href ? <Link href={href} style={style}>{children}</Link> : <div style={style}>{children}</div>;
-}
-
-function PerfCard({ icon: Icon, name, connected, href, children }) {
-  const body = (
-    <>
-      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-        <Icon size={17} style={muted} /><strong style={{ fontSize: "0.95rem" }}>{name}</strong>
-        {!connected && <span style={{ marginLeft: "auto", fontSize: "0.72rem", fontWeight: 700, padding: "0.15rem 0.5rem", borderRadius: 99, background: "hsl(var(--secondary-hsl))", ...muted }}>Not connected</span>}
-      </div>
-      {children}
-    </>
-  );
-  const style = { padding: "1.1rem 1.25rem", display: "flex", flexDirection: "column", gap: "0.4rem", color: "inherit", textDecoration: "none" };
-  return href ? <Link href={href} className="card" style={style}>{body}</Link> : <div className="card" style={style}>{body}</div>;
 }
 
 /** Search Console figures (Admin → Google Search); loads on its own. */
@@ -116,26 +86,64 @@ function PerformanceCards({ refreshKey, freshRef }) {
       .catch(() => { if (alive) setPerf({ failed: true }); });
     return () => { alive = false; };
   }, [refreshKey, freshRef]);
-  const s = perf?.search;
-  const clicksChange = s?.change?.clicks;
+  const sc = perf?.search;
+  const clicksChange = sc?.change?.clicks;
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "1rem" }}>
-      <PerfCard icon={Search} name="Google search" connected={s?.connected} href="/admin/search-console">
-        {!perf ? <span style={{ ...muted, fontSize: "0.8rem" }}>Loading…</span> : s?.connected ? (
-          <>
-            <span style={{ fontSize: "1.5rem", fontWeight: 900 }}>{(s.clicks || 0).toLocaleString("en-CA")} <span style={{ fontSize: "0.85rem", fontWeight: 600, ...muted }}>clicks</span>{clicksChange !== null && clicksChange !== undefined && <span style={{ fontSize: "0.8rem", fontWeight: 700, marginLeft: "0.4rem", color: clicksChange >= 0 ? "hsl(var(--success-hsl))" : "hsl(var(--destructive-hsl))" }}>{clicksChange >= 0 ? "up" : "down"} {Math.abs(clicksChange)}%</span>}</span>
-            <span style={{ ...muted, fontSize: "0.8rem" }}>{(s.impressions || 0).toLocaleString("en-CA")} times shown · position {s.position ?? "—"} · last {s.days} days vs the {s.days} before</span>
-          </>
-        ) : <p style={{ ...muted, fontSize: "0.8rem", margin: 0 }}>{perf.failed ? "Couldn't load." : s?.reason === "no_property" ? "Choose your Search Console property in Google Search → Settings." : "Search Console can't be read right now. Open Google Search for details."}</p>}
-      </PerfCard>
-      <PerfCard icon={Users} name="Visitors" connected={false}>
-        <p style={{ ...muted, fontSize: "0.8rem", margin: 0 }}>Google Analytics: needs the property ID and read access for the site&apos;s Google account.</p>
-      </PerfCard>
+    <>
+      <Card pad className="ax-rise d5">
+        <Link href="/admin/search-console" className={s.perf}>
+          <div className="ax-spread">
+            <span className="ax-row" style={{ fontWeight: 600 }}><Search size={16} aria-hidden="true" className="ax-sub" />Google search</span>
+            {perf && !sc?.connected ? <Pill tone="done" dot={false}>Not connected</Pill> : <span className="ax-acc ax-small" style={{ fontWeight: 600 }}>Open</span>}
+          </div>
+          {!perf ? <span className="ax-ter ax-small">Loading…</span> : sc?.connected ? (
+            <>
+              <span className={`${s.big} ax-num`}>{(sc.clicks || 0).toLocaleString("en-CA")} <span className="ax-sub" style={{ fontSize: 13, fontWeight: 500 }}>clicks</span>{clicksChange !== null && clicksChange !== undefined && <span className={clicksChange >= 0 ? "ax-ok" : "ax-bad"} style={{ fontSize: 13, fontWeight: 600, marginLeft: 6 }}>{clicksChange >= 0 ? "up" : "down"} {Math.abs(clicksChange)}%</span>}</span>
+              <span className="ax-ter ax-small">{(sc.impressions || 0).toLocaleString("en-CA")} times shown · position {sc.position ?? "—"} · last {sc.days} days vs the {sc.days} before</span>
+            </>
+          ) : <span className="ax-sub ax-small">{perf.failed ? "Couldn't load." : sc?.reason === "no_property" ? "Choose your Search Console property in Google Search → Settings." : "Search Console can't be read right now. Open Google Search for details."}</span>}
+        </Link>
+      </Card>
+      <Card pad className="ax-rise d6">
+        <div className={s.perf}>
+          <div className="ax-spread">
+            <span className="ax-row" style={{ fontWeight: 600 }}><Users size={16} aria-hidden="true" className="ax-sub" />Visitors</span>
+            <Pill tone="done" dot={false}>Not connected</Pill>
+          </div>
+          <span className="ax-sub ax-small">Google Analytics: needs the property ID and read access for the site&apos;s Google account.</span>
+        </div>
+      </Card>
+    </>
+  );
+}
+
+/** Add product: custom print product or apparel product (full admins only). */
+function AddProductMenu() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+  return (
+    <div className={s.addWrap} ref={ref}>
+      <Button variant="primary" icon={Plus} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>Add product</Button>
+      {open ? (
+        <div className={s.addMenu} role="menu">
+          <Link role="menuitem" href="/admin/products/new" onClick={() => setOpen(false)}>Add custom print product</Link>
+          <Link role="menuitem" href="/admin/apparel/new" onClick={() => setOpen(false)}>Add apparel product</Link>
+        </div>
+      ) : null}
     </div>
   );
 }
 
 export default function AdminDashboardPage() {
+  const { isAdmin } = useAuth();
   const [days, setDays] = useState(30);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -159,124 +167,118 @@ export default function AdminDashboardPage() {
 
   const todo = data?.todo;
   const todoRows = todo ? [
-    ["Print orders in proof review", todo.proofs, "/admin/orders?type=print&tab=proofs"],
-    ["Print orders not sent to SinaLite", todo.toSinalite, "/admin/orders?type=print&tab=unsubmitted"],
-    ["Apparel orders waiting for blanks", todo.blanks, "/admin/orders?type=apparel"],
-    ["Apparel orders open", todo.apparelOpen, "/admin/orders?type=apparel"],
-    ["Abandoned checkouts, last 7 days", todo.abandoned, "/admin/orders?type=all&tab=abandoned"],
+    ["Print orders pending", "Check artwork and start", Printer, todo.toSinalite, "/admin/orders?type=print"],
+    ["Apparel waiting for blanks", "Send the S&S order", Box, todo.blanks, "/admin/orders?type=apparel"],
+    ["Apparel orders open", "In production or ready", Shirt, todo.apparelOpen, "/admin/orders?type=apparel"],
+    ["Print orders at SinaLite", "Submitted, proofs reviewed there", Inbox, todo.proofs, "/admin/orders?type=print&tab=sinalite"],
+    ["Abandoned checkouts", `Last ${data?.days || days} days`, ShoppingCart, todo.abandoned, `/admin/orders?type=all&tab=abandoned&days=${data?.days || days}`],
   ] : [];
+  const toDo = todo ? [todo.toSinalite, todo.blanks].filter((n) => n > 0).length : 0;
+
+  const refresh = () => { freshRef.current = true; setLoading(true); setReloadKey((k) => k + 1); };
+  const pickDays = (r) => { if (r !== days) { setLoading(true); setDays(r); } };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: "1rem" }}>
-        <div>
-          <h1 style={{ fontSize: "2rem", fontWeight: 900, color: "hsl(var(--primary-hsl))", letterSpacing: "-0.02em", margin: 0 }}>Dashboard</h1>
-          <p style={{ ...muted, fontSize: "0.9rem", margin: "0.25rem 0 0" }}>
-            Sales and performance{data ? `, ${shortDay(data.from)} to ${shortDay(data.to)}` : ""}. Revenue is product sales after discounts, before shipping and tax.
-          </p>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          <div role="group" aria-label="Period" style={{ display: "flex", border: "1px solid hsl(var(--border-hsl))", borderRadius: "8px", overflow: "hidden" }}>
-            {RANGES.map((r) => (
-              <button key={r} type="button" aria-pressed={days === r} onClick={() => { if (r !== days) { setLoading(true); setDays(r); } }}
-                style={{ padding: "0.5rem 0.85rem", border: "none", cursor: "pointer", fontSize: "0.82rem", fontWeight: 700, background: days === r ? "hsl(var(--primary-hsl))" : "white", color: days === r ? "white" : "hsl(var(--foreground-hsl))" }}>
-                {r} days
-              </button>
-            ))}
-          </div>
-          <button type="button" onClick={() => { freshRef.current = true; setLoading(true); setReloadKey((k) => k + 1); }} className="btn btn-outline" aria-label="Refresh figures" style={{ padding: "0.5rem 0.65rem" }} disabled={loading}>
-            {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
-          </button>
-        </div>
-      </div>
+    <>
+      <PageHeader
+        title="Dashboard"
+        subtitle={`${data ? `${shortDay(data.from)} to ${shortDay(data.to)} · ` : "Sales and performance. "}Revenue is product sales after discounts, before shipping and tax.`}
+        actions={<>
+          <Segmented label="Period" value={days} onChange={pickDays} options={RANGES.map((r) => ({ value: r, label: `${r} days` }))} />
+          <Button variant="ghost" icon={RefreshCw} loading={loading} disabled={loading} onClick={refresh} aria-label="Refresh figures" title="Refresh figures" />
+          {isAdmin ? <AddProductMenu /> : null}
+        </>}
+      />
 
-      {error && <div className="card" style={{ padding: "1rem", color: "hsl(var(--destructive-hsl))" }}>{error}</div>}
-      {!data && !error && <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", padding: "3rem 0", justifyContent: "center", ...muted }}><Loader2 size={18} className="animate-spin" /> Loading sales figures…</div>}
+      {error ? <Card><ErrorState title="Could not load the dashboard">{error}</ErrorState></Card> : null}
+      {!data && !error ? (
+        <div className="ax-col" style={{ gap: 14 }} aria-busy="true">
+          <span className="ax-sr">Loading sales figures…</span>
+          <div className="ax-grid4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} h={96} r={14} />)}</div>
+          <div className={s.row3}><SkeletonCard rows={5} /><div className={s.span2}><SkeletonCard rows={6} /></div></div>
+        </div>
+      ) : null}
 
       {data && (
         <>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "1rem", opacity: loading ? 0.6 : 1 }}>
-            <Kpi name="Revenue" value={money(data.revenue)}><Change value={data.change.revenue} days={data.days} /></Kpi>
-            <Kpi name="Paid orders" value={data.orders}><Change value={data.change.orders} days={data.days} /></Kpi>
-            <Kpi name="Average order" value={money(data.aov, 2)}><Change value={data.change.aov} days={data.days} /></Kpi>
-            <Kpi name="Print · Apparel" value={<span style={{ fontSize: "1.35rem" }}>{money(data.print)} · {money(data.apparel)}</span>}>
-              <span style={{ ...muted, fontSize: "0.78rem" }}>Plus {money(data.shipping, 2)} shipping and {money(data.tax, 2)} tax collected</span>
-            </Kpi>
-          </div>
+          <section className={`ax-grid4${loading ? ` ${s.dim}` : ""}`} aria-label="Sales figures">
+            <Stat className="d1" label="Revenue" value={money(data.revenue)} foot={<Change value={data.change.revenue} days={data.days} />} />
+            <Stat className="d2" label="Paid orders" value={data.orders} foot={<Change value={data.change.orders} days={data.days} />} />
+            <Stat className="d3" label="Average order" value={money(data.aov, 2)} foot={<Change value={data.change.aov} days={data.days} />} />
+            <Stat className="d4" label="Print · Apparel" value={<span style={{ fontSize: 22 }}>{money(data.print)} <span className="ax-ter">·</span> {money(data.apparel)}</span>} foot={`Plus ${money(data.shipping, 2)} shipping and ${money(data.tax, 2)} tax collected`} />
+          </section>
 
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(260px, 1fr)", gap: "1rem" }} className="catalog-grid">
-            <section className="card" style={{ padding: "1.25rem" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.85rem" }}>
-                <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Revenue by day</h2>
-                <div style={{ display: "flex", gap: "1rem", fontSize: "0.8rem", ...muted }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}><span style={{ width: 10, height: 10, borderRadius: 2, background: PRINT }} />Print</span>
-                  <span style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}><span style={{ width: 10, height: 10, borderRadius: 2, background: APPAREL }} />Apparel</span>
+          <section className={s.row3}>
+            <Card className="ax-rise d2" style={{ overflow: "hidden" }}>
+              <CardHead title="Needs you" right={toDo ? <Pill tone="prod" dot={false}>{toDo} to do</Pill> : null} />
+              <div>
+                {todoRows.map(([name, hint, Icon, count, href]) => (
+                  <Link key={name} href={href} className="ax-lrow" style={{ minHeight: 52 }}>
+                    <span className="ax-ico"><Icon size={15} aria-hidden="true" /></span>
+                    <span className={s.rowText}><span>{name}</span><span className="ax-ter ax-small">{hint}</span></span>
+                    <span className={`${s.count} ax-num${count ? ` ${s.hot}` : " ax-ter"}`}>{count}</span>
+                    <ChevronRight size={15} aria-hidden="true" className="ax-ter" />
+                  </Link>
+                ))}
+              </div>
+            </Card>
+
+            <Card pad className={`${s.span2} ax-rise d3`}>
+              <div className="ax-spread" style={{ marginBottom: 12 }}>
+                <h2 className="ax-t3">Revenue by day</h2>
+                <div className={s.legend}>
+                  <span><i className={`${s.sw} ${s.print}`} aria-hidden="true" />Print {money(data.print)}</span>
+                  <span><i className={`${s.sw} ${s.apparel}`} aria-hidden="true" />Apparel {money(data.apparel)}</span>
                 </div>
               </div>
               <RevenueChart series={data.series} />
-            </section>
+            </Card>
+          </section>
 
-            <section className="card" style={{ padding: "1.25rem" }}>
-              <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: "0 0 0.4rem" }}>Needs you</h2>
-              {todoRows.map(([name, count, href]) => (
-                <Row key={name} href={href}>
-                  <span>{name}</span>
-                  <span style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontWeight: 800, color: count ? "hsl(var(--accent-hsl))" : "hsl(var(--muted-hsl))" }}>{count} <ArrowRight size={13} /></span>
-                </Row>
-              ))}
-            </section>
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(260px, 1fr)", gap: "1rem" }} className="catalog-grid">
-            <section className="card" style={{ padding: "1.25rem", minWidth: 0 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "0.5rem" }}>
-                <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Recent orders</h2>
-                <Link href="/admin/orders?type=print" style={{ fontSize: "0.82rem", fontWeight: 700, color: "hsl(var(--accent-hsl))" }}>All orders</Link>
-              </div>
-              {data.recent.length === 0 ? <p style={{ ...muted, margin: "1rem 0" }}>No paid orders yet.</p> : (
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.86rem", minWidth: 520 }}>
-                    <thead>
-                      <tr>{["Order", "Customer", "Type", "Total", "Placed"].map((h, i) => <th key={h} scope="col" style={{ ...label, textAlign: i === 3 ? "right" : "left", padding: "0.5rem 0.5rem 0.5rem 0", borderBottom: "1px solid hsl(var(--border-hsl))" }}>{h}</th>)}</tr>
-                    </thead>
-                    <tbody>
-                      {data.recent.map((o) => (
-                        <tr key={o.id}>
-                          <td style={{ padding: "0.55rem 0.5rem 0.55rem 0", borderBottom: "1px solid hsl(var(--border-hsl))" }}><Link href={o.href} style={{ fontWeight: 700, color: "hsl(var(--primary-hsl))" }}>{o.code}</Link></td>
-                          <td style={{ padding: "0.55rem 0.5rem 0.55rem 0", borderBottom: "1px solid hsl(var(--border-hsl))" }}>{o.customer}</td>
-                          <td style={{ padding: "0.55rem 0.5rem 0.55rem 0", borderBottom: "1px solid hsl(var(--border-hsl))", ...muted }}>{o.kind}{o.status === "Done" ? " · done" : ""}</td>
-                          <td style={{ padding: "0.55rem 0.5rem 0.55rem 0", borderBottom: "1px solid hsl(var(--border-hsl))", textAlign: "right", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{money(o.total, 2)}</td>
-                          <td style={{ padding: "0.55rem 0", borderBottom: "1px solid hsl(var(--border-hsl))", ...muted, whiteSpace: "nowrap" }}>{when(o, data)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+          <section className={s.row3}>
+            <Card className={`${s.span2} ax-rise d4`} style={{ overflow: "hidden" }}>
+              <CardHead title="Recent orders" right={<Button variant="plain" size="sm" href="/admin/needs-action">All orders</Button>} />
+              {data.recent.length === 0 ? <p className="ax-sub" style={{ margin: 0, padding: "8px 16px 18px" }}>No paid orders yet.</p> : (
+                <Table head={["Order", "Customer", "Type", { label: "Total", right: true }, "Placed"]}>
+                  {data.recent.map((o) => (
+                    <tr key={o.id}>
+                      <td><Link href={o.href} className="ax-code ax-acc" style={{ textDecoration: "none" }}>{o.code}</Link></td>
+                      <td>{o.customer}</td>
+                      <td className="ax-sub">{o.kind}{o.status === "Done" ? " · done" : ""}</td>
+                      <td className="r ax-num" style={{ fontWeight: 600 }}>{money(o.total, 2)}</td>
+                      <td className="ax-sub" style={{ whiteSpace: "nowrap" }}>{when(o, data)}</td>
+                    </tr>
+                  ))}
+                </Table>
               )}
-            </section>
+              {data.testOrdersLeftOut > 0 && <p className="ax-ter ax-small" style={{ margin: 0, padding: "10px 16px 14px", borderTop: "1px solid var(--sep)" }}>{data.testOrdersLeftOut} test order{data.testOrdersLeftOut === 1 ? "" : "s"} placed without payment in this period are left out of these figures.</p>}
+            </Card>
 
-            <section className="card" style={{ padding: "1.25rem" }}>
-              <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: "0 0 0.4rem" }}>Best sellers</h2>
-              {data.topProducts.length === 0 ? <p style={{ ...muted, margin: "0.5rem 0" }}>No sales in this period.</p> : data.topProducts.map((p) => (
-                <Row key={p.name}>
-                  <span style={{ minWidth: 0 }}><span style={{ fontWeight: 600 }}>{p.name}</span><br /><span style={{ ...muted, fontSize: "0.75rem" }}>{p.apparel ? "Apparel" : "Print"} · {p.quantity.toLocaleString("en-CA")} sold</span></span>
-                  <span style={{ fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{money(p.revenue)}</span>
-                </Row>
+            <Card className="ax-rise d5" style={{ overflow: "hidden" }}>
+              <CardHead title="Best sellers" />
+              {data.topProducts.length === 0 ? <p className="ax-sub" style={{ margin: 0, padding: "8px 16px 18px" }}>No sales in this period.</p> : data.topProducts.map((p, i) => (
+                <div key={p.name} className="ax-lrow">
+                  <span className={`${s.rank} ax-num ax-ter`}>{i + 1}</span>
+                  <span className={s.rowText}><span style={{ fontWeight: 500 }}>{p.name}</span><span className="ax-ter ax-small">{p.apparel ? "Apparel" : "Print"} · {p.quantity.toLocaleString("en-CA")} sold</span></span>
+                  <span className="ax-num" style={{ fontWeight: 600 }}>{money(p.revenue)}</span>
+                </div>
               ))}
-            </section>
-          </div>
-          {data.testOrdersLeftOut > 0 && <p style={{ ...muted, fontSize: "0.78rem", margin: 0 }}>{data.testOrdersLeftOut} test order{data.testOrdersLeftOut === 1 ? "" : "s"} placed without payment in this period are left out of these figures.</p>}
+            </Card>
+          </section>
         </>
       )}
-      <section>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
-          <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Search and visitors</h2>
-          <Link href="/admin/search-console" style={{ fontSize: "0.82rem", fontWeight: 700, color: "hsl(var(--accent-hsl))" }}>Open Google Search →</Link>
+
+      <section className="ax-col" style={{ gap: 10 }} aria-label="Search, visitors and shipping">
+        <div className="ax-spread">
+          <h2 className="ax-t3">Search and visitors</h2>
+          <Button variant="plain" size="sm" href="/admin/search-console">Open Google Search →</Button>
         </div>
-        <PerformanceCards refreshKey={reloadKey} freshRef={freshRef} />
+        <div className="ax-grid2">
+          <PerformanceCards refreshKey={reloadKey} freshRef={freshRef} />
+        </div>
+        {/* eShipper labels billed more or less than charged (admin only), full width as before */}
+        <ShippingAdjustmentsCard refreshKey={reloadKey} />
       </section>
-      {/* eShipper labels billed more or less than charged (admin only) */}
-      <ShippingAdjustmentsCard refreshKey={reloadKey} />
-    </div>
+    </>
   );
 }

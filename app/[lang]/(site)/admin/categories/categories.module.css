@@ -1,0 +1,29 @@
+/* Print categories (Print products › Categories). Tokens only. */
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.search { width: 280px; max-width: 100%; }
+.parentSelect { width: 220px; max-width: 100%; min-height: 34px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.catCard { overflow: hidden; display: flex; flex-direction: column; }
+.hero { height: 120px; background: var(--surf2); display: grid; place-items: center; overflow: hidden; }
+.hero img { width: 100%; height: 100%; object-fit: cover; }
+.catBody { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.catName { font-size: 15px; line-height: 20px; }
+.pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+.desc { margin: 4px 0 0; color: var(--l2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.editBtn { margin-top: auto; align-self: flex-start; }
+.block { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 14px; background: var(--surf2); }
+.tblBox { border-radius: 10px; background: var(--surf); box-shadow: inset 0 0 0 1px var(--sep); }
+.full { grid-column: 1 / -1; }
+.details > summary { cursor: pointer; font-size: 13px; font-weight: 600; min-height: 32px; display: flex; align-items: center; }
+.heroEdit { position: relative; border-radius: 12px; overflow: hidden; height: 180px; background: var(--surf2); }
+.heroEdit img { width: 100%; height: 100%; object-fit: cover; }
+.heroDel { position: absolute; top: 8px; right: 8px; }
+.upload { position: relative; border: 2px dashed var(--sep); border-radius: 12px; padding: 28px 16px; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--l2); text-align: center; cursor: pointer; }
+.upload:hover { border-color: var(--acc); }
+.upload input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.faq { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border-radius: 12px; background: var(--surf); box-shadow: inset 0 0 0 1px var(--sep); }
+@media (max-width: 860px) {
+  .search, .parentSelect { width: 100%; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .full { grid-column: auto; }
+}

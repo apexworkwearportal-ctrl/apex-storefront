@@ -1,0 +1,3 @@
+// node --experimental-test-module-mocks --import ./scripts/money-golden/register.mjs …
+import { register } from "node:module";
+register(new URL("./hooks.mjs", import.meta.url));

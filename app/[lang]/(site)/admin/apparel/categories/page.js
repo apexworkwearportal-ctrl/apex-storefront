@@ -1,45 +1,47 @@
 "use client";
 
-// Admin → Apparel Taxonomy: the one apparel category tree used everywhere —
+// Admin → Apparel categories: the one apparel category tree used everywhere —
 // the Custom Apparel menu, the /apparel filters, the S&S Catalog and the Apparel Catalog
 // product editor. It lives in code (lib/apparel-taxonomy.js), so it can't drift out of step.
 // Products are placed automatically; this page shows where they landed.
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, FolderTree, Info, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
 import { APPAREL_AUDIENCES, APPAREL_DEPARTMENTS, APPAREL_SHOP_BY, COLOR_FAMILIES, TAXONOMY_VERSION } from "@/lib/apparel-taxonomy";
-
-const card = { background: "#FFFFFF", border: "1px solid #E2E8F0", borderRadius: 12 };
+import { Button, Card, Input, Label, Note, PageHeader, Sheet, Skeleton, Textarea, cx } from "@/components/admin/ui";
+import styles from "./page.module.css";
 
 function Count({ n }) {
-  if (n === null) return null;
-  return (
-    <span style={{ fontSize: "0.72rem", fontWeight: 700, padding: "0.1rem 0.45rem", borderRadius: 999, background: n ? "#DBEAFE" : "#F1F5F9", color: n ? "#1E40AF" : "#94A3B8" }}>
-      {n}
-    </span>
-  );
+  if (n === null) return <Skeleton w={22} h={14} r={99} />;
+  return <span className={cx("ax-num", styles.count, n ? styles.countOn : null)}>{n}</span>;
 }
 
 const EditContext = createContext({ open: null, pages: {} });
 
-function Row({ name, href, n, depth = 0, bold = false, pageId = null }) {
+function Row({ name, href, n, depth = 0, bold = false, pageId = null, swatch = null }) {
   const EditCtx = useContext(EditContext);
   const has = pageId && EditCtx.pages[pageId] && (EditCtx.pages[pageId].introText || EditCtx.pages[pageId].faqs?.length);
   return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", padding: "0.3rem 0", paddingLeft: depth * 16, borderBottom: depth ? "none" : "1px solid #F1F5F9" }}>
-      <a href={href} target="_blank" rel="noreferrer" style={{ fontSize: depth ? "0.84rem" : "0.9rem", fontWeight: bold ? 800 : depth > 1 ? 500 : 650, color: n === 0 ? "#94A3B8" : "#0F172A", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}>
+    <div className={cx(styles.row, styles[`d${depth}`])}>
+      {swatch ? <i className={styles.swatch} style={{ background: swatch }} aria-hidden="true" /> : null}
+      <a href={href} target="_blank" rel="noreferrer" className={cx(styles.link, bold && styles.bold, n === 0 && styles.empty)}>
         {name}
-        <ExternalLink size={11} style={{ opacity: 0.35 }} />
+        <ExternalLink size={11} className={styles.ext} aria-hidden="true" />
       </a>
-      <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+      <span className={styles.right}>
         {pageId && (
-          <button type="button" onClick={() => EditCtx.open?.(pageId, name)} title="Edit this category's landing page text" aria-label={`Edit ${name} page text`}
-            style={{ border: "none", background: "none", cursor: "pointer", padding: 2, color: has ? "#2563EB" : "#94A3B8", display: "inline-flex" }}>
-            <Pencil size={13} />
+          <button
+            type="button"
+            onClick={() => EditCtx.open?.(pageId, name)}
+            title="Edit this category's landing page text"
+            aria-label={`Edit ${name} page text`}
+            className={cx(styles.pencil, has && styles.pencilOn)}
+          >
+            <Pencil size={13} aria-hidden="true" />
           </button>
         )}
-        <Count n={n} />
+        {n !== undefined && <Count n={n} />}
       </span>
     </div>
   );
@@ -50,6 +52,18 @@ function PageEditor({ id, name, initial, onClose, onSaved }) {
   const [page, setPage] = useState(() => ({ introText: "", seoTitle: "", seoDescription: "", faqs: [], ...(initial || {}) }));
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  // Escape, a backdrop click and X only close straight away when nothing is unsaved;
+  // otherwise they ask first (the old pop-up could only be closed with its X).
+  const [discarding, setDiscarding] = useState(false);
+  const saved = useRef(JSON.stringify(page));
+  const latest = useRef(page);
+  useEffect(() => { latest.current = page; }, [page]);
+  // Stable, so the Sheet's focus/scroll-lock effect doesn't re-run on every keystroke.
+  const requestClose = useCallback(() => {
+    if (JSON.stringify(latest.current) === saved.current) onClose();
+    else { setConfirming(false); setDiscarding(true); }
+  }, [onClose]);
   const set = (k, v) => setPage((p) => ({ ...p, [k]: v }));
   const save = async () => {
     setSaving(true);
@@ -59,6 +73,7 @@ function PageEditor({ id, name, initial, onClose, onSaved }) {
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Could not save.");
       onSaved(id, d.page);
+      saved.current = JSON.stringify(page);
       setMsg("Saved.");
     } catch (e) {
       setMsg(e.message);
@@ -67,46 +82,65 @@ function PageEditor({ id, name, initial, onClose, onSaved }) {
     }
   };
   return (
-    <div role="dialog" aria-modal="true" aria-label={`${name} landing page`} style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: "1rem" }}>
-      <div style={{ ...card, width: "min(720px, 100%)", maxHeight: "90vh", overflow: "auto", padding: "1.1rem", display: "flex", flexDirection: "column", gap: "0.65rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <h2 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 800 }}>{name}: landing page <a href={`/apparel/${id}`} target="_blank" rel="noreferrer" style={{ fontSize: "0.8rem", fontWeight: 600 }}>/apparel/{id}</a></h2>
-          <button type="button" onClick={onClose} aria-label="Close" style={{ border: "none", background: "none", cursor: "pointer" }}><X size={18} /></button>
-        </div>
-        <p style={{ margin: 0, fontSize: "0.8rem", color: "#64748B" }}>Indexed by Google once the page has 4+ products or an intro. Empty fields use the defaults.</p>
-        <label className="label" style={{ marginBottom: 0 }}>Intro text</label>
-        <textarea className="input" rows={4} maxLength={3000} value={page.introText} onChange={(e) => set("introText", e.target.value)} />
-        <label className="label" style={{ marginBottom: 0 }}>Search title ({page.seoTitle.length}/70)</label>
-        <input className="input" maxLength={70} value={page.seoTitle} onChange={(e) => set("seoTitle", e.target.value)} placeholder={`Custom ${name} with Your Logo | Apex Workwear`} />
-        <label className="label" style={{ marginBottom: 0 }}>Search description ({page.seoDescription.length}/160)</label>
-        <textarea className="input" rows={2} maxLength={170} value={page.seoDescription} onChange={(e) => set("seoDescription", e.target.value)} />
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "0.3rem" }}>
-          <strong style={{ fontSize: "0.9rem" }}>FAQs</strong>
-          <button type="button" className="btn btn-secondary" onClick={() => set("faqs", [...page.faqs, { question: "", answer: "" }])} style={{ padding: "0.25rem 0.6rem", fontSize: "0.78rem", display: "inline-flex", gap: 4, alignItems: "center" }}><Plus size={13} /> Add FAQ</button>
-        </div>
-        {page.faqs.map((f, i) => (
-          <div key={i} style={{ border: "1px solid #E2E8F0", borderRadius: 8, padding: "0.6rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
-            <input className="input" placeholder="Question" value={f.question} onChange={(e) => set("faqs", page.faqs.map((x, j) => (j === i ? { ...x, question: e.target.value } : x)))} />
-            <textarea className="input" rows={2} placeholder="Answer" value={f.answer} onChange={(e) => set("faqs", page.faqs.map((x, j) => (j === i ? { ...x, answer: e.target.value } : x)))} />
-            <button type="button" onClick={() => set("faqs", page.faqs.filter((_, j) => j !== i))} style={{ alignSelf: "flex-end", border: "none", background: "none", color: "#B91C1C", cursor: "pointer", fontSize: "0.78rem", display: "inline-flex", gap: 3, alignItems: "center" }}><Trash2 size={12} /> Remove</button>
-          </div>
-        ))}
-        <div style={{ display: "flex", gap: "0.6rem", alignItems: "center" }}>
-          <button type="button" className="btn btn-primary" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save page text"}</button>
-          {msg && <span role="status" style={{ fontSize: "0.85rem" }}>{msg}</span>}
-        </div>
+    <Sheet
+      open
+      onClose={requestClose}
+      busy={saving}
+      icon={Pencil}
+      title={`Landing page text · ${name}`}
+      subtitle={<>The text at the top of this apparel category&apos;s shop page: <a href={`/apparel/${id}`} target="_blank" rel="noreferrer" className="ax-acc">/apparel/{id}</a></>}
+      footer={discarding ? (
+        <>
+          <span className="ax-small ax-sub" style={{ marginRight: "auto", alignSelf: "center" }}>Close without saving? Your changes will be lost.</span>
+          <Button variant="ghost" onClick={() => setDiscarding(false)}>Keep editing</Button>
+          <Button variant="danger" onClick={onClose}>Discard changes</Button>
+        </>
+      ) : confirming ? (
+        <>
+          <span className="ax-small ax-sub" style={{ marginRight: "auto", alignSelf: "center" }}>Saves to the live /apparel/{id} page that customers and Google see.</span>
+          <Button variant="ghost" onClick={() => setConfirming(false)} disabled={saving}>Back</Button>
+          <Button variant="primary" loading={saving} onClick={async () => { await save(); setConfirming(false); }}>{saving ? "Saving…" : "Save to live page"}</Button>
+        </>
+      ) : (
+        <>
+          {msg && <span role="status" className={cx("ax-small", msg === "Saved." ? "ax-ok" : "ax-bad")} style={{ marginRight: "auto", alignSelf: "center" }}>{msg}</span>}
+          <Button variant="ghost" onClick={requestClose}>Cancel</Button>
+          <Button variant="primary" onClick={() => { setMsg(""); setConfirming(true); }} disabled={saving}>Save page text…</Button>
+        </>
+      )}
+    >
+      <Note tone="info">Indexed by Google once the page has 4+ products or an intro. Empty fields use the defaults.</Note>
+      <Label label="Intro text">
+        <Textarea rows={4} maxLength={3000} value={page.introText} onChange={(e) => set("introText", e.target.value)} />
+      </Label>
+      <Label label={`Search title (${page.seoTitle.length}/70)`}>
+        <Input maxLength={70} value={page.seoTitle} onChange={(e) => set("seoTitle", e.target.value)} placeholder={`Custom ${name} with Your Logo | Apex Workwear`} />
+      </Label>
+      <Label label={`Search description (${page.seoDescription.length}/160)`}>
+        <Textarea rows={2} maxLength={170} value={page.seoDescription} onChange={(e) => set("seoDescription", e.target.value)} style={{ minHeight: 60 }} />
+      </Label>
+      <div className="ax-spread">
+        <b className="ax-t3" style={{ fontSize: 14.5 }}>FAQs</b>
+        <Button variant="ghost" size="sm" icon={Plus} onClick={() => set("faqs", [...page.faqs, { question: "", answer: "" }])}>Add FAQ</Button>
       </div>
-    </div>
+      {page.faqs.map((f, i) => (
+        <div key={i} className={styles.faq}>
+          <Input placeholder="Question" aria-label={`FAQ ${i + 1} question`} value={f.question} onChange={(e) => set("faqs", page.faqs.map((x, j) => (j === i ? { ...x, question: e.target.value } : x)))} />
+          <Textarea rows={2} placeholder="Answer" aria-label={`FAQ ${i + 1} answer`} value={f.answer} onChange={(e) => set("faqs", page.faqs.map((x, j) => (j === i ? { ...x, answer: e.target.value } : x)))} style={{ minHeight: 60 }} />
+          <Button variant="danger" size="sm" icon={Trash2} onClick={() => set("faqs", page.faqs.filter((_, j) => j !== i))} style={{ alignSelf: "flex-end" }}>Remove</Button>
+        </div>
+      ))}
+    </Sheet>
   );
 }
 
-function TreeCard({ dept, count }) {
+function TreeCard({ dept, count, className }) {
   return (
-    <section style={{ ...card, padding: "1rem 1.1rem" }}>
+    <Card pad className={cx("ax-rise", styles.tree, className)}>
       <Row name={dept.name} href={`/apparel/${dept.id}`} n={count(dept.id)} bold pageId={dept.id} />
-      <div style={{ marginTop: "0.35rem" }}>
+      <div>
         {dept.children.map((sub) => (
-          <div key={sub.id}>
+          <div key={sub.id} className={styles.group}>
             <Row name={sub.name} href={`/apparel/${sub.id}`} n={count(`${dept.id}/${sub.id}`)} depth={1} pageId={sub.id} />
             {(sub.children || []).map((leaf) => (
               <Row key={leaf.id} name={leaf.name} href={`/apparel/${leaf.id}`} n={count(`${dept.id}/${sub.id}/${leaf.id}`)} depth={2} pageId={leaf.id} />
@@ -114,7 +148,7 @@ function TreeCard({ dept, count }) {
           </div>
         ))}
       </div>
-    </section>
+    </Card>
   );
 }
 
@@ -145,62 +179,51 @@ export default function ApparelTaxonomyPage() {
 
   return (
     <EditContext.Provider value={editCtx}>
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
       {editing && (
         <PageEditor key={editing.id} id={editing.id} name={editing.name} initial={pages[editing.id]} onClose={() => setEditing(null)} onSaved={(id, page) => setPages((p) => ({ ...p, [id]: page }))} />
       )}
-      <div>
-        <h1 style={{ fontSize: "1.75rem", fontWeight: 800, color: "#0F172A", display: "flex", alignItems: "center", gap: "0.6rem" }}>
-          <FolderTree size={26} style={{ color: "#2563EB" }} />
-          Apparel Taxonomy
-        </h1>
-        <p style={{ color: "#64748B", fontSize: "0.9rem", marginTop: "0.25rem" }}>
-          The one category tree for all apparel: the Custom Apparel menu, the apparel shop filters, the S&amp;S Catalog and the Apparel Catalog product editor all use it.
-          {total !== null && <> {total} visible apparel products.</>}
-          {counts === null && <Loader2 size={14} className="animate-spin" style={{ marginLeft: 6, verticalAlign: "middle" }} />}
-        </p>
+      <PageHeader
+        title="Apparel categories"
+        subtitle={<>
+          One tree for all apparel: the Custom Apparel menu, shop filters, the S&amp;S catalog and the Apparel catalog use it.
+          {total !== null ? <> {total} visible apparel products.</> : <span className="ax-sr"> Loading product counts.</span>}
+        </>}
+      />
+
+      <Note tone="info" title="Products are placed automatically.">
+        S&amp;S styles use their S&amp;S category; change one under{" "}
+        <Link href="/admin/apparel/ss?tab=added" className="ax-acc" style={{ fontWeight: 600 }}>Apparel products › S&amp;S added</Link>. Apparel catalog products use the category picked in their editor.
+        A product can show in several places (a performance polo is in Polos, Activewear Tops and UV Protection). Gender &amp; age, colour and
+        &ldquo;What&apos;s new&rdquo; come from the product itself. Greyed rows have no products yet and show dimmed in the menu.
+        The tree itself lives in code, so new subcategories are added by a developer.
+      </Note>
+
+      <div className={styles.grid}>
+        {APPAREL_DEPARTMENTS.map((d, i) => <TreeCard key={d.id} dept={d} count={count} className={`d${Math.min(6, i + 1)}`} />)}
       </div>
 
-      <div style={{ ...card, padding: "0.85rem 1rem", display: "flex", gap: "0.65rem", background: "#F8FAFC" }}>
-        <Info size={18} style={{ color: "#2563EB", flexShrink: 0, marginTop: 2 }} />
-        <div style={{ fontSize: "0.84rem", color: "#334155", lineHeight: 1.55 }}>
-          <strong>Products are placed automatically.</strong> S&amp;S styles use their S&amp;S categories (change one in{" "}
-          <Link href="/admin/apparel/ss" style={{ color: "#2563EB", fontWeight: 600 }}>S&amp;S Catalog → Added products</Link>); Apparel Catalog products use the category picked in their editor.
-          A product can show in several places (a performance polo is in Polos, Activewear Tops and UV Protection). Gender &amp; age, colour and
-          &ldquo;What&apos;s new&rdquo; come from the product itself. Greyed rows have no products yet and show dimmed in the menu.
-        </div>
-      </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: "1rem", alignItems: "start" }}>
-        {APPAREL_DEPARTMENTS.map((d) => <TreeCard key={d.id} dept={d} count={count} />)}
-      </div>
-
-      <h2 style={{ fontSize: "1.05rem", fontWeight: 800, color: "#0F172A", marginTop: "0.5rem" }}>Gender &amp; Shop By</h2>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: "1rem", alignItems: "start" }}>
-        <section style={{ ...card, padding: "1rem 1.1rem" }}>
-          <Row name="Gender" href="/apparel" n={null} bold />
+      <h2 className="ax-t2">Gender &amp; Shop By</h2>
+      <div className={styles.grid}>
+        <Card pad className={cx("ax-rise", styles.tree)}>
+          <Row name="Gender" href="/apparel" n={undefined} bold />
           {APPAREL_AUDIENCES.map((a) => (
-            <div key={a.id}>
+            <div key={a.id} className={styles.group}>
               <Row name={a.name} href={`/apparel?audience=${a.id}`} n={count(`aud:${a.id}`)} depth={1} />
               {a.depts.map((dp) => (
                 <Row key={dp} name={dp === "tops" ? "Tops" : "Bottoms"} href={`/apparel?audience=${a.id}&category=${dp}`} n={count(`aud:${a.id}|${dp}`)} depth={2} />
               ))}
             </div>
           ))}
-        </section>
+        </Card>
         {APPAREL_SHOP_BY.map((d) => <TreeCard key={d.id} dept={d} count={count} />)}
-        <section style={{ ...card, padding: "1rem 1.1rem" }}>
+        <Card pad className={cx("ax-rise", styles.tree)}>
           <Row name="What's New (added in the last 60 days)" href="/apparel?new=1" n={count("new")} bold />
-          <div style={{ marginTop: "0.5rem", fontSize: "0.72rem", fontWeight: 800, color: "#64748B", textTransform: "uppercase", letterSpacing: "0.05em" }}>Color</div>
+          <div className="ax-cap" style={{ margin: "10px 0 2px" }}>Color</div>
           {COLOR_FAMILIES.map((c) => (
-            <div key={c.id} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <i style={{ width: 12, height: 12, borderRadius: "50%", background: c.hex, border: "1px solid #CBD5E1", flexShrink: 0 }} />
-              <div style={{ flex: 1 }}><Row name={c.name} href={`/apparel?color=${c.id}`} n={count(`color:${c.id}`)} depth={1} /></div>
-            </div>
+            <Row key={c.id} name={c.name} href={`/apparel?color=${c.id}`} n={count(`color:${c.id}`)} depth={1} swatch={c.hex} />
           ))}
-        </section>
+        </Card>
       </div>
-    </div>
     </EditContext.Provider>
   );
 }

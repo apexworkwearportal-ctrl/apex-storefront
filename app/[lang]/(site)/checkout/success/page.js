@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, Suspense } from "react";
+import { useEffect, useState, Suspense } from "react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { useCart } from "@/lib/cart-context";
@@ -10,6 +10,7 @@ import Link from "next/link";
 import { CheckCircle2, ShoppingBag, ArrowRight } from "lucide-react";
 import { motion } from "framer-motion";
 import { useLang, useT } from "@/components/I18nProvider";
+import { customerOrderNumber } from "@/lib/customer-display";
 
 function SuccessContent() {
   const { clearCart } = useCart();
@@ -18,6 +19,8 @@ function SuccessContent() {
   const searchParams = useSearchParams();
   const orderId = searchParams.get("orderId");
   const sessionId = searchParams.get("session_id");
+  // The finished order part(s) the confirm call already returns (a mixed cart is split in parts).
+  const [orders, setOrders] = useState([]);
 
   // Clear cart and confirm order on success mount
   useEffect(() => {
@@ -33,7 +36,10 @@ function SuccessContent() {
         .then((res) => res.json().then((d) => ({ status: res.status, d })))
         .then(({ status, d }) => {
           if (stopped) return;
-          if (d?.success && Array.isArray(d.orders)) trackPurchase(orderId || sessionId, d.orders);
+          if (d?.success && Array.isArray(d.orders)) {
+            trackPurchase(orderId || sessionId, d.orders);
+            setOrders(d.orders.filter((o) => o && o.id));
+          }
           else if (status === 202 && ++tries < 6) timer = setTimeout(confirm, 3000);
         })
         .catch((err) => console.error("Auto confirm error:", err));
@@ -73,7 +79,9 @@ function SuccessContent() {
           {t("checkout.success.text")}
         </p>
 
-        {orderId && (
+        {orders.length > 0 ? (
+          <OrderSummary orders={orders} t={t} />
+        ) : orderId && (
           <div style={{
             backgroundColor: "hsl(var(--secondary-hsl) / 0.4)",
             border: "1px solid hsl(var(--border-hsl))",
@@ -85,7 +93,7 @@ function SuccessContent() {
               {t("checkout.success.trackingId")}
             </p>
             <p style={{ fontFamily: "monospace", fontSize: "1rem", fontWeight: 700, color: "hsl(var(--foreground-hsl))", marginTop: "0.25rem" }}>
-              {orderId}
+              {customerOrderNumber(orderId)}
             </p>
           </div>
         )}
@@ -100,6 +108,46 @@ function SuccessContent() {
         </div>
       </motion.div>
     </main>
+  );
+}
+
+// Order number(s), a short list of what was ordered and the total charged (sum of the parts).
+function OrderSummary({ orders, t }) {
+  const items = orders.flatMap((o) => (Array.isArray(o.items) ? o.items : []));
+  const total = orders.reduce((sum, o) => sum + (parseFloat(o.totals?.grandTotal ?? o.grandTotal ?? 0) || 0), 0);
+  const shown = items.slice(0, 6);
+  const label = { fontSize: "0.75rem", textTransform: "uppercase", fontWeight: 700, color: "hsl(var(--muted-hsl))", letterSpacing: "0.05em" };
+  return (
+    <div style={{
+      backgroundColor: "hsl(var(--secondary-hsl) / 0.4)",
+      border: "1px solid hsl(var(--border-hsl))",
+      padding: "1rem",
+      borderRadius: "var(--radius-md)",
+      marginBottom: "2.5rem",
+      textAlign: "left"
+    }}>
+      <p style={label}>{orders.length > 1 ? t("checkout.success.orderNumbers") : t("checkout.success.orderNumber")}</p>
+      {orders.map((o) => (
+        <p key={o.id} style={{ fontFamily: "monospace", fontSize: "1rem", fontWeight: 700, color: "hsl(var(--foreground-hsl))", marginTop: "0.25rem", overflowWrap: "anywhere" }}>
+          #{customerOrderNumber(o.id)}
+        </p>
+      ))}
+      {shown.length > 0 && (
+        <>
+          <p style={{ ...label, marginTop: "1rem" }}>{t("checkout.success.itemsTitle")}</p>
+          <ul style={{ listStyle: "none", padding: 0, margin: "0.35rem 0 0 0", fontSize: "0.875rem", color: "hsl(var(--foreground-hsl))" }}>
+            {shown.map((item, idx) => (
+              <li key={idx} style={{ padding: "0.2rem 0" }}>{t("checkout.success.itemLine", { name: item.name || "", qty: item.quantity || 1 })}</li>
+            ))}
+            {items.length > shown.length && <li style={{ padding: "0.2rem 0", color: "hsl(var(--muted-hsl))" }}>+{items.length - shown.length}</li>}
+          </ul>
+        </>
+      )}
+      <div style={{ display: "flex", justifyContent: "space-between", marginTop: "0.85rem", paddingTop: "0.6rem", borderTop: "1px dashed hsl(var(--border-hsl))", fontWeight: 800 }}>
+        <span>{t("checkout.success.total")}</span>
+        <span>${total.toFixed(2)} CAD</span>
+      </div>
+    </div>
   );
 }
 

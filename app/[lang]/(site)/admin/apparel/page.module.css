@@ -1,0 +1,17 @@
+/* Apparel catalog list: small extras on top of the shared ax- kit (tokens only). */
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--sep); }
+.search { flex: 1 1 260px; min-width: 0; }
+.pad { padding: 16px; }
+.prod { display: flex; gap: 12px; align-items: center; text-decoration: none; min-width: 0; }
+.thumb { width: 44px; height: 44px; flex: none; border-radius: 10px; object-fit: cover; background: var(--surf2); box-shadow: inset 0 0 0 1px var(--sep); }
+.name { display: block; font-weight: 600; }
+.vis { border: 0; background: transparent; padding: 0; cursor: pointer; border-radius: 99px; }
+.iconBtn { padding-left: 8px; padding-right: 8px; }
+.foot { padding: 10px 16px; border-top: 1px solid var(--sep); }
+
+@media (max-width: 860px) {
+  .toolbar > * { flex: 1 1 100%; width: 100% !important; }
+  .search { min-height: 44px; }
+  .vis { min-height: 44px; display: inline-flex; align-items: center; }
+  .iconBtn { min-width: 44px; min-height: 44px; }
+}

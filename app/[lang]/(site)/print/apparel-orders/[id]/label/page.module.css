@@ -1,0 +1,53 @@
+/* 4 × 6 in package label (thermal printer): pure black on white except one solid bar. Not under
+   the admin layout. @page and html/body live in the page's own <style>.
+   Fonts stay Arial / Courier New: layoutLines (normal / compact / tiny) was tuned for them. The logo
+   (0.28in) is no taller than the two "from" lines beside it, so the row adds no height. */
+.lb { font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; width: 4in; height: 6in; margin: 16px auto; padding: 0.14in 0.16in; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; gap: 0.06in; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15); break-after: page; page-break-after: always; }
+.lb * { box-sizing: border-box; }
+.top { display: flex; align-items: center; gap: 0.1in; }
+.logo { height: 0.28in; width: auto; display: block; filter: grayscale(1) contrast(1.4); flex: none; }
+.from { font-size: 8.5pt; line-height: 1.2; }
+.from b { font-size: 10pt; }
+.bar { background: #000; color: #fff; display: flex; justify-content: space-between; align-items: center; padding: 0.04in 0.1in; border-radius: 0.04in; font-weight: 800; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.how { font-size: 22pt; letter-spacing: 0.04em; line-height: 1.1; }
+.box { font-size: 13pt; white-space: nowrap; }
+.name { font-size: 20pt; font-weight: 800; line-height: 1.1; word-break: break-word; }
+.long { font-size: 15pt; }
+.place { font-size: 13pt; font-weight: 700; }
+.code { font-family: "Courier New", Courier, monospace; font-size: 22pt; font-weight: 800; letter-spacing: 0.02em; line-height: 1.1; }
+.dates { display: flex; border: 2px solid #000; border-radius: 0.04in; }
+.dates > div { flex: 1; padding: 0.03in 0.07in; }
+.dates > div + div { border-left: 2px solid #000; }
+.k { font-size: 7.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+.v { font-size: 11pt; font-weight: 700; white-space: nowrap; }
+.due .v { font-size: 13pt; font-weight: 800; }
+.items { flex: 1; min-height: 0; border-top: 2px solid #000; padding-top: 0.05in; display: flex; flex-direction: column; gap: 0.05in; overflow: hidden; }
+.line { border-bottom: 1px solid #000; padding-bottom: 0.04in; }
+.line:last-child { border-bottom: none; }
+.lhead { display: flex; justify-content: space-between; gap: 0.08in; font-weight: 800; }
+.lname { font-size: 11pt; }
+.lqty { font-size: 12pt; white-space: nowrap; }
+.lmeta { font-size: 9.5pt; }
+.lsizes { font-size: 10.5pt; font-weight: 700; }
+.compact .lname { font-size: 9.5pt; }
+.compact .lqty { font-size: 10.5pt; }
+.compact .lmeta { font-size: 8.5pt; }
+.compact .lsizes { font-size: 9pt; }
+.tiny .lname { font-size: 8.5pt; }
+.tiny .lqty { font-size: 9pt; }
+.tiny .lmeta { font-size: 7.5pt; }
+.tiny .lsizes { font-size: 8pt; }
+.tiny .items { gap: 0.03in; }
+.normal { gap: 0.06in; }
+.foot { display: flex; justify-content: space-between; align-items: baseline; border-top: 2px solid #000; padding-top: 0.04in; font-weight: 800; }
+.pcs { font-size: 13pt; }
+.more { font-size: 9pt; }
+.cont { font-size: 10pt; font-weight: 700; }
+.msg { padding: 2rem; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; color: #000; }
+.noprint { width: 4in; max-width: calc(100% - 32px); margin: 16px auto 0; display: flex; flex-direction: column; gap: 6px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; font-size: 12px; color: #444; }
+.printBtn { align-self: flex-start; min-height: 44px; padding: 8px 18px; font-weight: 700; font-size: 14px; background: #000; color: #fff; border: none; border-radius: 10px; cursor: pointer; }
+
+@media print {
+  .noprint { display: none; }
+  .lb { margin: 0; box-shadow: none; border-radius: 0; }
+}

@@ -7,7 +7,7 @@ import { adminDb } from "@/lib/firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { sendEmailWithFallback } from "@/lib/emails";
 import { buildApparelStatusEmail, isApparelStatus } from "@/lib/apparel-orders";
-import { isLocalPreview } from "@/lib/local-preview";
+import { isLocalMachine } from "@/lib/local-preview";
 
 const str = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : undefined);
 
@@ -39,7 +39,8 @@ export async function POST(req, { params }) {
   if (!res?.success) {
     return Response.json({ sent: false, error: String(res?.error?.message || res?.error || "Email failed") }, { status: 502 });
   }
-  if (!isLocalPreview()) {
+  // On this computer (next dev or the local preview) the live order is never written.
+  if (!isLocalMachine()) {
     const at = new Date();
     await ref.update({
       customerNotifiedOf: { status, at, to: email.to, mock: Boolean(res.mock) },

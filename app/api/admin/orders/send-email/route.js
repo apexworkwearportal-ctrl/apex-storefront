@@ -9,7 +9,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { buildCustomOrderEmail, buildOrderStatusUpdateEmail, sendEmailWithFallback } from "@/lib/emails";
 import { apparelStatus, buildApparelStatusEmail, isApparelStatus } from "@/lib/apparel-orders";
 import { orderKind } from "@/lib/order-splitter";
-import { isLocalPreview } from "@/lib/local-preview";
+import { isLocalMachine } from "@/lib/local-preview";
 
 export async function POST(req) {
   const authError = await requireAdmin(req);
@@ -48,7 +48,8 @@ export async function POST(req) {
     if (!result?.success) return Response.json({ error: String(result?.error?.message || result?.error || "Failed to deliver email") }, { status: 500 });
 
     // Apparel: note the email in the order's history (not on the local preview).
-    if (apparel && !isLocalPreview()) {
+    // (Never from this computer: next dev or the local preview.)
+    if (apparel && !isLocalMachine()) {
       const at = new Date();
       const by = admin?.email || admin?.uid || "admin";
       const patch = type === "status_update"

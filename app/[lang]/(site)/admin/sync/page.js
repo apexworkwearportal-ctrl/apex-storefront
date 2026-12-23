@@ -4,9 +4,14 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, query, orderBy, limit } from "firebase/firestore";
-import { RefreshCw, Play, Clock, CheckCircle2, AlertTriangle, AlertCircle, DollarSign, Loader2, ChevronDown, ChevronUp } from "lucide-react";
+import { RefreshCw, Play, History, DollarSign, Loader2, ChevronDown, ChevronUp } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
 import SyncOverview from "@/components/admin/SyncOverview";
+import { Button, Card, CardHead, Empty, InternalTag, Note, PageHeader, Pill, SkeletonCard, useConfirm } from "@/components/admin/ui";
+import s from "./page.module.css";
+
+const runTone = (status) => (status === "success" ? "ready" : status === "partial_success" ? "prod" : "cancel");
+const resultTone = (status) => (status === "updated" ? "ready" : status === "skipped" ? "done" : "cancel");
 
 export default function AdminSyncPage() {
   const { user } = useAuth();
@@ -163,312 +168,210 @@ export default function AdminSyncPage() {
     }
   };
 
+  // Sync now writes the live catalogue (products, categories, run log), so it asks first.
+  const askConfirm = useConfirm();
+  const confirmSyncNow = async () => {
+    if (!(await askConfirm({
+      title: "Sync the SinaLite catalogue now?",
+      body: "This pulls new and changed SinaLite products straight away and saves them to the live store's products and categories. It can take a few minutes.",
+      confirmLabel: "Sync now",
+    }))) return;
+    await handleSyncNow();
+  };
+
+  const pct = calcProgress.total > 0 ? Math.round((calcProgress.current / calcProgress.total) * 100) : 0;
+
   return (
-    <div>
-      {/* Header */}
-      <div style={{ marginBottom: "1.5rem" }}>
-        <h1 style={{ fontSize: "2rem", marginBottom: "0.25rem" }}>Sync operations</h1>
-        <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.95rem" }}>
-          Every supplier sync, when it runs and how it last went. Times are Toronto time.
-        </p>
-      </div>
+    <div className="ax-col" style={{ gap: 18 }}>
+      <PageHeader
+        title="Sync operations"
+        subtitle="Every supplier sync, when it runs and how it last went. Supplier catalogues, stock and prices. Times are Toronto time."
+      />
 
       <SyncOverview refreshKey={overviewKey} />
 
-      <div id="sinalite-sync" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem", marginBottom: "1.5rem", scrollMarginTop: "80px" }}>
-        <div>
-          <h2 style={{ fontSize: "1.4rem", marginBottom: "0.25rem" }}>SinaLite catalogue sync</h2>
-          <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.95rem" }}>
-            Runs by itself every week. Sync now to pull new and changed SinaLite products straight away.
-          </p>
-        </div>
-        <button
-          onClick={handleSyncNow}
-          className="btn btn-primary"
-          disabled={syncing}
-          style={{ display: "flex", alignItems: "center", gap: "0.5rem", padding: "0.75rem 1.5rem" }}
-        >
-          <RefreshCw size={18} className={syncing ? "spin-animation" : ""} style={{
-            animation: syncing ? "spin 1.5s linear infinite" : "none"
-          }} />
-          {syncing ? "Syncing catalogue..." : "Sync SinaLite now"}
-        </button>
-      </div>
-
-      <style>{`
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-      `}</style>
-
-      {/* Sync Status Banner */}
-      {syncResult && (
-        <div className="card" style={{
-          borderColor: syncResult.status === "success" ? "hsl(var(--success-hsl))" : "hsl(var(--accent-hsl))",
-          backgroundColor: syncResult.status === "success" ? "hsl(var(--success-hsl) / 0.05)" : "hsl(var(--accent-hsl) / 0.05)",
-          padding: "1.5rem",
-          marginBottom: "2rem"
-        }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "0.5rem" }}>
-            {syncResult.status === "success" ? (
-              <CheckCircle2 size={24} style={{ color: "hsl(var(--success-hsl))" }} />
-            ) : (
-              <AlertTriangle size={24} style={{ color: "hsl(var(--accent-hsl))" }} />
-            )}
-            <h2 style={{ fontSize: "1.2rem", textTransform: "capitalize" }}>
-              Sync completed: {syncResult.status.replace("_", " ")}
-            </h2>
-          </div>
-          <p style={{ fontSize: "0.95rem", marginBottom: "0.5rem" }}>
-            Processed <strong>{syncResult.productsProcessed}</strong> products. Failed <strong>{syncResult.productsFailed}</strong>.
-          </p>
-          {syncResult.errors && syncResult.errors.length > 0 && (
-            <div style={{ marginTop: "1rem" }}>
-              <p style={{ fontWeight: 600, color: "hsl(var(--destructive-hsl))", fontSize: "0.85rem", marginBottom: "0.25rem" }}>
-                Error Logs:
-              </p>
-              <ul style={{
-                listStyle: "none",
-                padding: "0.5rem 0.75rem",
-                backgroundColor: "rgba(0,0,0,0.05)",
-                borderRadius: "var(--radius-sm)",
-                fontSize: "0.8rem",
-                maxHeight: "150px",
-                overflowY: "auto"
-              }}>
-                {syncResult.errors.map((err, idx) => (
-                  <li key={idx} style={{ color: "hsl(var(--destructive-hsl))", marginBottom: "0.25rem" }}>• {err}</li>
-                ))}
-              </ul>
+      <div className="ax-grid2" style={{ alignItems: "start", gap: 16 }}>
+        {/* SinaLite catalogue sync */}
+        <Card id="sinalite-sync" className={`${s.anchor} ax-rise d5`}>
+          <CardHead title="SinaLite catalogue sync" sub="Runs by itself every week. Sync now to pull new and changed SinaLite products straight away." />
+          <div className="ax-card-body ax-col" style={{ gap: 12 }}>
+            <div className="ax-row">
+              <Button variant="primary" icon={RefreshCw} onClick={confirmSyncNow} loading={syncing} disabled={syncing}>
+                {syncing ? "Syncing catalogue..." : "Sync SinaLite now…"}
+              </Button>
             </div>
-          )}
-        </div>
-      )}
+            <span className="ax-ter ax-small">Sync pulls SinaLite products and options. Price calculation (below) re-applies markups to the starting prices.</span>
 
-      {error && (
-        <div className="card" style={{
-          borderColor: "hsl(var(--destructive-hsl))",
-          backgroundColor: "hsl(var(--destructive-hsl) / 0.05)",
-          padding: "1.5rem",
-          marginBottom: "2rem",
-          display: "flex",
-          alignItems: "center",
-          gap: "0.75rem"
-        }}>
-          <AlertCircle size={24} style={{ color: "hsl(var(--destructive-hsl))" }} />
-          <div>
-            <h2 style={{ fontSize: "1.2rem", color: "hsl(var(--destructive-hsl))" }}>Sync failed</h2>
-            <p style={{ fontSize: "0.95rem", color: "hsl(var(--foreground-hsl) / 0.8)" }}>{error}</p>
-          </div>
-        </div>
-      )}
-
-      {/* ─── Calculate Starting Prices Section ─────────────────────────── */}
-      <div id="starting-prices" className="card" style={{ marginBottom: "2rem", display: "flex", flexDirection: "column", gap: "1rem", scrollMarginTop: "80px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "1rem" }}>
-          <div>
-            <h2 style={{ fontSize: "1.2rem", fontWeight: 800, display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.25rem" }}>
-              <DollarSign size={18} /> Calculate Starting Prices
-            </h2>
-            <p style={{ fontSize: "0.85rem", color: "hsl(var(--muted-hsl))", maxWidth: "480px" }}>
-              Finds the cheapest option combination of every print product (SinaLite prices + your markup), saves it as the &quot;Starting from&quot; price on product cards and Google, and opens the product page on that combination. Runs automatically every day (each product is re-checked about once a week); use this to update everything now.
-            </p>
-          </div>
-          <button
-            onClick={handleCalcPrices}
-            disabled={calcPrices}
-            className="btn btn-outline"
-            style={{ display: "flex", alignItems: "center", gap: "0.5rem", padding: "0.65rem 1.25rem", whiteSpace: "nowrap" }}
-          >
-            {calcPrices ? <Loader2 size={16} style={{ animation: "spin 1s linear infinite" }} /> : <Play size={16} />}
-            {calcPrices ? "Calculating..." : "Run Price Calculation"}
-          </button>
-        </div>
-
-        {calcPrices && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", padding: "1rem", backgroundColor: "hsl(var(--secondary-hsl) / 0.25)", borderRadius: "var(--radius-sm)", border: "1px solid hsl(var(--border-hsl))" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.9rem" }}>
-              <span style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                <Loader2 size={16} style={{ animation: "spin 1s linear infinite", color: "hsl(var(--accent-hsl))" }} />
-                {calcProgress.total > 0
-                  ? `Calculating prices (${calcProgress.current} of ${calcProgress.total} products completed)`
-                  : "Initializing price calculation..."}
-              </span>
-              <span style={{ fontWeight: 800, color: "hsl(var(--accent-hsl))" }}>
-                {calcProgress.total > 0 ? `${Math.round((calcProgress.current / calcProgress.total) * 100)}%` : "0%"}
-              </span>
-            </div>
-
-            <div style={{ width: "100%", height: "8px", backgroundColor: "hsl(var(--border-hsl))", borderRadius: "9999px", overflow: "hidden" }}>
-              <div style={{
-                height: "100%",
-                width: `${calcProgress.total > 0 ? Math.min(100, Math.round((calcProgress.current / calcProgress.total) * 100)) : 0}%`,
-                backgroundColor: "hsl(var(--accent-hsl))",
-                transition: "width 0.2s ease"
-              }} />
-            </div>
-
-            {calcProgress.currentName && (
-              <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", margin: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                Currently processing: <strong>{calcProgress.currentName}</strong>
-              </p>
-            )}
-          </div>
-        )}
-
-        {priceCalcError && (
-          <div style={{ padding: "0.75rem 1rem", backgroundColor: "hsl(var(--destructive-hsl) / 0.05)", borderRadius: "var(--radius-sm)", color: "hsl(var(--destructive-hsl))", fontSize: "0.85rem", fontWeight: 600, display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <AlertCircle size={16} /> {priceCalcError}
-          </div>
-        )}
-
-        {priceCalcResult && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "0.75rem" }}>
-              {[
-                { label: "Total Products", val: priceCalcResult.summary?.total ?? 0, color: undefined },
-                { label: "Updated", val: priceCalcResult.summary?.updated ?? 0, color: "#059669" },
-                { label: "Skipped (manual)", val: priceCalcResult.summary?.skipped ?? 0, color: "hsl(var(--muted-hsl))" },
-                { label: "Failed", val: priceCalcResult.summary?.failed ?? 0, color: priceCalcResult.summary?.failed > 0 ? "hsl(var(--destructive-hsl))" : undefined },
-              ].map(s => (
-                <div key={s.label} style={{ backgroundColor: "hsl(var(--secondary-hsl) / 0.25)", borderRadius: "var(--radius-sm)", padding: "0.75rem 1rem", textAlign: "center" }}>
-                  <p style={{ fontSize: "1.4rem", fontWeight: 900, color: s.color }}>{s.val}</p>
-                  <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))", textTransform: "uppercase", letterSpacing: "0.04em" }}>{s.label}</p>
-                </div>
-              ))}
-            </div>
-
-            {priceCalcResult.results?.length > 0 && (
-              <div>
-                <button
-                  onClick={() => setShowPriceDetails(p => !p)}
-                  style={{ display: "flex", alignItems: "center", gap: "0.35rem", background: "none", border: "none", cursor: "pointer", fontSize: "0.85rem", color: "hsl(var(--muted-hsl))", fontWeight: 600, padding: "0" }}
-                >
-                  {showPriceDetails ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                  {showPriceDetails ? "Hide" : "Show"} per-product results ({priceCalcResult.results.length})
-                </button>
-
-                {showPriceDetails && (
-                  <div style={{ marginTop: "0.5rem", maxHeight: "260px", overflowY: "auto", borderRadius: "var(--radius-sm)", border: "1px solid hsl(var(--border-hsl))" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem" }}>
-                      <thead>
-                        <tr style={{ backgroundColor: "hsl(var(--secondary-hsl) / 0.4)", position: "sticky", top: 0 }}>
-                          {["Product", "Status", "Base Cost", "Markup %", "Starting Price"].map(h => (
-                            <th key={h} style={{ padding: "0.5rem 0.75rem", textAlign: "left", fontWeight: 700, fontSize: "0.72rem", textTransform: "uppercase", color: "hsl(var(--muted-hsl))" }}>{h}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {priceCalcResult.results.map((r, i) => (
-                          <tr key={r.id} style={{ backgroundColor: i % 2 === 0 ? "transparent" : "hsl(var(--secondary-hsl) / 0.1)", borderTop: "1px solid hsl(var(--border-hsl) / 0.4)" }}>
-                            <td style={{ padding: "0.45rem 0.75rem", fontWeight: 600 }}>{r.name}</td>
-                            <td style={{ padding: "0.45rem 0.75rem" }}>
-                              <span style={{
-                                display: "inline-block", padding: "0.1rem 0.5rem", borderRadius: "9999px", fontSize: "0.7rem", fontWeight: 700,
-                                backgroundColor: r.status === "updated" ? "hsl(var(--success-hsl) / 0.1)" : r.status === "skipped" ? "hsl(var(--secondary-hsl))" : "hsl(var(--destructive-hsl) / 0.1)",
-                                color: r.status === "updated" ? "#059669" : r.status === "skipped" ? "hsl(var(--muted-hsl))" : "hsl(var(--destructive-hsl))"
-                              }}>
-                                {r.status}
-                              </span>
-                              {r.reason && <span style={{ color: "hsl(var(--muted-hsl))", marginLeft: "0.25rem", fontSize: "0.7rem" }}>{r.reason}</span>}
-                            </td>
-                            <td style={{ padding: "0.45rem 0.75rem", color: "hsl(var(--muted-hsl))" }}>{r.baseCost ? `$${r.baseCost}` : "—"}</td>
-                            <td style={{ padding: "0.45rem 0.75rem", color: "hsl(var(--muted-hsl))" }}>{r.markupPercent ? `${r.markupPercent}%` : "—"}</td>
-                            <td style={{ padding: "0.45rem 0.75rem", fontWeight: 800, color: "hsl(var(--accent-hsl))" }}>{r.startingPrice ? `$${r.startingPrice}` : "—"}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* History Log */}
-      <h2 style={{ fontSize: "1.4rem", marginBottom: "1rem" }}>SinaLite catalogue run history</h2>
-      {loadingLogs ? (
-        <div style={{ textAlign: "center", padding: "3rem", color: "hsl(var(--muted-hsl))" }}>
-          Loading execution history...
-        </div>
-      ) : logs.length === 0 ? (
-        <div className="card" style={{ textAlign: "center", padding: "3rem", color: "hsl(var(--muted-hsl))" }}>
-          No historical run logs found.
-        </div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-          {logs.map((log) => {
-            const start = new Date(log.startedAt?.seconds * 1000 || log.startedAt);
-            const end = new Date(log.finishedAt?.seconds * 1000 || log.finishedAt);
-            const durationSec = Math.round((end - start) / 1000);
-            
-            return (
-              <div key={log.id} className="card" style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "1rem" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                    {log.status === "success" ? (
-                      <CheckCircle2 size={20} style={{ color: "hsl(var(--success-hsl))" }} />
-                    ) : log.status === "partial_success" ? (
-                      <AlertTriangle size={20} style={{ color: "hsl(var(--accent-hsl))" }} />
-                    ) : (
-                      <AlertCircle size={20} style={{ color: "hsl(var(--destructive-hsl))" }} />
-                    )}
-                    <div style={{ textAlign: "left" }}>
-                      <p style={{ fontWeight: 600, textTransform: "capitalize" }}>
-                        Run {log.status.replace("_", " ")}
-                      </p>
-                      <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))" }}>
-                        ID: {log.id}
-                      </p>
-                    </div>
-                  </div>
-                  
-                  <div style={{ display: "flex", gap: "2rem", fontSize: "0.9rem" }}>
-                    <div>
-                      <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.75rem", textTransform: "uppercase" }}>Started At</p>
-                      <p style={{ fontWeight: 500 }}>{start.toLocaleString()}</p>
-                    </div>
-                    <div>
-                      <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.75rem", textTransform: "uppercase" }}>Duration</p>
-                      <p style={{ fontWeight: 500 }}>{durationSec}s</p>
-                    </div>
-                    <div>
-                      <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.75rem", textTransform: "uppercase" }}>Products</p>
-                      <p style={{ fontWeight: 500 }}>
-                        {log.productsProcessed} processed / {log.productsFailed} failed
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {log.errors && log.errors.length > 0 && (
-                  <div style={{ borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "0.75rem" }}>
-                    <p style={{ fontWeight: 600, fontSize: "0.8rem", color: "hsl(var(--destructive-hsl))", marginBottom: "0.25rem" }}>
-                      Errors ({log.errors.length}):
-                    </p>
-                    <ul style={{
-                      listStyle: "none",
-                      padding: "0.5rem",
-                      backgroundColor: "hsl(var(--secondary-hsl) / 0.3)",
-                      borderRadius: "var(--radius-sm)",
-                      fontSize: "0.8rem",
-                      maxHeight: "100px",
-                      overflowY: "auto"
-                    }}>
-                      {log.errors.map((err, idx) => (
-                        <li key={idx} style={{ color: "hsl(var(--destructive-hsl))", marginBottom: "0.2rem" }}>• {err}</li>
+            {syncResult && (
+              <Note tone={syncResult.status === "success" ? "ok" : "warn"} title={<span style={{ textTransform: "capitalize" }}>Sync completed: {syncResult.status.replace("_", " ")}</span>}>
+                <div>Processed <strong>{syncResult.productsProcessed}</strong> products. Failed <strong>{syncResult.productsFailed}</strong>.</div>
+                {syncResult.errors && syncResult.errors.length > 0 && (
+                  <div style={{ marginTop: 8 }}>
+                    <b className="ax-small ax-bad">Error Logs:</b>
+                    <ul className={s.errors}>
+                      {syncResult.errors.map((err, idx) => (
+                        <li key={idx}>• {err}</li>
                       ))}
                     </ul>
                   </div>
                 )}
+              </Note>
+            )}
+
+            {error && (
+              <Note tone="bad" title="Sync failed">{error}</Note>
+            )}
+          </div>
+        </Card>
+
+        {/* Run history (SinaLite catalogue runs: the only runs that are logged) */}
+        <Card className="ax-rise d6">
+          <CardHead title="Recent runs" sub="SinaLite catalogue run history, last 5" />
+          {loadingLogs ? (
+            <div className="ax-card-body"><SkeletonCard rows={3} /><span className="ax-sr">Loading execution history...</span></div>
+          ) : logs.length === 0 ? (
+            <Empty icon={History} title="No historical run logs found." />
+          ) : (
+            <div className="ax-tblwrap">
+              <table className="ax-tbl">
+                <thead>
+                  <tr>
+                    <th scope="col">Run</th>
+                    <th scope="col">Started</th>
+                    <th scope="col">Took</th>
+                    <th scope="col">Products</th>
+                    <th scope="col">Result</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {logs.map((log) => {
+                    const start = new Date(log.startedAt?.seconds * 1000 || log.startedAt);
+                    const end = new Date(log.finishedAt?.seconds * 1000 || log.finishedAt);
+                    const durationSec = Math.round((end - start) / 1000);
+
+                    return (
+                      <tr key={log.id}>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>SinaLite sync</div>
+                          <div className="ax-ter ax-small">ID: <span className="ax-code">{log.id}</span></div>
+                          {log.errors && log.errors.length > 0 && (
+                            <div style={{ marginTop: 6 }}>
+                              <b className="ax-small ax-bad">Errors ({log.errors.length}):</b>
+                              <ul className={`${s.errors} ${s.errorsShort}`}>
+                                {log.errors.map((err, idx) => (
+                                  <li key={idx}>• {err}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </td>
+                        <td>{start.toLocaleString()}</td>
+                        <td className="ax-num">{durationSec}s</td>
+                        <td className="ax-num">{log.productsProcessed} processed / {log.productsFailed} failed</td>
+                        <td><Pill tone={runTone(log.status)} style={{ textTransform: "capitalize" }}>Run {log.status.replace("_", " ")}</Pill></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      {/* Calculate starting prices */}
+      <Card id="starting-prices" className={`${s.anchor} ax-rise`}>
+        <CardHead
+          title={<h2 className="ax-t3" style={{ display: "flex", alignItems: "center", gap: 8 }}><DollarSign size={17} aria-hidden="true" /> Calculate starting prices</h2>}
+          right={<Button variant="ghost" icon={Play} onClick={handleCalcPrices} loading={calcPrices} disabled={calcPrices}>{calcPrices ? "Calculating..." : "Run price calculation"}</Button>}
+        />
+        <div className="ax-card-body ax-col" style={{ gap: 12 }}>
+          <p className="ax-sub ax-small" style={{ margin: 0, maxWidth: 720 }}>
+            Finds the cheapest option combination of every print product (SinaLite prices + your markup), saves it as the &quot;Starting from&quot; price on product cards and Google, and opens the product page on that combination. Runs automatically every day (each product is re-checked about once a week); use this to update everything now.
+          </p>
+
+          {calcPrices && (
+            <div className={s.progress} role="status" aria-live="polite">
+              <div className="ax-spread" style={{ fontSize: 13 }}>
+                <span style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 8 }}>
+                  <Loader2 size={16} className={s.spin} aria-hidden="true" />
+                  {calcProgress.total > 0
+                    ? `Calculating prices (${calcProgress.current} of ${calcProgress.total} products completed)`
+                    : "Initializing price calculation..."}
+                </span>
+                <span className="ax-num ax-acc" style={{ fontWeight: 700 }}>{calcProgress.total > 0 ? `${pct}%` : "0%"}</span>
               </div>
-            );
-          })}
+              <div className={s.track} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, pct)}>
+                <div className={s.fill} style={{ width: `${calcProgress.total > 0 ? Math.min(100, pct) : 0}%` }} />
+              </div>
+              {calcProgress.currentName && (
+                <p className={s.current}>Currently processing: <strong>{calcProgress.currentName}</strong></p>
+              )}
+            </div>
+          )}
+
+          {priceCalcError && <Note tone="bad">{priceCalcError}</Note>}
+
+          {priceCalcResult && (
+            <div className="ax-col" style={{ gap: 12 }}>
+              <div className="ax-grid4">
+                {[
+                  { label: "Total Products", val: priceCalcResult.summary?.total ?? 0, cls: undefined },
+                  { label: "Updated", val: priceCalcResult.summary?.updated ?? 0, cls: "ax-ok" },
+                  { label: "Skipped (manual)", val: priceCalcResult.summary?.skipped ?? 0, cls: "ax-ter" },
+                  { label: "Failed", val: priceCalcResult.summary?.failed ?? 0, cls: priceCalcResult.summary?.failed > 0 ? "ax-bad" : undefined },
+                ].map(t => (
+                  <div key={t.label} className={s.tile}>
+                    <b className={`ax-num ${t.cls || ""}`}>{t.val}</b>
+                    <span className="ax-cap">{t.label}</span>
+                  </div>
+                ))}
+              </div>
+
+              {priceCalcResult.results?.length > 0 && (
+                <div className="ax-col" style={{ gap: 8 }}>
+                  <div className="ax-row">
+                    <Button variant="plain" size="sm" icon={showPriceDetails ? ChevronUp : ChevronDown} onClick={() => setShowPriceDetails(p => !p)} aria-expanded={showPriceDetails}>
+                      {showPriceDetails ? "Hide" : "Show"} per-product results ({priceCalcResult.results.length})
+                    </Button>
+                    <InternalTag />
+                  </div>
+
+                  {showPriceDetails && (
+                    <div className={s.results}>
+                      <table className="ax-tbl">
+                        <thead>
+                          <tr>
+                            {["Product", "Status", "Base Cost", "Markup %", "Starting Price"].map(h => (
+                              <th key={h} scope="col">{h}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {priceCalcResult.results.map((r) => (
+                            <tr key={r.id}>
+                              <td style={{ fontWeight: 600 }}>{r.name}</td>
+                              <td>
+                                <span>
+                                  <Pill tone={resultTone(r.status)}>{r.status}</Pill>
+                                  {r.reason && <span className={s.reason}>{r.reason}</span>}
+                                </span>
+                              </td>
+                              <td className="ax-sub ax-num">{r.baseCost ? `$${r.baseCost}` : "—"}</td>
+                              <td className="ax-sub ax-num">{r.markupPercent ? `${r.markupPercent}%` : "—"}</td>
+                              <td className={`ax-num ${s.price}`}>{r.startingPrice ? `$${r.startingPrice}` : "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
-      )}
+      </Card>
     </div>
   );
 }

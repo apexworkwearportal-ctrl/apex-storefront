@@ -426,17 +426,3 @@ export function RouteSkeleton() {
   }
   return <PageSkeleton />;
 }
-
-/** Admin: the sidebar stays; only the content area shows placeholders. */
-export function AdminSkeleton() {
-  return (
-    <div className="skel-page" style={{ padding: "2rem", display: "flex", flexDirection: "column", gap: "1.25rem" }} aria-busy="true">
-      <span className="sr-only" role="status">Loading…</span>
-      <Block w={260} h={30} />
-      <div className="skel-grid">
-        {[0, 1, 2, 3].map((i) => <Block key={i} h={96} r={14} />)}
-      </div>
-      <Block h={320} r={14} />
-    </div>
-  );
-}

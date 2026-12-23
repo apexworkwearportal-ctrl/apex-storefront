@@ -43,7 +43,8 @@ import ApparelMegaPanel, { ApparelMobileMenu } from "@/components/ApparelMegaPan
 import PrintMegaCards from "@/components/PrintMegaCards";
 import { displayCategoryName } from "@/lib/print-visibility";
 import { useLang, useT } from "@/components/I18nProvider";
-import { LanguageSwitchCompact, LanguageSwitchRow, LanguageSwitchToggle } from "@/components/LanguageSwitch";
+import { LanguageSwitchRow, LanguageSwitchToggle } from "@/components/LanguageSwitch";
+import { freeShippingBannerText, headerAnnouncements } from "@/lib/free-shipping-rules";
 
 // Text: lib/i18n/messages/nav.*.js. Menu names come from the admin menu (English) and are shown
 // through menuText() (lib/mega-menu.js). Shorter tab names for narrower desktop screens, so the
@@ -94,6 +95,11 @@ export default function Header() {
   // State
   const [megaMenu, setMegaMenu] = useState(() => withPrintMenuChanges(DEFAULT_MEGA_MENU));
   const [activeAnnouncement, setActiveAnnouncement] = useState(0);
+  // The active Free Shipping promo code (Admin → Promos) for the first announcement, or null: then
+  // that announcement is left out (GET /api/header/announcement, lib/free-shipping-promo.js).
+  const [freeShippingPromo, setFreeShippingPromo] = useState(null);
+  const announcements = headerAnnouncements(ANNOUNCEMENTS, Boolean(freeShippingPromo));
+  const announcementKey = announcements[activeAnnouncement % announcements.length];
   
   // Menus & Overlays
   const [menuOpen, setMenuOpen] = useState(false);
@@ -151,9 +157,18 @@ export default function Header() {
   // Cycle Announcements
   useEffect(() => {
     const timer = setInterval(() => {
-      setActiveAnnouncement((prev) => (prev + 1) % ANNOUNCEMENTS.length);
+      setActiveAnnouncement((prev) => (prev + 1) % announcements.length);
     }, 4500);
     return () => clearInterval(timer);
+  }, [announcements.length]);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/header/announcement")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (alive && d?.freeShipping?.code) setFreeShippingPromo(d.freeShipping); })
+      .catch(() => {});
+    return () => { alive = false; };
   }, []);
 
   // Menu: the admin's menu settings from a small cached endpoint (no Firestore in the browser).
@@ -328,7 +343,9 @@ export default function Header() {
               transition: "all 0.3s ease",
               color: "#f8fafc"
             }}>
-              {t(`nav.announcements.${ANNOUNCEMENTS[activeAnnouncement]}`)}
+              {announcementKey === "freeShipping"
+                ? freeShippingBannerText(t, freeShippingPromo, isFr ? "fr-CA" : "en")
+                : t(`nav.announcements.${announcementKey}`)}
             </span>
           </div>
 
@@ -351,8 +368,6 @@ export default function Header() {
             }}>
               🇨🇦 CAD ($){/* i18n-ignore */}
             </span>
-            <span style={{ opacity: 0.3 }}>|</span>
-            <LanguageSwitchCompact />
           </div>
         </div>
       </div>
@@ -1268,7 +1283,7 @@ export default function Header() {
         .mobile-toggle {
           display: none;
         }
-        /* Language: the toggle sits in the main bar at every width (EN | FR also stays in the utility bar). */
+        /* Language: one switch, in the main bar next to Sign in, at every width. */
         .header-lang-toggle { display: inline-flex; flex-shrink: 0; }
         .header-top-left, .header-top-right { white-space: nowrap; flex-shrink: 0; }
         .account-text { white-space: nowrap; }

@@ -1,0 +1,47 @@
+/* Settings page layout bits not in admin.css. Design tokens only, so dark mode works. */
+
+.cols { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.main { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.side { flex: 1 1 400px; max-width: 540px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+
+/* Key rows: name on the left, masked value and Replace… on the right; the box opens under it. */
+.keyRow { display: flex; flex-direction: column; gap: 8px; padding: 10px 0; border-top: 1px solid var(--sep); font-size: 13px; }
+.keyRow:first-of-type { border-top: 0; }
+.keyTop { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.keyVal { display: flex; gap: 8px; align-items: center; min-width: 0; flex-wrap: wrap; }
+.keyMask { font-family: var(--mono); font-weight: 500; color: var(--l3); overflow-wrap: anywhere; }
+
+.url { display: flex; gap: 8px; align-items: center; }
+.urlText { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 9px; background: var(--surf2); font-family: var(--mono); font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
+
+.appRow { display: flex; gap: 14px; align-items: center; }
+.appTile { width: 64px; height: 64px; flex: none; border-radius: 16px; background: #FFFFFF; box-shadow: inset 0 0 0 1px var(--sep); display: grid; place-items: center; overflow: hidden; padding: 6px; }
+.appTile img { width: 100%; height: auto; }
+
+.steps { display: flex; flex-direction: column; }
+.step { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--sep); font-size: 13px; }
+.step:first-child { border-top: 0; }
+.stepNum { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--ctl); color: var(--l1); }
+
+.kbds { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--l2); }
+
+/* A small picture of the app window (no address bar; the title bar is the app theme colour #14122A in both modes). The logo always sits on a white tile, unchanged. */
+.win { border-radius: 12px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--sep); background: var(--surf2); }
+.winBar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #14122A; color: #F5F5FA; font-size: 12px; font-weight: 600; }
+.winDots { display: flex; gap: 5px; }
+.winDots i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, .35); display: block; }
+.winBody { display: grid; grid-template-columns: 70px 1fr; gap: 8px; padding: 10px; min-height: 110px; }
+.winSide { border-radius: 8px; background: var(--side); }
+.winMain { display: flex; flex-direction: column; gap: 8px; }
+.winMain i { display: block; height: 22px; border-radius: 6px; background: var(--surf); }
+.winMain i:first-child { width: 50%; height: 14px; }
+
+/* Example lock-screen alerts. */
+.alert { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 14px; background: var(--surf2); }
+.alertIcon { width: 34px; height: 34px; flex: none; border-radius: 9px; background: #FFFFFF; box-shadow: inset 0 0 0 1px var(--sep); display: grid; place-items: center; padding: 4px; overflow: hidden; }
+.alertIcon img { width: 100%; height: auto; }
+.alertText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
+
+@media (max-width: 860px) {
+  .keyTop :global(.ax-btn), .url :global(.ax-btn) { min-height: 44px; }
+}

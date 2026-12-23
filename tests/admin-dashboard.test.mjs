@@ -82,8 +82,8 @@ test("work waiting uses the Orders page tab rules", () => {
     order({ id: "u1", paymentStatus: "pending", sinaliteReviewURL: "https://x", createdAt: at(1) }),
   ];
   const { todo } = summarizeDashboard({ orders, abandoned: 4, now: NOW, days: 30 });
-  // proofs: p1 (review link), p2 (has a proof status), p6 (artwork); not sent: p1, m1
-  assert.deepEqual(todo, { proofs: 3, toSinalite: 2, blanks: 2, apparelOpen: 3, abandoned: 4 });
+  // Submitted to SinaLite tab: p2, p6 (SinaLite order numbers); Pending tab: p1, p4 (in-house), m1.
+  assert.deepEqual(todo, { proofs: 2, toSinalite: 3, blanks: 2, apparelOpen: 3, abandoned: 4 });
 });
 
 test("calendar days never skip or repeat over a clock change", () => {
@@ -109,4 +109,15 @@ test("recent orders carry their Toronto day for Today/Yesterday", () => {
   const s = summarizeDashboard({ orders: [order({ id: "r", createdAt: new Date(NOW - 20 * 3600e3), totals: { discountedSubtotal: "5" } })], now: NOW, days: 7 });
   assert.equal(s.recent[0].day, s.yesterday);
   assert.equal(s.today, "2026-12-14");
+});
+
+test("abandoned checkouts are counted over the chosen range (7, 30 or 90 days)", () => {
+  const day = 86_400_000;
+  // Unfinished checkouts 1, 10, 40 and 100 days ago, and an unpaid order document 5 days ago.
+  const pending = [1, 10, 40, 100].map((n) => NOW - n * day);
+  const orders = [{ id: "u", paymentStatus: "pending", createdAt: new Date(NOW - 5 * day).toISOString(), items: [] }];
+  const count = (days) => summarizeDashboard({ orders, abandoned: pending, now: NOW, days }).todo.abandoned;
+  assert.equal(count(7), 2);
+  assert.equal(count(30), 3);
+  assert.equal(count(90), 4);
 });

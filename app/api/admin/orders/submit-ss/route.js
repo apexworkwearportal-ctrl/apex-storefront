@@ -259,7 +259,8 @@ export async function POST(req) {
     if (ssStoreMode() === "firestore") {
       for (const p of parts) {
         const ssOrder = p === parts[0] && extraRecord ? { ...shared, ...extraRecord } : { ...shared, lines: p.lines };
-        await adminDb.collection("orders").doc(p.order.id).update({ ssOrder, ssOrders: FieldValue.arrayUnion(ssOrder), updatedAt: new Date() });
+        // ssOrderNumbers: S&S's order numbers, so its invoices find these orders (app/api/admin/ss/invoices).
+        await adminDb.collection("orders").doc(p.order.id).update({ ssOrder, ssOrders: FieldValue.arrayUnion(ssOrder), ...(shared.orderNumbers.length ? { ssOrderNumbers: FieldValue.arrayUnion(...shared.orderNumbers) } : {}), updatedAt: new Date() });
       }
       saved = true;
     }

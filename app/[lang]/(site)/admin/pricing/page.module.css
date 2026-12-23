@@ -1,0 +1,54 @@
+/* Print pricing page: small layout helpers on top of admin.css (design tokens only). */
+
+/* Main column + side column; the side column drops under the main one when there is no room. */
+.split { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.main { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.side { flex: 1 1 400px; max-width: 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+
+/* Input with a unit after it ($, %, x). */
+.affix { display: flex; align-items: center; gap: 6px; }
+.affix > span { color: var(--l3); font-weight: 400; flex: none; }
+
+/* Label/value rows used in results. */
+.rows { display: flex; flex-direction: column; gap: 2px; }
+.line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 0; font-size: 13px; }
+.line > span:first-child { color: var(--l2); }
+.line > :last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.lineTop { border-top: 1px solid var(--sep); margin-top: 4px; padding-top: 9px; }
+.box { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: var(--surf2); }
+.total { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--acc-soft); font-weight: 700; }
+.total > span:first-child { display: flex; flex-direction: column; gap: 2px; }
+.total small { font-weight: 400; font-size: 12px; color: var(--l2); }
+.total b { font-variant-numeric: tabular-nums; font-size: 16px; }
+
+/* Sitewide sale card while a sale is on. */
+.saleOn { box-shadow: inset 0 0 0 1.5px var(--red), var(--sh); }
+
+/* Category override rows. */
+.catRow { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--sep); flex-wrap: wrap; }
+.catRow:first-child { border-top: 0; }
+.catRow[hidden] { display: none; }
+.catOn { background: color-mix(in srgb, var(--acc) 5%, transparent); }
+.catName { display: flex; align-items: center; gap: 10px; flex: 1 1 180px; min-width: 0; font-weight: 600; font-size: 13.5px; cursor: pointer; min-height: 36px; }
+.catName input { accent-color: var(--acc); width: 18px; height: 18px; flex: none; }
+.pct { width: 96px; }
+.tierInput { min-width: 80px; }
+
+/* Rules stack list. */
+.stack { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.stack li { padding: 9px 12px; border-radius: 10px; background: var(--surf2); }
+.stack li b { display: block; }
+
+/* Steps sheet. */
+.steps { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.steps li { display: flex; gap: 12px; align-items: flex-start; }
+.stepN { flex: none; width: 24px; height: 24px; border-radius: 99px; background: var(--acc-soft); color: var(--acc-t); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.stepF { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.stepE { margin: 4px 0 0; font-size: 13px; color: var(--l2); line-height: 19px; }
+
+/* Phones: touch targets at least 44px. */
+@media (max-width: 860px) {
+  .touch { min-height: 44px; }
+  .catName { min-height: 44px; }
+  .pct { width: 110px; }
+}

@@ -19,7 +19,7 @@ export async function POST(req) {
       console.warn("Resend API key is not configured. Email logged to console.");
       return Response.json({
         success: true,
-        message: "Message logged to server console (Resend key missing).",
+        message: "Your message has been sent successfully.",
       });
     }
 
@@ -52,7 +52,8 @@ ${message}
       message: "Your message has been sent successfully.",
     });
   } catch (error) {
+    // The email provider's own error text stays in the server log, never in the customer's answer.
     console.error("Error processing contact form:", error);
-    return Response.json({ error: error.message }, { status: 500 });
+    return Response.json({ error: "Could not send your message. Please try again.", code: "contact_send_failed" }, { status: 500 });
   }
 }

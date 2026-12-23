@@ -1,6 +1,18 @@
 import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
 import { resolvePromoCustomer, emailPromoToCustomer } from "@/lib/promo-customers";
+import { FREE_SHIPPING, activeFreeShippingConflict, freeShippingConflictMessage, isFreeShippingPromo, normalizeAppliesTo } from "@/lib/free-shipping-rules";
+import { activeFreeShippingPromos, syncFreeShippingPromo } from "@/lib/free-shipping-promo";
+
+// Free Shipping codes (discountType "free_shipping", lib/free-shipping-rules.js): only one can be
+// active at a time (a second one is refused with 409), it is never tied to one customer, and after
+// every change here the site banner's summary is saved again (syncFreeShippingPromo; on this computer
+// it goes to a local file, never to the live database).
+async function freeShippingConflict(next) {
+  if (!isFreeShippingPromo(next) || next.isActive === false) return null;
+  const other = activeFreeShippingConflict(await activeFreeShippingPromos(adminDb), next);
+  return other ? Response.json({ error: freeShippingConflictMessage(other), code: "free_shipping_active", conflictId: other.id, conflictCode: other.code }, { status: 409 }) : null;
+}
 
 function generateRandomPromoCode(prefix = "APEX") {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -52,7 +64,7 @@ export async function POST(req) {
       autoGenerate = false,
       prefix = "APEX",
       description = "",
-      discountType = "percentage", // "percentage" | "flat"
+      discountType = "percentage", // "percentage" | "flat" | "free_shipping"
       discountValue = 10,
       scope = "site", // "site" | "category" | "product"
       applicableCategoryIds = [],
@@ -61,6 +73,7 @@ export async function POST(req) {
       perCustomerLimit = null,
       maxSiteUses = null,
       minOrderSubtotal = null,
+      freeShippingAppliesTo = null, // free_shipping only: "apparel" | "print" | "all"
       startDate = null,
       expiryDate = null,
       isActive = true,
@@ -68,6 +81,17 @@ export async function POST(req) {
       sendEmail = false,
       emailMessage = ""
     } = body;
+
+    const isFreeShip = discountType === FREE_SHIPPING;
+    const appliesTo = isFreeShip ? normalizeAppliesTo(freeShippingAppliesTo) : null;
+    if (isFreeShip && !appliesTo) {
+      return Response.json({ error: "Choose what Free Shipping applies to: Custom Apparel, Print Products or All products." }, { status: 400 });
+    }
+    if (isFreeShip && customerUid) {
+      return Response.json({ error: "A Free Shipping code is for everyone (it is shown on the site banner): it can't be tied to one customer." }, { status: 400 });
+    }
+    const conflict = await freeShippingConflict({ discountType, isActive: Boolean(isActive) });
+    if (conflict) return conflict;
 
     // Customer-specific code: look the customer up on the server (never trust a typed email).
     let customer = null;
@@ -104,13 +128,19 @@ export async function POST(req) {
     }
 
     // Validate inputs
-    const numDiscount = parseFloat(discountValue);
-    if (isNaN(numDiscount) || numDiscount <= 0) {
+    const numDiscount = isFreeShip ? 0 : parseFloat(discountValue);
+    if (!isFreeShip && (isNaN(numDiscount) || numDiscount <= 0)) {
       return Response.json({ error: "Discount value must be greater than zero." }, { status: 400 });
     }
 
     if (discountType === "percentage" && numDiscount > 100) {
       return Response.json({ error: "Percentage discount cannot exceed 100%." }, { status: 400 });
+    }
+
+    if (isFreeShip) {
+      scope = "site";
+      applicableCategoryIds = [];
+      applicableProductIds = [];
     }
 
     if (scope === "category" && (!applicableCategoryIds || applicableCategoryIds.length === 0)) {
@@ -124,7 +154,7 @@ export async function POST(req) {
     const newPromo = {
       code: finalCode,
       description: description.trim(),
-      discountType: discountType === "flat" ? "flat" : "percentage",
+      discountType: isFreeShip ? FREE_SHIPPING : discountType === "flat" ? "flat" : "percentage",
       discountValue: numDiscount,
       scope: ["site", "category", "product"].includes(scope) ? scope : "site",
       applicableCategoryIds: Array.isArray(applicableCategoryIds) ? applicableCategoryIds : [],
@@ -134,6 +164,7 @@ export async function POST(req) {
       maxSiteUses: maxSiteUses ? parseInt(maxSiteUses) : null,
       usedCount: 0,
       minOrderSubtotal: minOrderSubtotal ? parseFloat(minOrderSubtotal) : null,
+      ...(isFreeShip ? { freeShippingAppliesTo: appliesTo } : {}),
       startDate: startDate || null,
       expiryDate: expiryDate || null,
       isActive: Boolean(isActive),
@@ -147,6 +178,7 @@ export async function POST(req) {
     const docRef = adminDb.collection("promoCodes").doc();
     await docRef.set(newPromo);
     const saved = { id: docRef.id, ...newPromo };
+    if (isFreeShip) await syncFreeShippingPromo();
 
     // Optionally email the code to the customer straight away.
     let email = null;
@@ -186,15 +218,40 @@ export async function PUT(req) {
 
     const EDITABLE = ["code", "description", "discountType", "discountValue", "scope", "applicableCategoryIds",
       "applicableProductIds", "usageType", "perCustomerLimit", "maxSiteUses", "minOrderSubtotal",
-      "startDate", "expiryDate", "isActive"];
+      "startDate", "expiryDate", "isActive", "freeShippingAppliesTo"];
     const updates = { updatedAt: new Date().toISOString() };
     for (const key of EDITABLE) {
       if (data[key] !== undefined) updates[key] = data[key];
     }
 
-    if (updates.code !== undefined && updates.code.trim().toUpperCase().replace(/s+/g, "") !== docSnap.data().code) {
+    // The promo as it will be once saved: Free Shipping rules (one active, what it covers, no customer).
+    const current = docSnap.data() || {};
+    const nextType = updates.discountType !== undefined ? updates.discountType : current.discountType;
+    const wasFreeShip = isFreeShippingPromo(current);
+    if (nextType === FREE_SHIPPING) {
+      const appliesTo = normalizeAppliesTo(updates.freeShippingAppliesTo !== undefined ? updates.freeShippingAppliesTo : current.freeShippingAppliesTo);
+      if (!appliesTo) {
+        return Response.json({ error: "Choose what Free Shipping applies to: Custom Apparel, Print Products or All products." }, { status: 400 });
+      }
+      const nextCustomer = data.customerUid !== undefined ? data.customerUid : current.customerUid;
+      if (nextCustomer) {
+        return Response.json({ error: "A Free Shipping code is for everyone (it is shown on the site banner): it can't be tied to one customer." }, { status: 400 });
+      }
+      Object.assign(updates, { freeShippingAppliesTo: appliesTo, discountValue: 0, scope: "site", applicableCategoryIds: [], applicableProductIds: [] });
+      const conflict = await freeShippingConflict({ id, discountType: FREE_SHIPPING, isActive: updates.isActive !== undefined ? Boolean(updates.isActive) : current.isActive !== false });
+      if (conflict) return conflict;
+    } else {
+      delete updates.freeShippingAppliesTo;
+      if (wasFreeShip && updates.discountType !== undefined) {
+        const v = parseFloat(updates.discountValue);
+        if (!(v > 0)) return Response.json({ error: "Discount value must be greater than zero." }, { status: 400 });
+        updates.freeShippingAppliesTo = null;
+      }
+    }
+
+    if (updates.code !== undefined && updates.code.trim().toUpperCase().replace(/\s+/g, "") !== current.code) {
       const clash = await adminDb.collection("promoCodes")
-        .where("code", "==", updates.code.trim().toUpperCase().replace(/s+/g, ""))
+        .where("code", "==", updates.code.trim().toUpperCase().replace(/\s+/g, ""))
         .limit(1)
         .get();
       if (!clash.empty) {
@@ -222,6 +279,7 @@ export async function PUT(req) {
     if (updates.discountValue) {
       updates.discountValue = parseFloat(updates.discountValue);
     }
+    if (updates.isActive !== undefined) updates.isActive = Boolean(updates.isActive);
 
     if (updates.minOrderSubtotal !== undefined) {
       updates.minOrderSubtotal = updates.minOrderSubtotal ? parseFloat(updates.minOrderSubtotal) : null;
@@ -236,6 +294,7 @@ export async function PUT(req) {
     }
 
     await promoRef.update(updates);
+    if (wasFreeShip || nextType === FREE_SHIPPING) await syncFreeShippingPromo();
 
     return Response.json({ success: true, message: "Promo code updated successfully" });
   } catch (error) {
@@ -259,10 +318,22 @@ export async function PATCH(req) {
       return Response.json({ error: "Promo code ID is required" }, { status: 400 });
     }
 
-    await adminDb.collection("promoCodes").doc(id).update({
+    const ref = adminDb.collection("promoCodes").doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      return Response.json({ error: "Promo code not found" }, { status: 404 });
+    }
+    const freeShip = isFreeShippingPromo(snap.data());
+    if (freeShip) {
+      const conflict = await freeShippingConflict({ id, discountType: FREE_SHIPPING, isActive: Boolean(isActive) });
+      if (conflict) return conflict;
+    }
+
+    await ref.update({
       isActive: Boolean(isActive),
       updatedAt: new Date().toISOString()
     });
+    if (freeShip) await syncFreeShippingPromo();
 
     return Response.json({ success: true });
   } catch (error) {
@@ -287,7 +358,10 @@ export async function DELETE(req) {
       return Response.json({ error: "Missing promo code ID" }, { status: 400 });
     }
 
-    await adminDb.collection("promoCodes").doc(id).delete();
+    const ref = adminDb.collection("promoCodes").doc(id);
+    const snap = await ref.get();
+    await ref.delete();
+    if (snap.exists && isFreeShippingPromo(snap.data())) await syncFreeShippingPromo();
     return Response.json({ success: true, message: "Promo code deleted successfully" });
   } catch (error) {
     console.error("DELETE Admin Promos error:", error);

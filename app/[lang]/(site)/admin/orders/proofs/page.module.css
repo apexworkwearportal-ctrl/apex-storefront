@@ -1,0 +1,17 @@
+/* Artwork proofs (ProofReview.html, M-ProofReview.html): extras on the shared ax- kit (tokens only). */
+.card { display: flex; flex-direction: column; gap: 12px; }
+.body { display: flex; gap: 16px; flex-wrap: wrap; }
+.thumb { width: 160px; height: 120px; flex: none; text-decoration: none; }
+.info { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 6px; }
+.head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.file { font-size: 12.5px; overflow-wrap: anywhere; }
+.issue { font-size: 12.5px; display: flex; gap: 8px; color: var(--orange); }
+.issue svg { flex: none; margin-top: 2px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+@media (max-width: 860px) {
+  .thumb { width: 100%; height: 96px; }
+  .info { min-width: 0; }
+  .actions { flex-direction: column; align-items: stretch; }
+  .actions > * { width: 100%; min-height: 44px; }
+}

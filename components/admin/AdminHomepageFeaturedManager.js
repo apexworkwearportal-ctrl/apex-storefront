@@ -3,19 +3,9 @@
 import { useEffect, useState } from "react";
 import { db } from "@/lib/firebase";
 import { collection, getDocs } from "firebase/firestore";
-import { 
-  Sparkles, 
-  Save, 
-  RefreshCw, 
-  Plus, 
-  Trash2, 
-  ArrowUp, 
-  ArrowDown, 
-  ExternalLink,
-  CheckCircle2, 
-  AlertCircle,
-  Image as ImageIcon
-} from "lucide-react";
+import { Save, Plus, Trash2, ArrowUp, ArrowDown } from "lucide-react";
+import { PageHeader, Card, CardHead, Button, Pill, Label, Input, Select, Note, Empty, SkeletonCard, useConfirm } from "@/components/admin/ui";
+import s from "./AdminHomepageFeaturedManager.module.css";
 import { adminFetch } from "@/lib/admin-fetch";
 
 const DEFAULT_BADGES = [
@@ -35,6 +25,7 @@ export default function AdminHomepageFeaturedManager({ categories = [] }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState({ type: "", text: "" });
+  const confirm = useConfirm();
 
   const loadData = async () => {
     setLoading(true);
@@ -182,169 +173,79 @@ export default function AdminHomepageFeaturedManager({ categories = [] }) {
     setItems(prev => prev.filter((_, idx) => idx !== index));
   };
 
+  // Saving replaces the live home page grid, so confirm first (design: Homepage.html).
+  const requestSave = async () => {
+    const ok = await confirm({
+      title: "Save the homepage products to the live store?",
+      body: `The Featured products and best sellers grid on the home page will show these ${items.length} cards straight away.`,
+      confirmLabel: "Save to live store",
+    });
+    if (ok) handleSave();
+  };
+
+  const header = (
+    <PageHeader
+      title="Homepage products"
+      subtitle="The spotlight cards in the Featured products and best sellers grid on the home page (6–8 work best)."
+      actions={<>
+        <Button variant="ghost" icon={Plus} onClick={handleAddItem} disabled={loading}>Add product card</Button>
+        <Button variant="primary" icon={Save} onClick={requestSave} loading={saving} disabled={loading}>
+          {saving ? "Saving..." : "Save homepage…"}
+        </Button>
+      </>}
+    />
+  );
+
   if (loading) {
     return (
-      <div style={{ padding: "3rem", textAlign: "center", color: "hsl(var(--muted-hsl))" }}>
-        <RefreshCw size={24} className="animate-spin" style={{ margin: "0 auto 1rem" }} />
-        <p>Loading homepage products configuration...</p>
-      </div>
+      <>
+        {header}
+        <Card><div className="ax-card-body"><span className="ax-ter ax-small">Loading homepage products configuration...</span></div></Card>
+        <SkeletonCard rows={5} />
+      </>
     );
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-      {/* Top Banner & Actions */}
-      <div style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        flexWrap: "wrap",
-        gap: "1rem",
-        backgroundColor: "hsl(var(--card-hsl))",
-        padding: "1.25rem 1.5rem",
-        borderRadius: "var(--radius-lg, 12px)",
-        border: "1px solid hsl(var(--border-hsl))"
-      }}>
-        <div>
-          <h2 style={{ fontSize: "1.25rem", fontWeight: 800, margin: 0, display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <Sparkles size={20} style={{ color: "#F59E0B" }} /> Homepage Featured Products
-          </h2>
-          <p style={{ fontSize: "0.85rem", color: "hsl(var(--muted-hsl))", margin: "0.25rem 0 0" }}>
-            Configure the 6–8 spotlight products displayed in the &quot;Featured Products &amp; Best Sellers&quot; grid on the homepage.
-          </p>
-        </div>
-
-        <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
-          <button
-            type="button"
-            onClick={handleAddItem}
-            className="btn btn-outline"
-            style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontSize: "0.85rem", padding: "0.5rem 0.9rem" }}
-          >
-            <Plus size={16} /> Add Product Card
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="btn btn-primary"
-            style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontSize: "0.85rem", padding: "0.5rem 1.25rem", fontWeight: 700 }}
-          >
-            <Save size={16} /> {saving ? "Saving..." : "Save Homepage Products"}
-          </button>
-        </div>
-      </div>
+    <>
+      {header}
 
       {statusMsg.text && (
-        <div style={{
-          padding: "0.85rem 1.25rem",
-          borderRadius: "8px",
-          display: "flex",
-          alignItems: "center",
-          gap: "0.6rem",
-          fontWeight: 600,
-          fontSize: "0.9rem",
-          backgroundColor: statusMsg.type === "success" ? "#D1FAE5" : "#FEE2E2",
-          color: statusMsg.type === "success" ? "#065F46" : "#991B1B",
-          border: `1px solid ${statusMsg.type === "success" ? "#A7F3D0" : "#FCA5A5"}`
-        }}>
-          {statusMsg.type === "success" ? <CheckCircle2 size={18} /> : <AlertCircle size={18} />}
-          {statusMsg.text}
-        </div>
+        <Note tone={statusMsg.type === "success" ? "ok" : "bad"}>{statusMsg.text}</Note>
       )}
 
-      {/* Grid of Product Cards */}
-      <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-        {items.map((item, idx) => (
-          <div
-            key={item.id || idx}
-            style={{
-              backgroundColor: "hsl(var(--card-hsl))",
-              border: "1px solid hsl(var(--border-hsl))",
-              borderRadius: "10px",
-              padding: "1.25rem",
-              display: "flex",
-              flexDirection: "column",
-              gap: "1rem",
-              boxShadow: "0 1px 3px rgba(0,0,0,0.03)"
-            }}
-          >
-            {/* Card Header Bar */}
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid hsl(var(--border-hsl))", paddingBottom: "0.75rem", flexWrap: "wrap", gap: "0.5rem" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
-                <span style={{
-                  backgroundColor: "hsl(var(--secondary-hsl))",
-                  fontWeight: 800,
-                  fontSize: "0.8rem",
-                  padding: "0.2rem 0.55rem",
-                  borderRadius: "6px"
-                }}>
-                  #{idx + 1}
-                </span>
+      {items.length === 0 && (
+        <Card><Empty icon={Plus} title="No product cards">Add a product card to fill the home page grid.</Empty></Card>
+      )}
 
-                <span style={{ fontWeight: 800, fontSize: "1rem" }}>
-                  {item.name}
-                </span>
-
-                {item.badge && (
-                  <span style={{
-                    backgroundColor: "#FEF3C7",
-                    color: "#92400E",
-                    fontWeight: 800,
-                    fontSize: "0.7rem",
-                    padding: "0.15rem 0.45rem",
-                    borderRadius: "4px",
-                    textTransform: "uppercase"
-                  }}>
-                    {item.badge}
-                  </span>
-                )}
-              </div>
-
-              <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
-                <button
-                  type="button"
-                  onClick={() => handleMove(idx, -1)}
-                  disabled={idx === 0}
-                  className="btn btn-outline"
-                  style={{ padding: "0.3rem 0.5rem", opacity: idx === 0 ? 0.4 : 1 }}
-                  title="Move Up"
-                >
-                  <ArrowUp size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleMove(idx, 1)}
-                  disabled={idx === items.length - 1}
-                  className="btn btn-outline"
-                  style={{ padding: "0.3rem 0.5rem", opacity: idx === items.length - 1 ? 0.4 : 1 }}
-                  title="Move Down"
-                >
-                  <ArrowDown size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRemove(idx)}
-                  className="btn btn-outline"
-                  style={{ padding: "0.3rem 0.5rem", color: "#EF4444", borderColor: "#FCA5A5" }}
-                  title="Remove"
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
+      {items.map((item, idx) => (
+        <Card key={item.id || idx} className={`ax-rise d${Math.min(6, idx + 1)}`}>
+          <CardHead
+            title={<span className={s.cardTitle}>
+              <span className={`${s.num} ax-num`}>#{idx + 1}</span>
+              <b className={s.name}>{item.name}</b>
+              {item.badge && <Pill tone="prod" dot={false}>{item.badge}</Pill>}
+            </span>}
+            right={<span className="ax-row" style={{ gap: 4 }}>
+              <Button variant="plain" size="sm" icon={ArrowUp} onClick={() => handleMove(idx, -1)} disabled={idx === 0} title="Move Up" aria-label={`Move card ${idx + 1} up`} />
+              <Button variant="plain" size="sm" icon={ArrowDown} onClick={() => handleMove(idx, 1)} disabled={idx === items.length - 1} title="Move Down" aria-label={`Move card ${idx + 1} down`} />
+              <Button variant="plain" size="sm" icon={Trash2} className="ax-bad" onClick={() => handleRemove(idx)} title="Remove" aria-label={`Remove card ${idx + 1}`} />
+            </span>}
+          />
+          <div className={`ax-card-body ${s.body}`}>
+            <div className={s.preview}>
+              {item.image ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={item.image} alt="Thumbnail" loading="lazy" />
+              ) : (
+                <span className="ax-ter ax-small">No image</span>
+              )}
             </div>
-
-            {/* Form Fields */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem" }}>
-              {/* Quick Select from existing catalog */}
-              <div>
-                <label className="label" style={{ fontSize: "0.78rem" }}>Sync from Catalog Product</label>
-                <select
-                  className="input"
+            <div className={s.fields}>
+              <Label label="Sync from catalog product" className={s.wide}>
+                <Select
                   value={availableProducts.some(p => p.id === item.id) ? item.id : ""}
                   onChange={(e) => handleSelectProduct(idx, e.target.value)}
-                  style={{ fontSize: "0.85rem", padding: "0.45rem" }}
                 >
                   <option value="">-- Choose Existing Product --</option>
                   {availableProducts.map(p => (
@@ -352,100 +253,32 @@ export default function AdminHomepageFeaturedManager({ categories = [] }) {
                       [{p.isApparel ? "Apparel" : "Print"}] {p.name}
                     </option>
                   ))}
-                </select>
-              </div>
-
-              {/* Display Title */}
-              <div>
-                <label className="label" style={{ fontSize: "0.78rem" }}>Display Title</label>
-                <input
-                  type="text"
-                  className="input"
-                  value={item.name}
-                  onChange={(e) => handleFieldChange(idx, "name", e.target.value)}
-                  placeholder="e.g. Standard Business Cards"
-                  style={{ fontSize: "0.85rem" }}
-                />
-              </div>
-
-              {/* Category Label */}
-              <div>
-                <label className="label" style={{ fontSize: "0.78rem" }}>Category Subtitle</label>
-                <input
-                  type="text"
-                  className="input"
-                  value={item.category || ""}
-                  onChange={(e) => handleFieldChange(idx, "category", e.target.value)}
-                  placeholder="e.g. Business Cards"
-                  style={{ fontSize: "0.85rem" }}
-                />
-              </div>
-
-              {/* Badge */}
-              <div>
-                <label className="label" style={{ fontSize: "0.78rem" }}>Card Badge</label>
-                <input
-                  type="text"
-                  className="input"
-                  value={item.badge || ""}
-                  onChange={(e) => handleFieldChange(idx, "badge", e.target.value)}
-                  placeholder="e.g. Best Seller"
-                  style={{ fontSize: "0.85rem" }}
-                />
-              </div>
-
-              {/* Price text */}
-              <div>
-                <label className="label" style={{ fontSize: "0.78rem" }}>Starting Price (or auto)</label>
-                <input
-                  type="text"
-                  className="input"
-                  value={item.price || ""}
-                  onChange={(e) => handleFieldChange(idx, "price", e.target.value)}
-                  placeholder="e.g. $14.99 or leave blank"
-                  style={{ fontSize: "0.85rem" }}
-                />
-              </div>
-
-              {/* Product link URL */}
-              <div>
-                <label className="label" style={{ fontSize: "0.78rem" }}>Destination URL</label>
-                <input
-                  type="text"
-                  className="input"
-                  value={item.href || ""}
-                  onChange={(e) => handleFieldChange(idx, "href", e.target.value)}
-                  placeholder="e.g. /products/123 or /apparel/456"
-                  style={{ fontSize: "0.85rem" }}
-                />
-              </div>
-
-              {/* Image URL */}
-              <div style={{ gridColumn: "1 / -1" }}>
-                <label className="label" style={{ fontSize: "0.78rem" }}>Product Image URL</label>
-                <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
-                  <input
-                    type="text"
-                    className="input"
-                    value={item.image || ""}
-                    onChange={(e) => handleFieldChange(idx, "image", e.target.value)}
-                    placeholder="https://..."
-                    style={{ fontSize: "0.85rem", flex: 1 }}
-                  />
-                  {item.image && (
-                    <img
-                      src={item.image}
-                      alt="Thumbnail"
-                      style={{ width: "40px", height: "40px", objectFit: "contain", borderRadius: "4px", border: "1px solid hsl(var(--border-hsl))", backgroundColor: "white" }}
-                    />
-                  )}
-                </div>
-              </div>
+                </Select>
+              </Label>
+              <Label label="Display title">
+                <Input type="text" value={item.name} onChange={(e) => handleFieldChange(idx, "name", e.target.value)} placeholder="e.g. Standard Business Cards" />
+              </Label>
+              <Label label="Card badge">
+                <Input type="text" value={item.badge || ""} onChange={(e) => handleFieldChange(idx, "badge", e.target.value)} placeholder="e.g. Best Seller" />
+              </Label>
+              <Label label="Category subtitle">
+                <Input type="text" value={item.category || ""} onChange={(e) => handleFieldChange(idx, "category", e.target.value)} placeholder="e.g. Business Cards" />
+              </Label>
+              <Label label="Starting price (or auto)">
+                <Input type="text" value={item.price || ""} onChange={(e) => handleFieldChange(idx, "price", e.target.value)} placeholder="e.g. $14.99 or leave blank" />
+              </Label>
+              <Label label="Destination URL">
+                <Input type="text" value={item.href || ""} onChange={(e) => handleFieldChange(idx, "href", e.target.value)} placeholder="e.g. /products/123 or /apparel/456" />
+              </Label>
+              <Label label="Product image URL">
+                <Input type="text" value={item.image || ""} onChange={(e) => handleFieldChange(idx, "image", e.target.value)} placeholder="https://..." />
+              </Label>
             </div>
           </div>
-        ))}
-      </div>
-    </div>
+        </Card>
+      ))}
+
+      <Note tone="info">Choosing a catalog product fills in the title, category, starting price, image and link; you can still edit each field. Nothing changes on the home page until you save.</Note>
+    </>
   );
 }
-

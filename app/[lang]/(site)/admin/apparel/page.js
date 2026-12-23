@@ -3,17 +3,20 @@
 import { useEffect, useState, Suspense } from "react";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, updateDoc, setDoc, doc, deleteDoc } from "firebase/firestore";
-import { AlertCircle, Eye, EyeOff, Search, Edit3, CheckCircle2, Download, Plus, Filter, X, Table, Settings, RefreshCw, Trash2, Sparkles, Shirt, Ruler } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Edit3, Eye, EyeOff, Plus, Search, Shirt, Sparkles, Store, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams, useRouter } from "next/navigation";
 import { adminFetch } from "@/lib/admin-fetch";
 import TaxonomySelect from "@/components/admin/TaxonomySelect";
 import { apparelCategoryPaths, parseTaxonomyKey, pathWithin, taxonomyLabel } from "@/lib/apparel-taxonomy";
+import { Button, Card, Empty, PageHeader, Pill, Skeleton, SkeletonPage, Stat, Table, useConfirm } from "@/components/admin/ui";
+import styles from "./page.module.css";
+
+// Client paging only (the whole catalog is still loaded, searched and exported as before).
+const PAGE_SIZE = 25;
 
 function ApparelCatalogContent() {
-  const searchParams = useSearchParams();
-  const router = useRouter();
-
+  const confirm = useConfirm();
+  const [page, setPage] = useState(1);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -104,7 +107,7 @@ function ApparelCatalogContent() {
   };
 
   const handleDeleteApparelProduct = async (productId, productName) => {
-    if (!confirm(`Are you sure you want to delete apparel product "${productName}"? This action cannot be undone.`)) {
+    if (!(await confirm({ title: "Delete apparel product?", body: `Are you sure you want to delete apparel product "${productName}"? This action cannot be undone.`, confirmLabel: "Delete product", danger: true }))) {
       return;
     }
     try {
@@ -126,7 +129,7 @@ function ApparelCatalogContent() {
 
   // Seed standard apparel starter items if collection is empty
   const handleSeedApparelSamples = async () => {
-    if (!confirm("This will seed standard apparel items (Hoodie, T-Shirt, Polo, Jacket, Cap) into the apparel_products collection. Proceed?")) {
+    if (!(await confirm({ title: "Seed sample apparel?", body: "This will seed standard apparel items (Hoodie, T-Shirt, Polo, Jacket, Cap) into the apparel_products collection. Proceed?", confirmLabel: "Seed samples" }))) {
       return;
     }
     setSeeding(true);
@@ -318,298 +321,188 @@ function ApparelCatalogContent() {
     return nameMatch && catMatch;
   });
 
+  const visibleCount = products.filter((p) => p.isVisible).length;
+  const frontCalibratedCount = products.filter((p) => p.garmentViews?.front?.calibration?.isCalibrated).length;
+  const pageCount = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageRows = filteredProducts.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
   return (
-    <div>
-      {/* Top Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem", flexWrap: "wrap", gap: "1rem" }}>
-        <div>
-          <span style={{ fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", color: "hsl(var(--accent-hsl))", letterSpacing: "0.05em", display: "block", marginBottom: "0.25rem" }}>
-            Dedicated Apparel Module
-          </span>
-          <h1 style={{ fontSize: "2rem", fontWeight: 900, marginBottom: "0.25rem", color: "hsl(var(--primary-hsl))", letterSpacing: "-0.02em" }}>
-            Apparel & Garments Catalog
-          </h1>
-          <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.95rem", fontWeight: 500 }}>
-            Manage custom apparel products, garment views, calibration print boundaries, sizing matrices, and decoration settings.
-          </p>
-        </div>
-        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-          <Link href="/admin/apparel/new" className="btn btn-primary" style={{ padding: "0.6rem 1.25rem", fontSize: "0.85rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <Plus size={16} /> Add Apparel Product
-          </Link>
-          <button onClick={handleExport} className="btn btn-outline" style={{ padding: "0.6rem 1.25rem", fontSize: "0.85rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <Download size={16} /> Export
-          </button>
+    <>
+      <PageHeader
+        title="Apparel products"
+        subtitle="Garments set up by hand in the Apparel catalog. Most apparel comes from S&S."
+        actions={<>
+          <Button variant="ghost" icon={Download} onClick={handleExport}>Export</Button>
           {products.length === 0 && (
-            <button 
-              onClick={handleSeedApparelSamples} 
-              disabled={seeding}
-              className="btn btn-outline" 
-              style={{ padding: "0.6rem 1.25rem", fontSize: "0.85rem", display: "inline-flex", alignItems: "center", gap: "0.5rem" }}
-            >
-              <Sparkles size={16} /> {seeding ? "Seeding..." : "Seed Sample Apparel"}
-            </button>
+            <Button variant="ghost" icon={Sparkles} onClick={handleSeedApparelSamples} disabled={seeding}>
+              {seeding ? "Seeding..." : "Seed Sample Apparel…"}
+            </Button>
           )}
-        </div>
+          <Button variant="ghost" icon={Store} href="/admin/apparel/ss?tab=browse">Browse S&amp;S</Button>
+          <Button variant="primary" icon={Plus} href="/admin/apparel/new">Add apparel product</Button>
+        </>}
+      />
+
+      <div className="ax-grid3">
+        <Stat className="d1" label="Hand-made products" value={loading ? "—" : products.length} foot="Apparel catalog" />
+        <Stat className="d2" label="Visible in shop" value={loading ? "—" : visibleCount} foot={loading ? "" : `${products.length - visibleCount} hidden`} />
+        <Stat className="d3" label="Calibrated" value={loading ? "—" : `${frontCalibratedCount} of ${products.length}`} foot="Front view calibrated · needed for true-size logos" />
       </div>
 
-      {/* Filter Toolbar */}
-      <div className="card" style={{ padding: "1rem 1.25rem", marginBottom: "2rem", display: "flex", flexWrap: "wrap", gap: "1rem", alignItems: "center", border: "1px solid hsl(var(--border-hsl))" }}>
-        {/* Search */}
-        <div style={{ position: "relative", flex: 1, minWidth: "260px" }}>
-          <input
-            className="input"
-            placeholder="Search apparel by name, SKU, descriptions, or ID..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{ paddingLeft: "2.5rem" }}
-          />
-          <Search size={18} style={{
-            position: "absolute",
-            left: "0.85rem",
-            top: "50%",
-            transform: "translateY(-50%)",
-            color: "hsl(var(--foreground-hsl) / 0.4)"
-          }} />
-        </div>
-
-        {/* Category select */}
-        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          <Filter size={16} style={{ color: "hsl(var(--muted-hsl))" }} />
+      <Card className="ax-rise d3">
+        <div className={styles.toolbar}>
+          <label className={`ax-field ${styles.search}`}>
+            <Search size={15} aria-hidden="true" />
+            <input
+              placeholder="Search apparel by name, SKU, descriptions, or ID..."
+              value={searchQuery}
+              onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
+              aria-label="Search apparel"
+            />
+          </label>
           <TaxonomySelect
+            className="ax-select"
+            aria-label="Category filter"
             value={filterCategory}
-            onChange={setFilterCategory}
+            onChange={(v) => { setFilterCategory(v); setPage(1); }}
             leading={[{ value: "all", label: "All Categories" }]}
-            style={{ width: "240px" }}
+            style={{ width: 240, maxWidth: "100%" }}
           />
         </div>
-      </div>
 
-      {/* Main product table */}
-      {loading ? (
-        <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "300px", color: "hsl(var(--muted-hsl))" }}>
-          Loading apparel catalog...
-        </div>
-      ) : filteredProducts.length === 0 ? (
-        <div className="card" style={{ textAlign: "center", padding: "4rem", color: "hsl(var(--muted-hsl))", border: "1px solid hsl(var(--border-hsl))" }}>
-          <Shirt size={48} style={{ strokeWidth: 1.5, marginBottom: "1rem", color: "hsl(var(--accent-hsl))", display: "inline-block" }} />
-          <p style={{ fontSize: "1.1rem", fontWeight: 700, marginBottom: "0.5rem", color: "hsl(var(--foreground-hsl))" }}>
-            No apparel products found.
-          </p>
-          <p style={{ fontSize: "0.875rem", marginBottom: "1.5rem" }}>
-            Get started by creating a new apparel product or generating starter sample items.
-          </p>
-          <div style={{ display: "flex", justifyContent: "center", gap: "1rem", flexWrap: "wrap" }}>
-            <Link href="/admin/apparel/new" className="btn btn-primary" style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
-              <Plus size={16} /> Create New Apparel Product
-            </Link>
-            <button onClick={handleSeedApparelSamples} disabled={seeding} className="btn btn-outline" style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
-              <Sparkles size={16} /> {seeding ? "Seeding Samples..." : "Seed Starter Apparel Items"}
-            </button>
+        {loading ? (
+          <div className={styles.pad}>
+            {Array.from({ length: 5 }, (_, i) => <Skeleton key={i} h={44} style={{ marginBottom: 10 }} />)}
+            <span className="ax-sr">Loading apparel catalog...</span>
           </div>
-        </div>
-      ) : (
-        <div className="card" style={{ padding: 0, overflowX: "auto", border: "1px solid hsl(var(--border-hsl))" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "0.95rem" }}>
-            <thead>
-              <tr style={{ borderBottom: "1px solid hsl(var(--border-hsl))", backgroundColor: "hsl(var(--secondary-hsl) / 0.2)" }}>
-                <th style={{ padding: "1rem 1.5rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>APPAREL PRODUCT</th>
-                <th style={{ padding: "1rem 1.5rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>GARMENT VIEWS & CALIBRATION</th>
-                <th style={{ padding: "1rem 1.5rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>SIZING & OPTIONS</th>
-                <th style={{ padding: "1rem 1.5rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>CATEGORY</th>
-                <th style={{ padding: "1rem 1.5rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>BASE PRICE</th>
-                <th style={{ padding: "1rem 1.5rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>MOQ</th>
-                <th style={{ padding: "1rem 1.5rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>VISIBILITY</th>
-                <th style={{ padding: "1rem 1.5rem", fontWeight: 700, color: "hsl(var(--muted-hsl))" }}>ACTIONS</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredProducts.map(product => {
+        ) : filteredProducts.length === 0 ? (
+          <Empty
+            icon={Shirt}
+            title="No apparel products found."
+            action={
+              <div className="ax-row" style={{ justifyContent: "center", marginTop: 6 }}>
+                <Button variant="primary" icon={Plus} href="/admin/apparel/new">Add apparel product</Button>
+                <Button variant="ghost" icon={Sparkles} onClick={handleSeedApparelSamples} disabled={seeding}>
+                  {seeding ? "Seeding Samples..." : "Seed Starter Apparel Items…"}
+                </Button>
+              </div>
+            }
+          >
+            Get started by creating a new apparel product or generating starter sample items.
+          </Empty>
+        ) : (
+          <>
+            <Table head={["Product", "Calibration", "Sizes & options", "Category", "Base price", "Min order", "Shop", { label: "Actions", right: true }]}>
+              {pageRows.map(product => {
                 const displayCategory = taxonomyLabel(apparelCategoryPaths(product)[0]) || "Uncategorized";
                 const isFrontCalibrated = product.garmentViews?.front?.calibration?.isCalibrated;
                 const isBackCalibrated = product.garmentViews?.back?.calibration?.isCalibrated;
 
                 return (
-                  <tr key={product.id} className="table-row" style={{ borderBottom: "1px solid hsl(var(--border-hsl))", transition: "background 0.2s ease" }}>
-                    {/* Product Info & Thumb */}
-                    <td style={{ padding: "1.25rem 1.5rem", minWidth: "240px" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                  <tr key={product.id}>
+                    <td data-label="Product">
+                      <Link href={`/admin/apparel/${product.id}`} className={styles.prod}>
                         {product.images?.[0] ? (
-                          <img
-                            src={product.images[0]}
-                            alt={product.name}
-                            style={{ width: "42px", height: "42px", objectFit: "cover", borderRadius: "6px", border: "1px solid hsl(var(--border-hsl))" }}
-                          />
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={product.images[0]} alt={product.name} className={styles.thumb} />
                         ) : (
-                          <div style={{ width: "42px", height: "42px", borderRadius: "6px", backgroundColor: "hsl(var(--secondary-hsl))", display: "flex", alignItems: "center", justifyContent: "center", color: "hsl(var(--muted-hsl))" }}>
-                            <Shirt size={20} />
-                          </div>
+                          <span className={`ax-mock ${styles.thumb}`}><Shirt size={19} aria-hidden="true" /></span>
                         )}
-                        <div>
-                          <p style={{ fontWeight: 800, color: "hsl(var(--foreground-hsl))", margin: 0, fontSize: "0.95rem" }}>
-                            {product.name}
-                          </p>
-                          <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", marginTop: "0.15rem", margin: 0 }}>
-                            SKU: {product.sku || "N/A"} • ID: {product.id}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Garment Views & Calibration */}
-                    <td style={{ padding: "1.25rem 1.5rem" }}>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
-                        <div style={{ display: "flex", gap: "0.35rem", alignItems: "center" }}>
-                          <span style={{
-                            fontSize: "0.7rem",
-                            fontWeight: 750,
-                            padding: "0.15rem 0.45rem",
-                            borderRadius: "4px",
-                            backgroundColor: isFrontCalibrated ? "hsl(var(--success-hsl) / 0.12)" : "rgba(239, 68, 68, 0.1)",
-                            color: isFrontCalibrated ? "hsl(var(--success-hsl))" : "hsl(var(--destructive-hsl))"
-                          }}>
-                            Front {isFrontCalibrated ? "Calibrated ✓" : "Uncalibrated ✗"}
+                        <span style={{ minWidth: 0 }}>
+                          <b className={styles.name}>{product.name}</b>
+                          <span className="ax-ter ax-small" style={{ display: "block" }}>
+                            SKU: {product.sku || "N/A"} • ID: <span className="ax-code">{product.id}</span>
                           </span>
-                          {product.garmentViews?.back?.image && (
-                            <span style={{
-                              fontSize: "0.7rem",
-                              fontWeight: 750,
-                              padding: "0.15rem 0.45rem",
-                              borderRadius: "4px",
-                              backgroundColor: isBackCalibrated ? "hsl(var(--success-hsl) / 0.12)" : "hsl(var(--secondary-hsl))",
-                              color: isBackCalibrated ? "hsl(var(--success-hsl))" : "hsl(var(--muted-hsl))"
-                            }}>
-                              Back {isBackCalibrated ? "✓" : "–"}
-                            </span>
-                          )}
-                        </div>
-                        <span style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>
-                          Interactive 2D/3D Mockup Visualizer
                         </span>
-                      </div>
+                      </Link>
                     </td>
-
-                    {/* Sizing & Option Groups */}
-                    <td style={{ padding: "1.25rem 1.5rem", maxWidth: "220px" }}>
+                    <td data-label="Calibration">
+                      <span className="ax-row" style={{ gap: 4 }}>
+                        <Pill tone={isFrontCalibrated ? "ready" : "cancel"} dot={false}>
+                          Front {isFrontCalibrated ? "Calibrated ✓" : "Uncalibrated ✗"}
+                        </Pill>
+                        {product.garmentViews?.back?.image && (
+                          <Pill tone={isBackCalibrated ? "ready" : "done"} dot={false}>Back {isBackCalibrated ? "✓" : "–"}</Pill>
+                        )}
+                      </span>
+                      <span className="ax-ter ax-small" style={{ display: "block", marginTop: 4 }}>Interactive 2D/3D Mockup Visualizer</span>
+                    </td>
+                    <td data-label="Sizes & options">
                       {product.options && product.options.length > 0 ? (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-                          <span style={{ fontSize: "0.825rem", fontWeight: 700, color: "hsl(var(--foreground-hsl))" }}>
+                        <span className="ax-col" style={{ gap: 4, alignItems: "flex-start" }}>
+                          <span className="ax-small" style={{ fontWeight: 600 }}>
                             {product.options.length} Option Matrix Group{product.options.length > 1 ? "s" : ""}
                           </span>
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>
+                          <span className="ax-row" style={{ gap: 4 }}>
                             {product.options.map((grp, gIdx) => (
-                              <span key={gIdx} style={{
-                                fontSize: "0.7rem",
-                                padding: "0.1rem 0.4rem",
-                                borderRadius: "3px",
-                                backgroundColor: "hsl(var(--secondary-hsl))",
-                                color: "hsl(var(--muted-hsl))"
-                              }}>
-                                {grp.name} ({grp.choices?.length || 0})
-                              </span>
+                              <Pill key={gIdx} tone="done" dot={false}>{grp.name} ({grp.choices?.length || 0})</Pill>
                             ))}
-                          </div>
-                        </div>
-                      ) : (
-                        <span style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))" }}>
-                          Base sizing only
+                          </span>
                         </span>
+                      ) : (
+                        <span className="ax-sub ax-small">Base sizing only</span>
                       )}
                     </td>
-
-                    {/* Category */}
-                    <td style={{ padding: "1.25rem 1.5rem" }}>
-                      <span style={{
-                        display: "inline-block",
-                        backgroundColor: "hsl(var(--secondary-hsl) / 0.6)",
-                        fontSize: "0.75rem",
-                        fontWeight: 700,
-                        padding: "0.25rem 0.6rem",
-                        borderRadius: "var(--radius-sm)",
-                        color: "hsl(var(--foreground-hsl))"
-                      }}>
-                        {displayCategory}
-                      </span>
-                    </td>
-
-                    {/* Base Price */}
-                    <td style={{ padding: "1.25rem 1.5rem", fontWeight: 800, color: "hsl(var(--primary-hsl))" }}>
+                    <td data-label="Category">{displayCategory}</td>
+                    <td data-label="Base price" className="ax-num" style={{ fontWeight: 600 }}>
                       ${parseFloat(product.pricing?.startingPrice || product.pricing?.basePrice || 0).toFixed(2)} CAD
                     </td>
-
-                    {/* MOQ */}
-                    <td style={{ padding: "1.25rem 1.5rem", fontWeight: 700, fontSize: "0.85rem", color: "hsl(var(--muted-hsl))" }}>
-                      {product.minimumOrderQuantity || 12} units
-                    </td>
-
-                    {/* Visibility Toggle */}
-                    <td style={{ padding: "1.25rem 1.5rem" }}>
+                    <td data-label="Min order" className="ax-num">{product.minimumOrderQuantity || 12} units</td>
+                    <td data-label="Shop">
                       <button
+                        type="button"
                         onClick={() => handleToggleVisibility(product.id, product.isVisible)}
-                        className="btn"
-                        style={{
-                          padding: "0.4rem 0.75rem",
-                          fontSize: "0.8rem",
-                          backgroundColor: product.isVisible ? "hsl(var(--success-hsl) / 0.1)" : "hsl(var(--secondary-hsl))",
-                          color: product.isVisible ? "hsl(var(--success-hsl))" : "hsl(var(--muted-hsl))",
-                          border: "1px solid transparent"
-                        }}
+                        className={styles.vis}
+                        aria-pressed={product.isVisible ? "true" : "false"}
+                        title={product.isVisible ? "Visible in the shop. Click to hide." : "Hidden from the shop. Click to show."}
                       >
-                        {product.isVisible ? (
-                          <span style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}><Eye size={14} /> Visible</span>
-                        ) : (
-                          <span style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}><EyeOff size={14} /> Hidden</span>
-                        )}
+                        <Pill tone={product.isVisible ? "ready" : "done"} dot={false}>
+                          {product.isVisible ? <><Eye size={12} aria-hidden="true" /> Visible</> : <><EyeOff size={12} aria-hidden="true" /> Hidden</>}
+                        </Pill>
                       </button>
                     </td>
-
-                    {/* Actions */}
-                    <td style={{ padding: "1.25rem 1.5rem" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                        <Link
-                          href={`/admin/apparel/${product.id}`}
-                          className="btn btn-outline"
-                          style={{ padding: "0.4rem 0.75rem", fontSize: "0.8rem", display: "inline-flex", alignItems: "center", gap: "0.3rem" }}
-                        >
-                          <Edit3 size={14} /> Edit
-                        </Link>
-                        <button
-                          type="button"
+                    <td data-label="Actions" className="r">
+                      <span className="ax-row" style={{ justifyContent: "flex-end", gap: 6, flexWrap: "nowrap" }}>
+                        <Button variant="ghost" size="sm" icon={Edit3} href={`/admin/apparel/${product.id}`}>Edit</Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          icon={Trash2}
                           onClick={() => handleDeleteApparelProduct(product.id, product.name)}
-                          className="btn"
                           title="Delete apparel product"
-                          style={{
-                            padding: "0.4rem 0.6rem",
-                            fontSize: "0.8rem",
-                            backgroundColor: "rgba(239, 68, 68, 0.1)",
-                            color: "hsl(var(--destructive-hsl))",
-                            border: "1px solid rgba(239, 68, 68, 0.2)",
-                            cursor: "pointer",
-                            borderRadius: "var(--radius-sm)"
-                          }}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
+                          aria-label={`Delete apparel product ${product.name}`}
+                          className={styles.iconBtn}
+                        />
+                      </span>
                     </td>
                   </tr>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
+            </Table>
+            <div className={`ax-spread ax-small ax-sub ${styles.foot}`}>
+              <span>
+                Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filteredProducts.length)} of {filteredProducts.length}
+                {filteredProducts.length !== products.length ? ` (${products.length} in catalog)` : ""}
+              </span>
+              {pageCount > 1 && (
+                <span className="ax-row" style={{ gap: 6 }}>
+                  <Button variant="ghost" size="sm" icon={ChevronLeft} aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} />
+                  <span className="ax-num">Page {currentPage} of {pageCount}</span>
+                  <Button variant="ghost" size="sm" icon={ChevronRight} aria-label="Next page" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)} />
+                </span>
+              )}
+            </div>
+          </>
+        )}
+      </Card>
+    </>
   );
 }
 
 export default function AdminApparelPage() {
   return (
-    <Suspense fallback={
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "50vh", color: "hsl(var(--muted-hsl))" }}>
-        Loading apparel catalog...
-      </div>
-    }>
+    <Suspense fallback={<SkeletonPage cards={1} />}>
       <ApparelCatalogContent />
     </Suspense>
   );

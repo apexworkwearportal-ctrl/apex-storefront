@@ -4,7 +4,9 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 
-const calls = { profit: 0, eshipperGet: 0, saved: [], quotes: [], testSaved: [], claims: 0 };
+const calls = { profit: 0, eshipperGet: 0, saved: [], quotes: [], testSaved: [], claims: 0, track: 0, trackingSaved: [], statusSet: [], undone: [] };
+let trackReply = null;
+let detailsReply = null;
 let detailsFails = false;
 let lockBusy = false;
 const ORDER = { id: "o1", orderType: "apparel", shippingClassType: "eshipper", shippingClassId: "eshipper-77",
@@ -29,12 +31,19 @@ mock.module(at("lib/eshipper-shipments-store.js"), { namedExports: {
   listShipmentRecords: async () => [{ orderId: "o1", shipments }],
   cachedLabel: async () => null,
   claimLabel: async () => { calls.claims += 1; return !lockBusy; }, releaseLabelClaim: async () => {},
-  saveShipments: async (id, list) => { calls.testSaved.push(list[list.length - 1]); return "local"; },
+  saveShipments: async (id, list, opts) => { calls.testSaved.push(list[list.length - 1]); calls.lastSaveOpts = opts; return "local"; },
+  saveShipmentTracking: async (id, s) => { calls.trackingSaved.push({ id, s }); shipments = shipments.map((x) => (x.eshipperOrderId === s.eshipperOrderId ? s : x)); return "local"; },
+  setOrdersStatus: async (ids, status, opts) => { calls.statusSet.push({ ids, status, opts }); return ids.map((orderId) => ({ orderId, from: "shipped", to: status })); },
+  undoShippedBy: async (ids, label) => { calls.undone.push({ ids, label }); return []; },
+  localOrderOverlay: async () => null,
+  saveShippingType: async () => "firestore",
+  saveManualTracking: async () => ({ mode: "firestore", changed: [], fields: {} }),
 } });
 mock.module(at("lib/eshipper.js"), { namedExports: {
   eshipperConfigured: async () => true,
-  getShipmentDetails: async () => { calls.eshipperGet += 1; if (detailsFails) { const e = new Error("eShipper timed out"); e.status = -1; throw e; } return { billing: { invoices: [{ invoiceNumber: "I1", total: 30, charges: [{ charge: "Reweigh", amount: "6.55", adjustmentReasons: "Weight" }] }] } }; },
+  getShipmentDetails: async () => { calls.eshipperGet += 1; if (detailsReply) return detailsReply; if (detailsFails) { const e = new Error("eShipper timed out"); e.status = -1; throw e; } return { billing: { invoices: [{ invoiceNumber: "I1", total: 30, charges: [{ charge: "Reweigh", amount: "6.55", adjustmentReasons: "Weight" }] }] } }; },
   createShipment: async () => { throw new Error("must not be called"); },
+  getShipmentTracking: async () => { calls.track += 1; return trackReply; },
   cancelShipment: async () => { throw new Error("must not be called"); },
   eshipperQuotes: async (body) => { calls.quotes.push(body); return [{ serviceId: 77, carrierName: "Purolator", serviceName: "Ground", totalCharge: body.to.residential ? 21.4 : 18.2, totalChargedAmount: 24, currency: "CAD" }]; },
 } });
@@ -154,3 +163,70 @@ test("eShipper card and dashboard show the shop costs; a failed look-up still co
   assert.equal(calls.eshipperGet, before + 2);
 });
 
+test("eShipper card: check-tracking asks eShipper (GET only); delivered moves the order to Delivered; auto skips when not due", async () => {
+  const post = (body) => shipRoute.POST(new Request("http://localhost/api/admin/orders/eshipper-shipment", { method: "POST", headers: { "x-admin": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+  shipments = [{ status: "created", testMode: true, eshipperOrderId: "TEST-1", createdAt: new Date().toISOString() }];
+  let res = await post({ orderId: "o1", action: "check-tracking" });
+  assert.equal(res.status, 409, "test labels have no tracking");
+  assert.equal(calls.track, 0);
+  // A label made just now isn't asked about yet (counted from its creation).
+  shipments = [{ status: "created", testMode: false, eshipperOrderId: "555", trackingNumber: "T1", createdAt: new Date().toISOString() }];
+  assert.equal((await (await shipRoute.GET(get("/api/admin/orders/eshipper-shipment?orderId=o1"))).json()).trackingDue, false);
+  shipments = [{ status: "created", testMode: false, eshipperOrderId: "555", trackingNumber: "T1", createdAt: new Date(Date.now() - 3 * 3600e3).toISOString() }];
+  const card = await (await shipRoute.GET(get("/api/admin/orders/eshipper-shipment?orderId=o1"))).json();
+  assert.equal(card.trackingDue, true);
+  trackReply = { status: { inTransit: true }, trackingDetails: [{ dateTime: "2026-12-23T14:10:00", description: "In transit" }] };
+  res = await post({ orderId: "o1", action: "check-tracking", auto: true });
+  let body = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(body));
+  assert.equal(body.shipment.tracking.stage, "inTransit");
+  assert.equal(calls.statusSet.length, 0, "not delivered: the status is left alone");
+  res = await post({ orderId: "o1", action: "check-tracking", auto: true });
+  assert.equal((await res.json()).skipped, true, "asked a moment ago: the card's own check is skipped");
+  assert.equal(calls.track, 1);
+  res = await post({ orderId: "o1", action: "check-tracking" });
+  assert.equal(res.status, 429, "a second click right away is refused");
+  shipments = shipments.map((x) => ({ ...x, tracking: { ...x.tracking, lastAttemptAt: "2026-01-01T00:00:00Z" } }));
+  trackReply = { status: { inTransit: true, delivered: true }, trackingDetails: [{ dateTime: "2026-12-24T18:30:00", description: "Delivered" }] };
+  res = await post({ orderId: "o1", action: "check-tracking" });
+  body = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(body));
+  assert.equal(calls.statusSet.length, 1);
+  assert.deepEqual(calls.statusSet[0].ids, ["o1"]);
+  assert.equal(calls.statusSet[0].status, "delivered");
+  assert.equal(calls.statusSet[0].opts.deliveredAt, "2026-12-24T18:30:00.000Z");
+  assert.deepEqual(body.delivered, [{ orderId: "o1", from: "shipped", to: "delivered" }]);
+  // Delivered is final: no more checks.
+  const again = await (await shipRoute.GET(get("/api/admin/orders/eshipper-shipment?orderId=o1"))).json();
+  assert.equal(again.trackingDue, false);
+});
+
+test("link: an 'Outcome unknown' attempt linked by eShipper order number saves the tracking and marks the order Shipped (no email)", async () => {
+  const post = (body) => shipRoute.POST(new Request("http://localhost/api/admin/orders/eshipper-shipment", { method: "POST", headers: { "x-admin": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+  shipments = [{ status: "unknown", testMode: false, eshipperOrderId: "", createdAt: new Date().toISOString(), boxes: [], insurance: { type: "none", value: 0 } }];
+  // The real reply's shape: the number in order.id.
+  detailsReply = { order: { id: "5000012380459", message: "ok" }, carrier: { carrierName: "GLS", serviceName: "GLS Ground" }, trackingNumber: "P1", trackingUrl: "https://gls.example/P1", packages: [{ trackingNumber: "P1", reference: "AWM-X" }], reference: { code: "AWM-X", name: "AWM-X" }, labelData: { label: [] }, pickup: { confirmationNumber: "C1" }, quote: { totalCharge: 22.51, totalChargedAmount: 22.51 } };
+  calls.statusSet = [];
+  let res = await post({ orderId: "o1", action: "link", eshipperOrderId: "5000012380459" });
+  let body = await res.json();
+  assert.equal(res.status, 409, "eShipper's reference names another order: refused");
+  assert.match(body.error, /not /);
+  const code = /not (\S+?)\. Check/.exec(body.error)[1];
+  detailsReply = { ...detailsReply, reference: null, packages: [{ trackingNumber: "P1" }] };
+  res = await post({ orderId: "o1", action: "link", eshipperOrderId: "5000012380459" });
+  assert.equal(res.status, 409, "no reference to check: refused");
+  assert.match((await res.json()).error, /no order reference/);
+  detailsReply = { ...detailsReply, reference: { code, name: code } };
+  res = await post({ orderId: "o1", action: "link", eshipperOrderId: "5000012380459" });
+  body = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(body));
+  assert.equal(body.shipment.eshipperOrderId, "5000012380459");
+  assert.deepEqual(calls.lastSaveOpts.tracking, { carrier: "GLS", trackingNumber: "P1", trackingUrl: "https://gls.example/P1" });
+  assert.equal(calls.statusSet.length, 1);
+  assert.deepEqual(calls.statusSet[0].ids, ["o1"]);
+  assert.equal(calls.statusSet[0].status, "shipped");
+  assert.equal(calls.statusSet[0].opts.label, "5000012380459");
+  assert.deepEqual(body.shippedTracking, { carrier: "GLS", trackingNumber: "P1", trackingUrl: "https://gls.example/P1" });
+  assert.equal(body.statusChanged[0].to, "shipped");
+  detailsReply = null;
+});

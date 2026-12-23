@@ -4,19 +4,12 @@
 //   1. something changes (status, tracking…)  2. "Notify the customer?"  3. preview of the exact
 //   email (built by the server code that sends it)  4. Send.
 // ShipmentDetailsDialog asks for carrier / tracking number / link when an order is marked shipped.
-import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, Check, ExternalLink, Loader2, Mail, Send, Truck, X } from "lucide-react";
+// Pop-ups use the admin Sheet (bottom sheet on phones); nothing is sent before the preview's Send.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, Check, ExternalLink, Mail, Send, Truck } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
 import { CARRIERS, trackingLinkFor } from "@/lib/email-layout";
-
-const overlay = { position: "fixed", inset: 0, background: "rgba(15,23,42,0.55)", zIndex: 100000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "4vh 1rem", overflowY: "auto" };
-const box = (w) => ({ background: "#FFFFFF", borderRadius: 14, width: "100%", maxWidth: w, boxShadow: "0 20px 50px rgba(0,0,0,0.25)" });
-const head = { display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.95rem 1.25rem", borderBottom: "1px solid #E2E8F0" };
-const foot = { display: "flex", justifyContent: "flex-end", gap: "0.5rem", padding: "0.85rem 1.25rem", borderTop: "1px solid #E2E8F0", flexWrap: "wrap" };
-const label = { fontSize: "0.74rem", fontWeight: 800, color: "#475569", display: "block", marginBottom: 4 };
-const input = { width: "100%", padding: "0.55rem 0.7rem", border: "1px solid #CBD5E1", borderRadius: 8, fontSize: "0.9rem", boxSizing: "border-box" };
-const errBox = { padding: "0.6rem 0.75rem", background: "#FEF2F2", border: "1px solid #FCA5A5", borderRadius: 8, color: "#B91C1C", fontSize: "0.84rem", display: "flex", gap: "0.5rem" };
-const iconBtn = { display: "inline-flex", alignItems: "center", gap: "0.35rem" };
+import { Button, Input, Label, Note, Segmented, Sheet, Steps } from "@/components/admin/ui";
 
 /** POST JSON with the admin sign-in; throws the server's error message. */
 export async function postAdmin(url, body) {
@@ -27,16 +20,46 @@ export async function postAdmin(url, body) {
 }
 
 /**
+ * A callback that keeps one identity across renders (the admin Sheet re-runs its focus/scroll effect
+ * whenever onClose changes, so an inline arrow would move the focus on every keystroke).
+ */
+export function useStableHandler(fn) {
+  const ref = useRef(fn);
+  useEffect(() => { ref.current = fn; });
+  return useCallback((...args) => ref.current?.(...args), []);
+}
+
+/**
+ * Asks before a backdrop click / Escape / X throws away typed work. Returns a stable close to pass
+ * to the Sheet and, while asking, a footer to show instead of the normal one ("Keep editing" /
+ * "Discard"). Cancel buttons keep calling onClose directly.
+ */
+export function useDiscardGuard(dirty, onClose) {
+  const [asking, setAsking] = useState(false);
+  const requestClose = useStableHandler(() => { if (dirty) setAsking(true); else onClose?.(); });
+  const footer = asking ? (
+    <>
+      <span className="ax-sub ax-small" role="alert" style={{ marginRight: "auto", alignSelf: "center" }}>Discard what you typed?</span>
+      <Button variant="ghost" onClick={() => setAsking(false)} autoFocus>Keep editing</Button>
+      <Button variant="danger" onClick={() => onClose?.()}>Discard</Button>
+    </>
+  ) : null;
+  return { requestClose, footer };
+}
+
+/**
  * startAt "ask": first "Do you want to notify the customer?"; "preview": straight to the preview.
  * loadPreview(): Promise<{ to, subject, html, text }>; send(): Promise<{ to?, mock?, local? }>.
+ * steps (optional): { labels: [...], current } shown at the top (the Change status flow).
  */
-export function NotifyCustomerDialog({ title = "Notify the customer?", question, startAt = "ask", loadPreview, send, onClose, onSent }) {
+export function NotifyCustomerDialog({ title = "Notify the customer?", question, startAt = "ask", loadPreview, send, onClose, onSent, steps }) {
   const [stage, setStage] = useState(startAt); // ask | preview | done
   const [email, setEmail] = useState(null);
   const [view, setView] = useState("html");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
+  const close = useStableHandler(onClose);
   const loader = useRef(loadPreview);
   useEffect(() => { loader.current = loadPreview; }, [loadPreview]);
 
@@ -64,74 +87,64 @@ export function NotifyCustomerDialog({ title = "Notify the customer?", question,
     finally { setBusy(""); }
   };
 
+  const footer = (
+    <>
+      {stage === "ask" && (
+        <>
+          <Button variant="ghost" onClick={onClose}>No, don&apos;t email</Button>
+          <Button variant="primary" icon={Mail} onClick={() => setStage("preview")}>Yes, preview email</Button>
+        </>
+      )}
+      {stage === "preview" && (
+        <>
+          {startAt === "ask"
+            ? <Button variant="ghost" icon={ArrowLeft} onClick={() => setStage("ask")} disabled={busy === "send"}>Back</Button>
+            : <Button variant="ghost" onClick={onClose} disabled={busy === "send"}>Cancel</Button>}
+          <Button variant="primary" icon={Send} loading={busy === "send"} onClick={doSend} disabled={!!busy || !email?.to}>Send email</Button>
+        </>
+      )}
+      {stage === "done" && <Button variant="primary" onClick={onClose}>Done</Button>}
+    </>
+  );
+
   return (
-    <div style={overlay} role="dialog" aria-modal="true" aria-label={title}>
-      <div style={box(stage === "preview" ? 760 : 480)}>
-        <div style={head}>
-          <strong style={{ fontSize: "1.05rem", ...iconBtn }}><Mail size={17} /> {stage === "preview" ? "Email preview" : title}</strong>
-          <button type="button" onClick={onClose} aria-label="Close" style={{ border: "none", background: "none", cursor: "pointer", color: "#64748B" }}><X size={18} /></button>
-        </div>
+    <Sheet open onClose={close} busy={busy === "send"} icon={Mail} width={stage === "preview" ? "wide" : "narrow"}
+      title={stage === "preview" ? "Email preview" : title}
+      subtitle={stage === "preview" ? "This is the exact email the customer gets. Nothing is sent until you press Send email." : undefined}
+      footer={footer}>
+      {steps ? <Steps steps={steps.labels} current={stage === "done" ? steps.labels.length : steps.current} /> : null}
+      {stage === "ask" && <div style={{ fontSize: 14, lineHeight: "21px" }}>{question || "Do you want to email the customer about this?"}</div>}
 
-        <div style={{ padding: "1rem 1.25rem", display: "flex", flexDirection: "column", gap: "0.8rem" }}>
-          {stage === "ask" && <div style={{ fontSize: "0.95rem", color: "#334155", lineHeight: 1.5 }}>{question || "Do you want to email the customer about this?"}</div>}
-
-          {stage === "preview" && (
+      {stage === "preview" && (
+        <>
+          {busy === "load" && <div className="ax-sub ax-small" role="status">Building the email…</div>}
+          {email && (
             <>
-              {busy === "load" && <div style={{ color: "#64748B", fontSize: "0.9rem" }}><Loader2 size={15} className="animate-spin" style={{ display: "inline-block", marginRight: 6, verticalAlign: "-2px" }} />Building the email…</div>}
-              {email && (
-                <>
-                  <div style={{ fontSize: "0.85rem", color: "#334155", background: "#F8FAFC", border: "1px solid #E2E8F0", borderRadius: 8, padding: "0.55rem 0.75rem", display: "grid", gap: 2 }}>
-                    <div><strong>To:</strong> {email.to || <span style={{ color: "#B91C1C", fontWeight: 700 }}>no email address on this order</span>}</div>
-                    <div><strong>Subject:</strong> {email.subject}</div>
-                  </div>
-                  <div style={{ display: "flex", gap: "0.35rem" }}>
-                    {[["html", "Email"], ["text", "Plain text"]].map(([k, l]) => (
-                      <button key={k} type="button" onClick={() => setView(k)} aria-pressed={view === k} style={{ fontSize: "0.76rem", fontWeight: 700, padding: "0.25rem 0.65rem", borderRadius: 999, cursor: "pointer", border: "1px solid #CBD5E1", background: view === k ? "#0F172A" : "#fff", color: view === k ? "#fff" : "#334155" }}>{l}</button>
-                    ))}
-                  </div>
-                  {view === "html"
-                    ? <iframe title="Email preview" sandbox="" srcDoc={`<!doctype html><html><body style="margin:0;padding:16px;background:#f1f5f9">${email.html}</body></html>`} style={{ width: "100%", height: "58vh", minHeight: 380, border: "1px solid #E2E8F0", borderRadius: 8, background: "#F1F5F9" }} />
-                    : <pre style={{ margin: 0, padding: "0.8rem", whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: "0.85rem", color: "#334155", border: "1px solid #E2E8F0", borderRadius: 8, maxHeight: "58vh", overflowY: "auto" }}>{email.text}</pre>}
-                </>
-              )}
+              <dl className="ax-kv" style={{ margin: 0, padding: "10px 12px", borderRadius: 10, background: "var(--surf2)" }}>
+                <dt>To</dt>
+                <dd>{email.to || <b className="ax-bad">no email address on this order</b>}</dd>
+                <dt>Subject</dt>
+                <dd>{email.subject}</dd>
+              </dl>
+              <Segmented label="Preview as" value={view} onChange={setView} options={[{ value: "html", label: "Email" }, { value: "text", label: "Plain text" }]} />
+              {view === "html"
+                ? <iframe title="Email preview" sandbox="" srcDoc={`<!doctype html><html><body style="margin:0;padding:16px;background:#f1f5f9">${email.html}</body></html>`} style={{ width: "100%", height: "58vh", minHeight: 380, border: 0, borderRadius: 12, boxShadow: "inset 0 0 0 1px var(--sep)", background: "#F1F5F9" }} />
+                : <pre style={{ margin: 0, padding: 12, whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: 13, borderRadius: 12, boxShadow: "inset 0 0 0 1px var(--sep)", maxHeight: "58vh", overflowY: "auto" }}>{email.text}</pre>}
             </>
           )}
+        </>
+      )}
 
-          {stage === "done" && (
-            <div style={{ color: "#166534", fontSize: "0.92rem", display: "flex", gap: "0.45rem", alignItems: "flex-start" }}>
-              <Check size={17} style={{ flexShrink: 0, marginTop: 2 }} />
-              <span>
-                {result?.local ? <>Local preview: the email was <strong>not</strong> sent (nothing goes to customers from your computer). On the live site it goes to {result?.to || email?.to}.</>
-                  : result?.mock ? "Email logged only (no email key on this server); nothing was sent."
-                  : <>Email sent to <strong>{result?.to || email?.to}</strong>.</>}
-              </span>
-            </div>
-          )}
+      {stage === "done" && (
+        <Note tone="ok">
+          {result?.local ? <>Local preview: the email was <strong>not</strong> sent (nothing goes to customers from your computer). On the live site it goes to {result?.to || email?.to}.</>
+            : result?.mock ? "Email logged only (no email key on this server); nothing was sent."
+            : <>Email sent to <strong>{result?.to || email?.to}</strong>.</>}
+        </Note>
+      )}
 
-          {error && <div role="alert" style={errBox}><AlertTriangle size={16} style={{ flexShrink: 0 }} /> {error}</div>}
-        </div>
-
-        <div style={foot}>
-          {stage === "ask" && (
-            <>
-              <button type="button" className="btn btn-outline" onClick={onClose}>No, don&apos;t email</button>
-              <button type="button" className="btn btn-primary" onClick={() => setStage("preview")} style={iconBtn}><Mail size={14} /> Yes, preview email</button>
-            </>
-          )}
-          {stage === "preview" && (
-            <>
-              {startAt === "ask"
-                ? <button type="button" className="btn btn-outline" onClick={() => setStage("ask")} disabled={busy === "send"} style={iconBtn}><ArrowLeft size={14} /> Back</button>
-                : <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy === "send"}>Cancel</button>}
-              <button type="button" className="btn btn-primary" onClick={doSend} disabled={!!busy || !email?.to} style={{ ...iconBtn, background: "#15803D", borderColor: "#15803D" }}>
-                {busy === "send" ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Send email
-              </button>
-            </>
-          )}
-          {stage === "done" && <button type="button" className="btn btn-primary" onClick={onClose}>Done</button>}
-        </div>
-      </div>
-    </div>
+      {error && <Note tone="bad">{error}</Note>}
+    </Sheet>
   );
 }
 
@@ -144,16 +157,16 @@ export function ShipmentFields({ value, onChange }) {
     onChange(next);
   };
   return (
-    <div style={{ display: "grid", gap: "0.7rem" }}>
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,170px) minmax(0,1fr)", gap: "0.6rem" }}>
-        <label><span style={label}>Carrier</span>
-          <input style={input} list="apex-carriers" value={value.carrier} onChange={(e) => set("carrier", e.target.value)} placeholder="UPS" />
+    <div className="ax-col" style={{ gap: 12 }}>
+      <div className="ax-grid2" style={{ gridTemplateColumns: "minmax(0, 170px) minmax(0, 1fr)" }}>
+        <Label label="Carrier">
+          <Input list="apex-carriers" value={value.carrier} onChange={(e) => set("carrier", e.target.value)} placeholder="UPS" />
           <datalist id="apex-carriers">{CARRIERS.map((c) => <option key={c.name} value={c.name} />)}</datalist>
-        </label>
-        <label><span style={label}>Tracking number / waybill</span><input style={input} value={value.number} onChange={(e) => set("number", e.target.value)} placeholder="e.g. 1Z9999999999999999" /></label>
+        </Label>
+        <Label label="Tracking number / waybill"><Input value={value.number} onChange={(e) => set("number", e.target.value)} placeholder="e.g. 1Z9999999999999999" /></Label>
       </div>
-      <label><span style={label}>Carrier tracking link (URL)</span><input style={input} type="url" value={value.url} onChange={(e) => set("url", e.target.value)} placeholder="Fills in for UPS, Canada Post, Purolator, FedEx and DHL" /></label>
-      {value.url && <a href={value.url} target="_blank" rel="noreferrer" style={{ fontSize: "0.78rem", color: "#2563EB", ...iconBtn }}><ExternalLink size={12} /> Test the link</a>}
+      <Label label="Carrier tracking link (URL)"><Input type="url" value={value.url} onChange={(e) => set("url", e.target.value)} placeholder="Fills in for UPS, Canada Post, Purolator, FedEx and DHL" /></Label>
+      {value.url && <a href={value.url} target="_blank" rel="noreferrer" className="ax-acc ax-small" style={{ display: "inline-flex", alignItems: "center", gap: 5, textDecoration: "none", alignSelf: "flex-start" }}><ExternalLink size={12} aria-hidden="true" /> Test the link</a>}
     </div>
   );
 }
@@ -165,10 +178,12 @@ export const shipmentFromOrder = (o) => ({
 });
 
 /** Asks for the shipment details when an order is marked shipped; saves them (no email). */
-export function ShipmentDetailsDialog({ order, onClose, onSaved }) {
+export function ShipmentDetailsDialog({ order, onClose, onSaved, steps }) {
   const [value, setValue] = useState(() => shipmentFromOrder(order));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [initial] = useState(value); // what the fields held when the pop-up opened
+  const guard = useDiscardGuard(value !== initial, onClose);
   const save = async () => {
     setBusy(true); setError("");
     try {
@@ -177,24 +192,16 @@ export function ShipmentDetailsDialog({ order, onClose, onSaved }) {
     } catch (e) { setError(e.message); setBusy(false); }
   };
   return (
-    <div style={overlay} role="dialog" aria-modal="true" aria-label="Shipment details">
-      <div style={box(560)}>
-        <div style={head}>
-          <strong style={{ fontSize: "1.05rem", ...iconBtn }}><Truck size={17} /> Shipment details</strong>
-          <button type="button" onClick={onClose} aria-label="Close" style={{ border: "none", background: "none", cursor: "pointer", color: "#64748B" }}><X size={18} /></button>
-        </div>
-        <div style={{ padding: "1rem 1.25rem", display: "grid", gap: "0.8rem" }}>
-          <div style={{ fontSize: "0.88rem", color: "#475569" }}>The order is marked <strong>Shipped</strong>. Add the courier details so the customer can track it.</div>
-          <ShipmentFields value={value} onChange={setValue} />
-          {error && <div role="alert" style={errBox}><AlertTriangle size={16} style={{ flexShrink: 0 }} /> {error}</div>}
-        </div>
-        <div style={foot}>
-          <button type="button" className="btn btn-outline" onClick={() => onSaved?.(null, null)} disabled={busy}>Skip for now</button>
-          <button type="button" className="btn btn-primary" onClick={save} disabled={busy || (!value.number.trim() && !value.url.trim())} style={iconBtn}>
-            {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save details
-          </button>
-        </div>
-      </div>
-    </div>
+    <Sheet open onClose={guard.requestClose} busy={busy} icon={Truck} title="Shipment details" subtitle="Add the shipment so the customer can track it."
+      footer={guard.footer || <>
+        <Button variant="ghost" onClick={() => onSaved?.(null, null)} disabled={busy}>Skip for now</Button>
+        <Button variant="primary" icon={Check} loading={busy} onClick={save} disabled={busy || (!value.number.trim() && !value.url.trim())}>Save details</Button>
+      </>}>
+      {steps ? <Steps steps={steps.labels} current={steps.current} /> : null}
+      <div className="ax-sub" style={{ fontSize: 13.5 }}>The order is marked <strong>Shipped</strong>. Add the courier details so the customer can track it.</div>
+      <ShipmentFields value={value} onChange={setValue} />
+      <div className="ax-ter ax-small">Labels made with eShipper fill this in by themselves.</div>
+      {error && <Note tone="bad">{error}</Note>}
+    </Sheet>
   );
 }

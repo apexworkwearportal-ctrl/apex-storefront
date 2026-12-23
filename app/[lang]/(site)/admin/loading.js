@@ -1,6 +1,11 @@
-// Shown instantly when an admin page is opened, while it loads. The sidebar stays.
-import { AdminSkeleton } from "@/components/PageSkeletons";
+import { SkeletonPage } from "@/components/admin/ui";
 
-export default function Loading() {
-  return <AdminSkeleton />;
+// Shown at once while an admin page loads; the sidebar and top bar stay.
+export default function AdminLoading() {
+  return (
+    <>
+      <span className="ax-sr" role="status">Loading…</span>
+      <SkeletonPage />
+    </>
+  );
 }

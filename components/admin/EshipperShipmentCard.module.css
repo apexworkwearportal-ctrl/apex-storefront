@@ -1,0 +1,27 @@
+/* Compact box / pickup / insurance fields on desktop only. On phones (max-width 860px) the kit's
+   .ax-input / .ax-select rule applies: 44px tall, 16px text (no iOS zoom on focus). */
+@media (min-width: 861px) {
+  input.field,
+  select.field {
+    min-height: 34px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    padding-left: 9px;
+    font-size: 13px;
+  }
+  input.field {
+    padding-right: 9px;
+  }
+}
+
+/* Residential / Business and insurance choice buttons. */
+.choices > button.choice {
+  flex: 1;
+  text-align: center;
+  min-height: 30px;
+}
+@media (max-width: 860px) {
+  .choices > button.choice {
+    min-height: 44px;
+  }
+}

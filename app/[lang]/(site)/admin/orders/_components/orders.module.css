@@ -1,0 +1,89 @@
+/* Print orders, abandoned checkouts and the print order page. Design tokens only (dark mode works). */
+.ordersTbl { min-width: 980px; }
+.cellStack { display: flex; flex-direction: column; gap: 3px; line-height: 17px; min-width: 0; }
+.strong { font-weight: 600; }
+.linkBtn { all: unset; cursor: pointer; font-weight: 600; color: var(--l1); }
+.linkBtn:hover { color: var(--acc-t); }
+.linkBtn:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 6px; }
+.pillLink { border: 0; cursor: pointer; text-decoration: none; font: inherit; font-size: 11.5px; font-weight: 600; }
+.actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.crossLink { margin-left: auto; font-size: 12.5px; color: var(--l2); background: none; border: 0; padding: 4px 0; cursor: pointer; font-weight: 600; }
+.crossLink:hover { color: var(--acc-t); }
+.search { width: 260px; max-width: 100%; }
+.seg { max-width: 100%; }
+
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+
+/* Order page: main column (2/3) + side column (1/3); side moves under main on phones. */
+.layout { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.main { grid-column: span 2; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.card { border-radius: 18px; }
+.cardBody { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }
+.cardTitle { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.back { align-self: flex-start; padding-left: 0; min-height: 24px; }
+.headTop { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.headTitle { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.orderCode { font-size: 28px; line-height: 34px; font-weight: 700; margin: 0; overflow-wrap: anywhere; }
+.custStatus { display: inline-flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-radius: 99px; background: var(--surf); box-shadow: inset 0 0 0 1px var(--sep); }
+.headActions { display: flex; gap: 8px; flex-wrap: wrap; }
+.seesBox { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--surf2); flex-wrap: wrap; }
+
+.line { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px; }
+.line > :last-child { text-align: right; min-width: 0; overflow-wrap: anywhere; }
+
+.item { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+.item + .item { border-top: 1px solid var(--sep); padding-top: 14px; }
+.itemHead { display: flex; justify-content: space-between; gap: 12px; }
+.files { padding: 12px 14px; border-radius: 12px; background: var(--surf2); display: flex; flex-direction: column; gap: 8px; }
+.file { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--surf); box-shadow: inset 0 0 0 1px var(--sep); }
+.fileWarn { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orange) 45%, transparent); }
+.fileRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.fileName { font-weight: 600; color: var(--l1); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fileBtns { margin-left: auto; display: flex; gap: 6px; }
+.issue { font-size: 12.5px; display: flex; gap: 8px; align-items: flex-start; color: var(--orange); }
+.issue span { color: var(--l1); }
+
+.apparel { padding: 10px 12px; border-radius: 12px; background: var(--surf2); display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.swatch { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--l1) 25%, transparent); display: inline-block; }
+.mockGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.mockCard { background: var(--surf); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--sep); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.mockImg { width: 100%; height: 160px; background: var(--surf2); border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.mockImg img { width: 100%; height: 100%; object-fit: contain; }
+
+.avatar { width: 38px; height: 38px; border-radius: 50%; background: var(--surf2); display: grid; place-items: center; font-weight: 700; color: var(--l2); flex: none; }
+.histDot { width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; background: var(--c, var(--gray)); flex: none; }
+
+.next { position: sticky; bottom: 16px; z-index: 5; align-self: center; width: min(100%, 860px); display: flex; flex-wrap: wrap; align-items: center; gap: 14px; justify-content: space-between; padding: 12px 14px 12px 18px; border-radius: 20px; box-shadow: var(--sh2), inset 0 0 0 1px var(--sep); }
+.nextIc { width: 34px; height: 34px; border-radius: 10px; background: var(--acc); color: #fff; display: grid; place-items: center; flex: none; }
+
+.choiceRight { margin-left: auto; text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.choiceText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tplGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.infoBox { padding: 10px 12px; border-radius: 12px; background: var(--surf2); font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
+
+@media (max-width: 860px) {
+  .ordersTbl { min-width: 0; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpis > :last-child { grid-column: span 2; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .main { grid-column: auto; }
+  .search { width: 100%; }
+  .crossLink { margin-left: 0; }
+  .orderCode { font-size: 22px; line-height: 28px; }
+  .next { position: static; width: 100%; }
+  .tplGrid { grid-template-columns: minmax(0, 1fr); }
+  .actions :global(.ax-btn), .headActions :global(.ax-btn), .fileBtns :global(.ax-btn) { min-height: 44px; }
+  .actions { justify-content: flex-start; }
+  .fileBtns { margin-left: 0; }
+  .seg > button { min-height: 44px; }
+  .search { min-height: 44px; }
+}
+
+/* Shared storefront upload bar (components/UploadProgress.js, fixed colours) shown on the admin
+   order page: admin tokens so the track and the error text read in dark mode. Storefront untouched. */
+.upload [role="progressbar"] { background: var(--ctl) !important; }
+.upload > div:not(:has([role="progressbar"])) [role="status"] { color: var(--red) !important; }

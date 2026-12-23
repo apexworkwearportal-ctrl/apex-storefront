@@ -30,6 +30,9 @@
 // (cleanResidential). It goes into the request, so the price check and the label use the same value;
 // the signed price note carries it too, so a label can't be made with a setting other than the one
 // priced. The choice is kept on the shipment record (residential: true / false).
+// insurance (preview and create): { type: "none" | "eShipper" | "Carrier", value } from the card,
+// "none" by default (cleanInsurance). When insured, the declared value is split over the boxes
+// (packages[].insuranceAmount), so the price check includes the premium; the request hash covers it.
 // boxes: [{ count, lengthIn, widthIn, heightIn, weightLb }]; pickup: { date, readyTime, closeTime,
 // location, instructions }. Everything is checked here (lib/eshipper-shipments.js).
 // Where records go: lib/eshipper-shipments-store.js (on this computer: a local file, never the live order).
@@ -45,15 +48,16 @@ import { randomBytes } from "node:crypto";
 import { requireAdmin, verifyAdmin } from "@/lib/admin-auth";
 import { orderCodeOf } from "@/lib/apparel-orders";
 import { classifyOrderItem } from "@/lib/order-splitter";
-import { cancelShipment, createShipment, eshipperConfigured, eshipperQuotes } from "@/lib/eshipper";
+import { cancelShipment, createShipment, eshipperConfigured, eshipperQuotes, getShipmentDetails } from "@/lib/eshipper";
 import { checkOneShipment } from "@/lib/eshipper-billing";
 import {
-  activeShipment, BOX_LIMITS, boxRowsFromPackages, buildShipRequest, cannotCreate, checkServiceChoice, cleanBoxes, cleanPickup, cleanResidential,
+  activeShipment, applyBillingCheck, BOX_LIMITS, boxRowsFromPackages, buildShipRequest, cannotCreate, checkServiceChoice, cleanBoxes, cleanInsurance, cleanPickup, cleanResidential,
   defaultPickup, defaultServiceId, isInHouseSupplierOrder, labelEligibility, liveSwitchMismatch, markCancelled, MAX_INSTRUCTIONS, MAX_PICKUP_DAYS_AHEAD, newTestShipment,
-  manualCheckRefusal, newUnknownShipment, paidShippingOf, parseShipReply, PICKUP_LOCATIONS, priceMoved, quoteRequestFromShip, serviceChoices, shipRequestHash,
-  shipmentForPage, shipToOf, shipToProblem, signLabelQuote,
+  manualCheckRefusal, newUnknownShipment, orderIdOfReply, paidShippingOf, parseShipReply, shipReplyOf, PICKUP_LOCATIONS, priceMoved, quoteRequestFromShip, serviceChoices, shipRequestHash,
+  manualTrackingRefusal, shipmentForPage, shipToOf, shipToProblem, signLabelQuote, trackingCheckDue, HUUNEH_API, SHIPPING_TYPES, SHIPPING_TYPE_LABELS, shippingTypeFor,
 } from "@/lib/eshipper-shipments";
-import { claimLabel, readLabelOrder, readOrderWithShipments, releaseLabelClaim, saveShipments, shipmentsStoreMode } from "@/lib/eshipper-shipments-store";
+import { claimLabel, listShipmentRecords, localOrderOverlay, readLabelOrder, readOrderWithShipments, releaseLabelClaim, saveShipments, saveShippingType, setOrdersStatus, shipmentsStoreMode, undoShippedBy } from "@/lib/eshipper-shipments-store";
+import { checkOneTracking } from "@/lib/eshipper-tracking";
 import { getEshipperLiveLabels } from "@/lib/integration-secrets-store";
 import { cartPackages } from "@/lib/shipping-weights";
 import { getShippingZones } from "@/lib/shipping-zones-store";
@@ -105,7 +109,10 @@ const forPage = (list, showCosts = true) => (Array.isArray(list) ? list : []).sl
 const showCostsNow = async () => true;
 
 /** labelEligibility with the local cities from Admin → Settings (zones: getShippingZones()). */
-const eligibilityOf = (order, zones) => labelEligibility(order, zones?.localCities);
+const overrideOf = (order) => (SHIPPING_TYPES.includes(order?.shippingTypeOverride?.type) ? order.shippingTypeOverride.type : "");
+const eligibilityOf = (order, zones) => labelEligibility(order, zones?.localCities, overrideOf(order));
+/** Which shipping section the page shows (eShipper / Huuneh / manual), and the owner's choice. */
+const shippingOf = (order, zones) => ({ ...shippingTypeFor(order, zones?.localCities, overrideOf(order)), override: overrideOf(order), automatic: shippingTypeFor(order, zones?.localCities).type, types: SHIPPING_TYPES, labels: SHIPPING_TYPE_LABELS, huunehApi: HUUNEH_API, hasLabel: Boolean(activeShipment(order?.eshipperShipments)) });
 
 export async function GET(req) {
   const authError = await requireAdmin(req);
@@ -123,7 +130,7 @@ export async function GET(req) {
     if (!eligibility.eligible) {
       // A label made before (e.g. when the rules were different) still shows, so it can be cancelled.
       const [liveLabels, showCosts] = await Promise.all([activeShipment(order.eshipperShipments) ? getEshipperLiveLabels() : false, showCostsNow()]);
-      return json({ eligible: false, reason: eligibility.reason, note: eligibility.note, shippingMethod: paid.name, pickup: eligibility.reason === "pickup", shipments: forPage(order.eshipperShipments, showCosts), liveLabels, local, showCostProfit: showCosts });
+      return json({ eligible: false, shipping: shippingOf(order, zones), reason: eligibility.reason, note: eligibility.note, shippingMethod: paid.name, pickup: eligibility.reason === "pickup", shipments: forPage(order.eshipperShipments, showCosts), liveLabels, local, showCostProfit: showCosts, trackingDue: trackingCheckDue(activeShipment(order.eshipperShipments)), orderOverlay: local ? await localOrderOverlay(page.id) : null });
     }
     const shipTo = shipToOf(order);
     const [liveLabels, configured, boxes] = await Promise.all([
@@ -133,6 +140,7 @@ export async function GET(req) {
     ]);
     return json({
       eligible: true,
+      shipping: shippingOf(order, zones),
       reason: eligibility.reason,
       code: orderCodeOf(order),
       sharedWith,
@@ -144,8 +152,15 @@ export async function GET(req) {
       boxes,
       // Every label starts as a residential delivery (the card's switch changes it).
       residential: true,
+      // Insurance starts as No insurance (owner decision 2026-12-22, again); picking eShipper or
+      // Carrier insurance on the card fills in the value of the goods on this label.
+      insurance: { type: "none", value: goodsValueOf(sharing) },
       pickup: defaultPickup(),
       shipments: forPage(order.eshipperShipments),
+      // A real label still on its way and not asked about for 2 hours: the card asks eShipper (read only).
+      trackingDue: trackingCheckDue(activeShipment(order.eshipperShipments)),
+      // On this computer: the status and tracking kept in the local file (the page reads the live order).
+      orderOverlay: local ? await localOrderOverlay(page.id) : null,
       liveLabels,
       configured,
       local,
@@ -170,13 +185,14 @@ export async function POST(req) {
   const orderId = String(body?.orderId || "").trim();
   const action = String(body?.action || "");
   if (!validId(orderId)) return json({ error: "Missing order ID." }, 400);
-  if (!["preview", "create", "cancel", "check-billing"].includes(action)) return json({ error: "Unknown action." }, 400);
+  if (!["preview", "create", "cancel", "check-billing", "link", "check-tracking", "set-type"].includes(action)) return json({ error: "Unknown action." }, 400);
 
   let order;
+  let page;
   let sharing;
   let zones;
   try {
-    [{ order, sharing }, zones] = await Promise.all([readLabelOrder(orderId), getShippingZones()]);
+    [{ page, order, sharing }, zones] = await Promise.all([readLabelOrder(orderId), getShippingZones()]);
   } catch (e) {
     console.error("[eshipper-shipment] order read failed:", e.message);
     return json({ error: "Could not read the order." }, 500);
@@ -186,11 +202,36 @@ export async function POST(req) {
 
   const showCosts = await showCostsNow();
   // Cancelling a shipment already made is always allowed.
-  if (action === "cancel") return withLock(order.id, (fresh) => cancel(fresh, by, showCosts));
+  // The order parts this label covers (a split mixed cart's label covers every part the shop ships).
+  const partIds = (sharing || []).map((x) => x?.id).filter(Boolean);
+  if (!partIds.length) partIds.push(order.id);
+  // "Change shipping type": eShipper / Huuneh / manual, or "" for automatic (admin-only record).
+  if (action === "set-type") {
+    const type = String(body.type || "");
+    if (type && !SHIPPING_TYPES.includes(type)) return json({ error: "Unknown shipping type." }, 400);
+    try {
+      const store = await saveShippingType(partIds, type || null, { by });
+      const fresh = await readOrderWithShipments(order.id);
+      return json({ ok: true, shipping: shippingOf(fresh || order, zones), local: store === "local" });
+    } catch (e) {
+      console.error("[eshipper-shipment] set-type failed:", e.message);
+      return json({ error: "Could not save the shipping type." }, 500);
+    }
+  }
+  if (action === "cancel") return withLock(order.id, (fresh) => cancel(fresh, by, showCosts, partIds));
+  // "Check delivery now" (auto: the card opening; skipped unless due). Read only at eShipper.
+  if (action === "check-tracking") return withLock(order.id, (fresh) => checkTracking(fresh, by, showCosts, body.auto === true, page?.id || orderId));
   // Looking a label up for billing adjustments: read only at eShipper, always allowed. It holds the
   // same lock as create and cancel, so two clicks can't both call eShipper and a cancel can't
   // overwrite what it saves.
   if (action === "check-billing") return withLock(order.id, (fresh) => checkBilling(fresh, by, showCosts));
+  // A shipment eShipper made without a clear answer here ("Outcome unknown"): linked by its eShipper
+  // order number, looked up at eShipper (read only), so its label, tracking and invoice show here.
+  if (action === "link") {
+    const eshipperOrderId = String(body.eshipperOrderId || "").trim();
+    if (!/^\d{1,20}$/.test(eshipperOrderId)) return json({ error: "Enter the eShipper order number (digits only, from your eShipper account)." }, 400);
+    return withLock(order.id, (fresh) => link(fresh, eshipperOrderId, code, by, showCosts, partIds, body.confirmNoReference === true));
+  }
 
   const eligibility = eligibilityOf(order, zones);
   if (!eligibility.eligible) return json({ error: eligibility.note || "This order doesn't ship with eShipper." }, 400);
@@ -203,6 +244,11 @@ export async function POST(req) {
   if (pickup.error) return json({ error: pickup.error }, 400);
   // Residential unless the owner switched it to Business (the same value for price check and label).
   const residential = cleanResidential(body.residential);
+  // Insurance: none unless the owner picked it on the card (the same choice for price check and label;
+  // the request hash covers it, so a label can't be made with a different choice than was priced).
+  const insured = cleanInsurance(body.insurance);
+  if (insured.error) return json({ error: insured.error }, 400);
+  const insurance = insured.insurance;
   const requestFor = (serviceId) => buildShipRequest({
     from: { ...STORE_ADDRESS, email: storeContactEmail() },
     to: shipTo,
@@ -212,11 +258,12 @@ export async function POST(req) {
     reference: code,
     storeEmail: storeContactEmail(),
     residential,
+    insurance,
   });
   const liveLabels = await getEshipperLiveLabels();
   const paid = paidShippingOf(order, sharing);
 
-  if (action === "preview") return preview({ order, requestFor, liveLabels, paid, residential });
+  if (action === "preview") return preview({ order, requestFor, liveLabels, paid, residential, insurance });
 
   // action === "create": only a service from the price check the owner confirmed, for this exact request.
   const serviceId = String(body.serviceId || "").trim();
@@ -244,7 +291,7 @@ export async function POST(req) {
       now = serviceChoices(await eshipperQuotes(quoteRequestFromShip(request))).find((c) => c.serviceId === serviceId) || null;
     } catch (e) {
       console.warn(`[eshipper-shipment] ${code}: price re-check failed:`, e.message);
-      return json({ error: "eShipper's price couldn't be checked again just now, so no label was made. Try again in a moment." }, 502);
+      return json({ error: `eShipper's price couldn't be checked again just now, so no label was made${e.message ? ` (${String(e.message).slice(0, 300)})` : ""}. Try again in a moment.` }, 502);
     }
     if (!now) return json({ error: `eShipper no longer offers ${serviceName || "this service"} for these boxes. Check live prices again and pick another service.`, reviewAgain: true }, 409);
     if (priceMoved(choice.charge, now.charge)) {
@@ -276,10 +323,11 @@ export async function POST(req) {
     try {
       reply = await createShipment(request);
     } catch (e) {
-      console.error(`[eshipper-shipment] create failed for ${code}:`, e.message);
+      // e.message carries eShipper's full reason (or the start of its raw reply): logged for the developers.
+      console.error(`[eshipper-shipment] create failed for ${code} (HTTP ${e.status}):`, e.message);
       if (e.unknownOutcome) {
         // eShipper may have made it: keep a record that blocks another label until it's checked.
-        const held = newUnknownShipment({ request, serviceName, reason: e.message, by });
+        const held = newUnknownShipment({ request, serviceName, reason: e.message, by, reply: e.reply });
         await saveShipments(order.id, [...list, held]).catch((err) => console.error(`[eshipper-shipment] ${code}: could not save the unknown attempt:`, err.message));
         return json({ error: e.message, unknownOutcome: true }, e.status === -1 ? 504 : 502);
       }
@@ -294,7 +342,8 @@ export async function POST(req) {
         labels,
         eshipperOrderId: shipment.eshipperOrderId,
       });
-      return json({ ok: true, testMode: false, shipment: shipmentForPage(shipment, { showCosts }), local: store === "local" });
+      const shipped = await markShipped(partIds, shipment, by, code);
+      return json({ ok: true, testMode: false, shipment: shipmentForPage(shipment, { showCosts }), local: store === "local", ...shipped });
     } catch (e) {
       // The shipment exists at eShipper, but couldn't be saved here: say so plainly.
       console.error(`[eshipper-shipment] ${code}: shipment ${shipment.eshipperOrderId} created but not saved:`, e.message);
@@ -307,7 +356,7 @@ export async function POST(req) {
  * "Check live prices": every eShipper service for these boxes and this pickup day, cheapest first,
  * each with a signed price note tied to the exact request that service would send.
  */
-async function preview({ order, requestFor, liveLabels, paid, residential }) {
+async function preview({ order, requestFor, liveLabels, paid, residential, insurance }) {
   const secret = labelQuoteSecret();
   // The parcels, addresses and day are the same for every service (the quote body has no service).
   const quoteBody = quoteRequestFromShip(requestFor(0));
@@ -319,7 +368,8 @@ async function preview({ order, requestFor, liveLabels, paid, residential }) {
       if (!choices.length) quoteError = "eShipper offered no services for these boxes and this address.";
     } catch (e) {
       console.warn("[eshipper-shipment] price check failed:", e.message);
-      quoteError = "eShipper's prices couldn't be checked right now.";
+      // eShipper's own reason (e.g. an insurance option it won't price), so the owner knows what to change.
+      quoteError = `eShipper's prices couldn't be checked right now${e.message ? ` (${String(e.message).slice(0, 300)})` : ""}.`;
     }
   } else {
     quoteError = "No eShipper login is set (Admin → Settings → Integrations).";
@@ -338,6 +388,7 @@ async function preview({ order, requestFor, liveLabels, paid, residential }) {
     services,
     selectedServiceId,
     residential,
+    insurance,
     paidServiceOffered: Boolean(paid.serviceId) && choices.some((c) => c.serviceId === String(paid.serviceId) && !c.unpriced),
     // What will be sent (the service id is the one picked).
     request: requestFor(selectedServiceId || 0),
@@ -393,7 +444,135 @@ async function checkBilling(order, by, showCosts) {
   }
 }
 
-async function cancel(order, by, showCosts = true) {
+/**
+ * A real label was made (or linked): the order parts it covers move to "Shipped" (not an order
+ * already Shipped, Delivered, Completed or Cancelled). Nothing is emailed: the page then asks the
+ * admin. Returns { statusChanged, shippedTracking, statusError? } for the response.
+ */
+async function markShipped(partIds, shipment, by, code) {
+  const shippedTracking = { carrier: shipment.carrierName || "", trackingNumber: shipment.trackingNumber || "", trackingUrl: shipment.trackingUrl || "" };
+  try {
+    const statusChanged = await setOrdersStatus(partIds, "shipped", {
+      by,
+      label: shipment.eshipperOrderId,
+      // The other parts of a split cart get the same tracking (the host part already has it).
+      ...(partIds.length > 1 && (shippedTracking.trackingNumber || shippedTracking.trackingUrl)
+        ? { fields: { carrier: shippedTracking.carrier || null, trackingNumber: shippedTracking.trackingNumber || null, shippingTrackingNumber: shippedTracking.trackingNumber || null, trackingUrl: shippedTracking.trackingUrl || null } }
+        : {}),
+      note: `eShipper label ${shipment.eshipperOrderId}${shipment.carrierName ? `, ${shipment.carrierName}` : ""}${shipment.trackingNumber ? ` ${shipment.trackingNumber}` : ""}`,
+    });
+    return { statusChanged, shippedTracking };
+  } catch (e) {
+    console.error(`[eshipper-shipment] ${code}: label saved, but the status could not be set to Shipped:`, e.message);
+    return { statusChanged: [], shippedTracking, statusError: "The label is saved, but the order's status couldn't be changed to Shipped. Change it by hand." };
+  }
+}
+
+/** "Check delivery now" / the card opening (auto): where the current label is, from eShipper (read only). */
+async function checkTracking(order, by, showCosts, auto, pageId) {
+  const current = activeShipment(order.eshipperShipments);
+  if (auto) {
+    if (!trackingCheckDue(current)) return json({ ok: true, skipped: true });
+  } else {
+    const refusal = manualTrackingRefusal(current);
+    if (refusal) return json({ error: refusal }, /moment ago/.test(refusal) ? 429 : 409);
+  }
+  if (!(await eshipperConfigured())) return json({ error: "No eShipper login is set (Admin → Settings → Integrations)." }, 400);
+  try {
+    const r = await checkOneTracking(order.id, current, { by: auto ? "order page" : by });
+    const fresh = await readOrderWithShipments(order.id);
+    const local = shipmentsStoreMode() === "local";
+    return json({ ok: true, shipment: shipmentForPage(r.shipment, { showCosts }), shipments: forPage(fresh?.eshipperShipments, showCosts), delivered: r.delivered, emailed: r.emailed || [], local, orderOverlay: local ? await localOrderOverlay(pageId) : null });
+  } catch (e) {
+    console.error(`[eshipper-shipment] tracking check failed for ${current?.eshipperOrderId}:`, e.message);
+    return json({ error: e.message || "eShipper could not be reached. Try again later." }, 502);
+  }
+}
+
+/** The goods value of the parts a label covers (subtotal after discount, before shipping and tax), or "". */
+function goodsValueOf(parts) {
+  let total = 0;
+  for (const p of Array.isArray(parts) ? parts : []) {
+    const t = p?.totals || {};
+    const sub = Number(t.discountedSubtotal ?? (Number(t.subtotal) - (Number(t.discount) || 0)));
+    if (Number.isFinite(sub) && sub > 0) total += sub;
+  }
+  return total > 0 ? Math.round(total * 100) / 100 : "";
+}
+
+/**
+ * Link the shipment eShipper made to this order's "Outcome unknown" attempt: GET /api/v2/ship/{id}
+ * (read only). Refused when eShipper's references name another order. The record keeps the boxes,
+ * pickup and insurance from the attempt; the reply gives the tracking, label and what was billed.
+ */
+async function link(order, eshipperOrderId, code, by, showCosts, partIds = [order.id], confirmNoReference = false) {
+  const list = order.eshipperShipments || [];
+  const current = activeShipment(list);
+  if (current && current.status !== "unknown") return json({ error: `This order already has a shipment (${current.eshipperOrderId || "test"}). Cancel it first.` }, 409);
+  // No failed attempt: an eShipper order the owner made by hand on eShipper's site, attached here.
+  const base = current || {};
+  if (!(await eshipperConfigured())) return json({ error: "No eShipper login is set (Admin → Settings → Integrations)." }, 400);
+  let raw;
+  try {
+    raw = await getShipmentDetails(eshipperOrderId);
+  } catch (e) {
+    console.error(`[eshipper-shipment] link lookup failed for ${eshipperOrderId}:`, e.message);
+    return json({ error: e.message || "eShipper could not be reached. Try again later." }, 502);
+  }
+  if (raw?.notFound) return json({ error: `eShipper has no shipment ${eshipperOrderId} on this account.` }, 404);
+  const reply = shipReplyOf(raw) || {};
+  // eShipper's references must name this order (they hold the order code the label was made with).
+  const refs = [reply.reference?.code, reply.reference?.name, reply.reference1, reply.reference2?.code, ...(Array.isArray(reply.packages) ? reply.packages.map((p) => p?.reference) : [])]
+    .map((x) => String(x ?? "").trim()).filter(Boolean);
+  // No reference on eShipper's record (common for a shipment booked by hand on eShipper's site):
+  // linked only once the owner confirms it is this order's shipment (other orders are still checked).
+  if (!refs.length && !(confirmNoReference && !current)) {
+    return json({ error: current
+      ? `eShipper's record for ${eshipperOrderId} has no order reference, so it can't be checked against ${code}. Link it only if you made it from this order: contact the developers.`
+      : `eShipper's record for ${eshipperOrderId} has no order reference, so it can't be checked against ${code}. Link it only if you booked it for this order.`, code: "no_reference", canConfirm: !current }, 409);
+  }
+  if (refs.length && !refs.some((r) => r.toUpperCase().includes(String(code).toUpperCase()))) {
+    return json({ error: `eShipper shipment ${eshipperOrderId} is for ${refs[0]}, not ${code}. Check the number.` }, 409);
+  }
+  // Not a shipment another order already holds.
+  let records;
+  try {
+    records = await listShipmentRecords();
+  } catch (e) {
+    console.error("[eshipper-shipment] link: could not read the shipment records:", e.message);
+    return json({ error: "Could not check the other orders' shipments. Try again in a moment." }, 503);
+  }
+  const elsewhere = records.find((r) => r.orderId !== order.id && (r.shipments || []).some((x) => String(x?.eshipperOrderId) === eshipperOrderId && x.status !== "cancelled"));
+  if (elsewhere) return json({ error: `eShipper shipment ${eshipperOrderId} is already on another order.` }, 409);
+  const { shipment: parsed, labels } = parseShipReply(reply, { by, orderId: eshipperOrderId });
+  const shipment = applyBillingCheck({
+    ...parsed,
+    eshipperOrderId: orderIdOfReply(reply) || eshipperOrderId,
+    serviceName: parsed.serviceName || base.serviceName || "",
+    // Only what the attempt recorded (Firestore refuses undefined values).
+    ...Object.fromEntries(["insurance", "residential", "boxes", "pickupRequested"].filter((k) => base[k] !== undefined).map((k) => [k, base[k]])),
+    createdAt: base.createdAt || parsed.createdAt || new Date().toISOString(), createdBy: base.createdBy || parsed.createdBy || String(by).slice(0, 120),
+    linkedAt: new Date().toISOString(), linkedBy: String(by).slice(0, 120),
+    message: current ? `Linked to eShipper order ${eshipperOrderId} after the create got no clear answer.` : `eShipper order ${eshipperOrderId} (made on eShipper's site) linked to this order${refs.length ? "" : " (no reference on eShipper's record: confirmed by the owner)"}.`,
+  }, reply, { by });
+  // Plain values only: Firestore refuses undefined anywhere in the record.
+  const saved = JSON.parse(JSON.stringify(shipment));
+  const next = current ? list.map((s) => (s === current ? saved : s)) : [...list, saved];
+  try {
+    const store = await saveShipments(order.id, next, {
+      tracking: { carrier: shipment.carrierName, trackingNumber: shipment.trackingNumber, trackingUrl: shipment.trackingUrl },
+      labels,
+      eshipperOrderId: shipment.eshipperOrderId,
+    });
+    const shipped = await markShipped(partIds, shipment, by, code);
+    return json({ ok: true, shipment: shipmentForPage(shipment, { showCosts }), shipments: forPage(next, showCosts), local: store === "local", ...shipped });
+  } catch (e) {
+    console.error(`[eshipper-shipment] ${code}: link save failed:`, e.message);
+    return json({ error: "eShipper found the shipment, but it couldn't be saved on this order. Try again." }, 500);
+  }
+}
+
+async function cancel(order, by, showCosts = true, partIds = [order.id]) {
   const current = activeShipment(order.eshipperShipments);
   if (!current) return json({ error: "This order has no shipment to cancel." }, 409);
   let message = "";
@@ -416,7 +595,15 @@ async function cancel(order, by, showCosts = true) {
     // The order's tracking fields pointed at the cancelled label: cleared, so no email sends it.
     const clearTracking = !current.testMode && current.trackingNumber && order.trackingNumber === current.trackingNumber;
     const store = await saveShipments(order.id, list, clearTracking ? { tracking: { carrier: null, trackingNumber: null, trackingUrl: null } } : {});
-    return json({ ok: true, shipments: forPage(list, showCosts), local: store === "local" });
+    // Orders this label made "Shipped" go back to the status they had (not if changed since).
+    let statusChanged = [];
+    if (!current.testMode && current.status !== "unknown" && current.eshipperOrderId) {
+      statusChanged = await undoShippedBy(partIds, current.eshipperOrderId, { by }).catch((e) => {
+        console.error(`[eshipper-shipment] could not put the status back after cancelling ${current.eshipperOrderId}:`, e.message);
+        return [];
+      });
+    }
+    return json({ ok: true, shipments: forPage(list, showCosts), local: store === "local", statusChanged, clearedTracking: Boolean(clearTracking), orderId: order.id, clearedTrackingNumber: clearTracking ? current.trackingNumber : "" });
   } catch (e) {
     console.error("[eshipper-shipment] cancel save failed:", e.message);
     return json({ error: current.testMode || current.status === "unknown" ? "Could not save." : "The shipment was cancelled at eShipper, but that couldn't be saved on this order." }, 500);
