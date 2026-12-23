@@ -8,25 +8,9 @@ import {
   buildMegaMenuFromCategories,
   isApparelMenu
 } from "@/lib/mega-menu";
-import { 
-  Save, 
-  RefreshCw, 
-  Plus, 
-  Trash2, 
-  ArrowUp, 
-  ArrowDown, 
-  ChevronDown, 
-  ChevronUp, 
-  Sparkles, 
-  CheckCircle2, 
-  AlertCircle, 
-  Layers, 
-  Link as LinkIcon, 
-  Eye, 
-  EyeOff,
-  Sliders,
-  ExternalLink
-} from "lucide-react";
+import { Save, RefreshCw, Plus, Trash2, ArrowUp, ArrowDown, ChevronDown, ChevronUp } from "lucide-react";
+import { PageHeader, Card, CardHead, Button, Pill, Label, Input, Select, Textarea, Switch, Note, SkeletonCard, useConfirm } from "@/components/admin/ui";
+import s from "./AdminMegaMenuManager.module.css";
 import { adminFetch } from "@/lib/admin-fetch";
 
 export default function AdminMegaMenuManager({ categories = [], onCategoriesUpdated }) {
@@ -35,6 +19,7 @@ export default function AdminMegaMenuManager({ categories = [], onCategoriesUpda
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ type: "", text: "" });
   const [expandedIndex, setExpandedIndex] = useState(0);
+  const confirm = useConfirm();
 
   // Fetch initial mega menu configuration
   const fetchMegaMenu = async () => {
@@ -84,11 +69,11 @@ export default function AdminMegaMenuManager({ categories = [], onCategoriesUpda
   };
 
   // Auto-sync from real Firestore categories
-  const handleAutoSync = () => {
-    if (confirm("This will regenerate the mega menu based on the categories currently in the database. Any custom spotlight banners will be reset to defaults. Continue?")) {
+  const handleAutoSync = async () => {
+    if (await confirm({ title: "Rebuild the menu from the database?", body: "This will regenerate the mega menu based on the categories currently in the database. Any custom spotlight banners will be reset to defaults. Continue?", confirmLabel: "Rebuild menu", danger: true })) {
       const generated = buildMegaMenuFromCategories(categories);
       setMenuItems(generated);
-      setMessage({ type: "info", text: "Mega menu regenerated from database categories. Click 'Save Changes' to apply." });
+      setMessage({ type: "info", text: "Mega menu regenerated from database categories. Click 'Save menu to the live store…' to apply." });
     }
   };
 
@@ -119,8 +104,8 @@ export default function AdminMegaMenuManager({ categories = [], onCategoriesUpda
   };
 
   // Remove Top Item
-  const removeItem = (index) => {
-    if (confirm(`Remove "${menuItems[index]?.name}" from the header mega menu?`)) {
+  const removeItem = async (index) => {
+    if (await confirm({ title: "Remove menu item?", body: `Remove "${menuItems[index]?.name}" from the header mega menu?`, confirmLabel: "Remove", danger: true })) {
       const newItems = menuItems.filter((_, i) => i !== index);
       setMenuItems(newItems);
     }
@@ -236,566 +221,212 @@ export default function AdminMegaMenuManager({ categories = [], onCategoriesUpda
   // Available root categories not yet in menu
   const availableRoots = categories.filter(c => !c.parentId && !menuItems.some(m => m.id === c.id));
 
+  // Saving goes straight to the live storefront header, so confirm first (design: MegaMenu.html).
+  const requestSave = async () => {
+    const ok = await confirm({
+      title: "Save the header menu to the live store?",
+      body: `The storefront's top menu will change straight away for every customer (${menuItems.length} menu items, ${menuItems.filter(m => m.enabled !== false).length} shown).`,
+      confirmLabel: "Save to live store",
+    });
+    if (ok) handleSave();
+  };
+
+  const header = (
+    <PageHeader
+      title={<>Header menu <Pill tone="ready" className={s.live}>Live</Pill></>}
+      subtitle="The storefront’s top menu: order, badges, icons, dropdown subcategories and spotlight banners."
+      actions={<>
+        <Button variant="ghost" icon={RefreshCw} onClick={handleAutoSync} disabled={loading}>Auto-sync from database…</Button>
+        <Button variant="primary" icon={Save} onClick={requestSave} loading={saving} disabled={loading}>
+          {saving ? "Saving..." : "Save menu to the live store…"}
+        </Button>
+      </>}
+    />
+  );
+
   if (loading) {
     return (
-      <div style={{ padding: "3rem", textAlign: "center", color: "#64748B" }}>
-        <RefreshCw className="animate-spin" size={24} style={{ margin: "0 auto 1rem", color: "#2563EB" }} />
-        <p>Loading Mega Menu settings...</p>
-      </div>
+      <>
+        {header}
+        <Card><div className="ax-card-body ax-col"><span className="ax-ter ax-small">Loading Mega Menu settings...</span></div></Card>
+        <SkeletonCard rows={5} />
+      </>
     );
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-      {/* Top Banner Actions */}
-      <div style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        flexWrap: "wrap",
-        gap: "1rem",
-        backgroundColor: "#FFFFFF",
-        padding: "1.25rem 1.5rem",
-        borderRadius: "12px",
-        border: "1px solid #E2E8F0",
-        boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)"
-      }}>
-        <div>
-          <h2 style={{ fontSize: "1.25rem", fontWeight: 800, color: "#0F172A", margin: 0 }}>
-            Header Mega Menu Navigation
-          </h2>
-          <p style={{ color: "#64748B", fontSize: "0.85rem", margin: "0.25rem 0 0 0" }}>
-            Customize the top navigation categories, badges, icons, dropdown subcategories, and spotlight banners.
-          </p>
-        </div>
+    <>
+      {header}
 
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          <button
-            onClick={handleAutoSync}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.4rem",
-              padding: "0.55rem 1rem",
-              backgroundColor: "#F1F5F9",
-              color: "#334155",
-              border: "1px solid #CBD5E1",
-              borderRadius: "8px",
-              fontSize: "0.825rem",
-              fontWeight: 600,
-              cursor: "pointer"
-            }}
-          >
-            <RefreshCw size={15} /> Auto-Sync from Database
-          </button>
-
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.5rem",
-              padding: "0.55rem 1.25rem",
-              backgroundColor: "#2563EB",
-              color: "white",
-              border: "none",
-              borderRadius: "8px",
-              fontSize: "0.85rem",
-              fontWeight: 700,
-              cursor: "pointer",
-              boxShadow: "0 2px 8px rgba(37, 99, 235, 0.3)"
-            }}
-          >
-            {saving ? <RefreshCw className="animate-spin" size={15} /> : <Save size={15} />}
-            {saving ? "Saving..." : "Save Mega Menu"}
-          </button>
-        </div>
-      </div>
-
-      {/* Message Banner */}
       {message.text && (
-        <div style={{
-          padding: "0.85rem 1.25rem",
-          borderRadius: "8px",
-          display: "flex",
-          alignItems: "center",
-          gap: "0.6rem",
-          fontWeight: 600,
-          fontSize: "0.85rem",
-          backgroundColor: message.type === "success" ? "#ECFDF5" : (message.type === "error" ? "#FEF2F2" : "#EFF6FF"),
-          color: message.type === "success" ? "#065F46" : (message.type === "error" ? "#991B1B" : "#1E40AF"),
-          border: `1px solid ${message.type === "success" ? "#A7F3D0" : (message.type === "error" ? "#FECACA" : "#BFDBFE")}`
-        }}>
-          {message.type === "success" ? <CheckCircle2 size={18} /> : (message.type === "error" ? <AlertCircle size={18} /> : <Sparkles size={18} />)}
-          <span>{message.text}</span>
-        </div>
+        <Note tone={message.type === "success" ? "ok" : message.type === "error" ? "bad" : "info"}>{message.text}</Note>
       )}
 
-      {/* Menu Categories List */}
-      <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-        {menuItems.map((item, idx) => {
-          const Icon = getMegaMenuIcon(item.iconName || item.icon);
-          // Custom Apparel: its dropdown is built automatically from the apparel categories, so
-          // here it can only be moved, shown/hidden or removed.
-          const isApparel = isApparelMenu(item);
-          const isExpanded = !isApparel && expandedIndex === idx;
-          const isEnabled = item.enabled !== false;
+      <Card className="ax-rise d1">
+        <CardHead
+          title={`Menu items (${menuItems.length})`}
+          sub="Top to bottom here is left to right in the storefront header. Open an item to edit its dropdown and spotlight card."
+        />
+        <ul className={s.list}>
+          {menuItems.map((item, idx) => {
+            const Icon = getMegaMenuIcon(item.iconName || item.icon);
+            // Custom Apparel: its dropdown is built automatically from the apparel categories, so
+            // here it can only be moved, shown/hidden or removed.
+            const isApparel = isApparelMenu(item);
+            const isExpanded = !isApparel && expandedIndex === idx;
+            const isEnabled = item.enabled !== false;
+            const panelId = `mm-panel-${idx}`;
 
-          return (
-            <div
-              key={item.id || idx}
-              style={{
-                backgroundColor: "#FFFFFF",
-                borderRadius: "12px",
-                border: isExpanded ? "2px solid #3B82F6" : "1px solid #E2E8F0",
-                overflow: "hidden",
-                boxShadow: "0 1px 4px rgba(0, 0, 0, 0.03)",
-                opacity: isEnabled ? 1 : 0.6
-              }}
-            >
-              {/* Category Header Row */}
-              <div style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "1rem 1.25rem",
-                backgroundColor: isExpanded ? "#F8FAFC" : "#FFFFFF",
-                cursor: isApparel ? "default" : "pointer",
-                gap: "1rem"
-              }}
-              onClick={() => { if (!isApparel) setExpandedIndex(isExpanded ? null : idx); }}
-              >
-                {/* Left: Reorder & Icon & Title */}
-                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "2px" }} onClick={(e) => e.stopPropagation()}>
-                    <button
-                      disabled={idx === 0}
-                      onClick={() => moveItem(idx, -1)}
-                      style={{ background: "none", border: "none", cursor: idx === 0 ? "default" : "pointer", padding: "1px", opacity: idx === 0 ? 0.3 : 0.8 }}
-                    >
-                      <ArrowUp size={14} />
-                    </button>
-                    <button
-                      disabled={idx === menuItems.length - 1}
-                      onClick={() => moveItem(idx, 1)}
-                      style={{ background: "none", border: "none", cursor: idx === menuItems.length - 1 ? "default" : "pointer", padding: "1px", opacity: idx === menuItems.length - 1 ? 0.3 : 0.8 }}
-                    >
-                      <ArrowDown size={14} />
-                    </button>
+            return (
+              <li key={item.id || idx} className={`${s.item} ${isEnabled ? "" : s.off}`}>
+                <div className={s.row}>
+                  <div className={s.move}>
+                    <Button variant="plain" size="sm" icon={ArrowUp} disabled={idx === 0} onClick={() => moveItem(idx, -1)} aria-label={`Move ${item.name || "item"} up`} />
+                    <Button variant="plain" size="sm" icon={ArrowDown} disabled={idx === menuItems.length - 1} onClick={() => moveItem(idx, 1)} aria-label={`Move ${item.name || "item"} down`} />
                   </div>
-
-                  <div style={{
-                    width: "36px",
-                    height: "36px",
-                    borderRadius: "8px",
-                    backgroundColor: "#EFF6FF",
-                    color: "#2563EB",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0
-                  }}>
-                    <Icon size={18} />
-                  </div>
-
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                      <span style={{ fontWeight: 800, fontSize: "0.95rem", color: "#0F172A" }}>
-                        {item.name || "Untitled Category"}
-                      </span>
-                      {item.badge && (
-                        <span style={{
-                          backgroundColor: item.badge === "HOT" ? "#EF4444" : "#2563EB",
-                          color: "white",
-                          fontSize: "0.65rem",
-                          fontWeight: 800,
-                          padding: "0.15rem 0.45rem",
-                          borderRadius: "10px"
-                        }}>
-                          {item.badge}
-                        </span>
-                      )}
-                      {!isEnabled && (
-                        <span style={{ backgroundColor: "#E2E8F0", color: "#64748B", fontSize: "0.7rem", fontWeight: 700, padding: "0.15rem 0.45rem", borderRadius: "6px" }}>
-                          Hidden
-                        </span>
-                      )}
-                    </div>
+                  <span className={s.icon} aria-hidden="true"><Icon size={18} /></span>
+                  <button
+                    type="button"
+                    className={s.title}
+                    onClick={() => { if (!isApparel) setExpandedIndex(isExpanded ? null : idx); }}
+                    aria-expanded={isApparel ? undefined : isExpanded}
+                    aria-controls={isApparel ? undefined : panelId}
+                    disabled={isApparel}
+                  >
+                    <span className={s.nameLine}>
+                      <b>{item.name || "Untitled Category"}</b>
+                      {item.badge && <Pill tone="prod" dot={false}>{item.badge}</Pill>}
+                      {!isEnabled && <Pill tone="done" dot={false}>Hidden</Pill>}
+                    </span>
                     {isApparel ? (
-                      <span style={{ fontSize: "0.75rem", color: "#64748B" }}>
-                        Dropdown is automatic: built from the apparel categories (Apparel Taxonomy). Use the arrows to reorder.
-                      </span>
+                      <span className="ax-ter ax-small">Dropdown is automatic: built from the apparel categories (Apparel Taxonomy). Use the arrows to reorder.</span>
                     ) : (
-                      <span style={{ fontSize: "0.75rem", color: "#64748B" }}>
-                        ID: <code style={{ backgroundColor: "#F1F5F9", padding: "0.1rem 0.3rem", borderRadius: "4px" }}>{item.id}</code> · {item.subcategories?.length || 0} Subcategories
-                      </span>
+                      <span className="ax-ter ax-small">ID: <code className="ax-code">{item.id}</code> · {item.subcategories?.length || 0} Subcategories</span>
+                    )}
+                  </button>
+                  <div className={s.rowActions}>
+                    <Switch checked={isEnabled} onChange={() => toggleItemEnabled(idx)} label={isEnabled ? `Disable ${item.name || "category"}` : `Enable ${item.name || "category"}`} />
+                    <span className={`ax-small ${isEnabled ? "ax-ok" : "ax-ter"} ax-hide-phone`}>{isEnabled ? "Active" : "Hidden"}</span>
+                    <Button variant="plain" size="sm" icon={Trash2} className="ax-bad" onClick={() => removeItem(idx)} aria-label={`Remove ${item.name || "item"} from menu`} title="Remove from Menu" />
+                    {!isApparel && (
+                      <Button variant="plain" size="sm" icon={isExpanded ? ChevronUp : ChevronDown} onClick={() => setExpandedIndex(isExpanded ? null : idx)} aria-label={isExpanded ? "Close editor" : "Open editor"} aria-expanded={isExpanded} aria-controls={panelId} />
                     )}
                   </div>
                 </div>
 
-                {/* Right: Quick actions */}
-                <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }} onClick={(e) => e.stopPropagation()}>
-                  <button
-                    onClick={() => toggleItemEnabled(idx)}
-                    title={isEnabled ? "Disable Category" : "Enable Category"}
-                    style={{
-                      padding: "0.35rem 0.6rem",
-                      borderRadius: "6px",
-                      border: "1px solid #CBD5E1",
-                      backgroundColor: isEnabled ? "#ECFDF5" : "#F8FAFC",
-                      color: isEnabled ? "#059669" : "#94A3B8",
-                      fontSize: "0.75rem",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "0.3rem"
-                    }}
-                  >
-                    {isEnabled ? <Eye size={14} /> : <EyeOff size={14} />}
-                    {isEnabled ? "Active" : "Hidden"}
-                  </button>
-
-                  <button
-                    onClick={() => removeItem(idx)}
-                    title="Remove from Menu"
-                    style={{
-                      padding: "0.35rem 0.5rem",
-                      borderRadius: "6px",
-                      border: "1px solid #FECACA",
-                      backgroundColor: "#FEF2F2",
-                      color: "#EF4444",
-                      cursor: "pointer"
-                    }}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-
-                  {!isApparel && (
-                    <button
-                      onClick={() => setExpandedIndex(isExpanded ? null : idx)}
-                      style={{ background: "none", border: "none", color: "#64748B", cursor: "pointer", padding: "0.25rem" }}
-                    >
-                      {isExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Expanded Category Editor */}
-              {isExpanded && (
-                <div style={{ padding: "1.5rem", borderTop: "1px solid #E2E8F0", display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-                  {/* Category Main Settings */}
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1rem" }}>
-                    <div>
-                      <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, color: "#475569", marginBottom: "0.35rem" }}>
-                        Display Name
-                      </label>
-                      <input
-                        type="text"
-                        value={item.name || ""}
-                        onChange={(e) => updateItemField(idx, "name", e.target.value)}
-                        style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "6px", border: "1px solid #CBD5E1", fontSize: "0.85rem" }}
-                      />
+                {isExpanded && (
+                  <div id={panelId} className={s.panel}>
+                    <div className={s.fields}>
+                      <Label label="Display name">
+                        <Input type="text" value={item.name || ""} onChange={(e) => updateItemField(idx, "name", e.target.value)} />
+                      </Label>
+                      <Label label="Category slug / ID">
+                        <Input type="text" value={item.id || ""} onChange={(e) => updateItemField(idx, "id", e.target.value)} />
+                      </Label>
+                      <Label label="Destination URL">
+                        <Input
+                          type="text"
+                          value={item.href || `/products?category=${item.id}`}
+                          onChange={(e) => updateItemField(idx, "href", e.target.value)}
+                          placeholder={`/products?category=${item.id}`}
+                        />
+                      </Label>
+                      <Label label="Badge (optional)" help="Saved in capitals.">
+                        <Input
+                          type="text"
+                          value={item.badge || ""}
+                          onChange={(e) => updateItemField(idx, "badge", e.target.value.toUpperCase())}
+                          placeholder="e.g. HOT, POPULAR, NEW"
+                        />
+                      </Label>
+                      <Label label="Icon">
+                        <Select value={item.iconName || "Folder"} onChange={(e) => updateItemField(idx, "iconName", e.target.value)}>
+                          {AVAILABLE_ICONS.map(ic => (
+                            <option key={ic.id} value={ic.id}>{ic.label}</option>
+                          ))}
+                        </Select>
+                      </Label>
                     </div>
 
-                    <div>
-                      <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, color: "#475569", marginBottom: "0.35rem" }}>
-                        Category Slug / ID
-                      </label>
-                      <input
-                        type="text"
-                        value={item.id || ""}
-                        onChange={(e) => updateItemField(idx, "id", e.target.value)}
-                        style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "6px", border: "1px solid #CBD5E1", fontSize: "0.85rem" }}
-                      />
-                    </div>
-
-                    <div>
-                      <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, color: "#475569", marginBottom: "0.35rem" }}>
-                        Destination URL
-                      </label>
-                      <input
-                        type="text"
-                        value={item.href || `/products?category=${item.id}`}
-                        onChange={(e) => updateItemField(idx, "href", e.target.value)}
-                        placeholder={`/products?category=${item.id}`}
-                        style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "6px", border: "1px solid #CBD5E1", fontSize: "0.85rem" }}
-                      />
-                    </div>
-
-                    <div>
-                      <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, color: "#475569", marginBottom: "0.35rem" }}>
-                        Badge (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={item.badge || ""}
-                        onChange={(e) => updateItemField(idx, "badge", e.target.value.toUpperCase())}
-                        placeholder="e.g. HOT, POPULAR, NEW"
-                        style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "6px", border: "1px solid #CBD5E1", fontSize: "0.85rem" }}
-                      />
-                    </div>
-
-                    <div>
-                      <label style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, color: "#475569", marginBottom: "0.35rem" }}>
-                        Icon
-                      </label>
-                      <select
-                        value={item.iconName || "Folder"}
-                        onChange={(e) => updateItemField(idx, "iconName", e.target.value)}
-                        style={{ width: "100%", padding: "0.5rem 0.75rem", borderRadius: "6px", border: "1px solid #CBD5E1", fontSize: "0.85rem", backgroundColor: "white" }}
-                      >
-                        {AVAILABLE_ICONS.map(ic => (
-                          <option key={ic.id} value={ic.id}>{ic.label}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Subcategories Editor */}
-                  <div style={{
-                    backgroundColor: "#F8FAFC",
-                    padding: "1.25rem",
-                    borderRadius: "8px",
-                    border: "1px solid #E2E8F0"
-                  }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem", flexWrap: "wrap", gap: "0.5rem" }}>
-                      <div>
-                        <h4 style={{ fontSize: "0.9rem", fontWeight: 800, color: "#0F172A", margin: 0 }}>
-                          Dropdown Subcategories ({item.subcategories?.length || 0})
-                        </h4>
-                        <span style={{ fontSize: "0.75rem", color: "#64748B" }}>
-                          These items appear in the two-column grid inside the mega menu dropdown.
-                        </span>
+                    <section className={s.block}>
+                      <div className="ax-spread" style={{ flexWrap: "wrap", gap: 8 }}>
+                        <div>
+                          <h3 className="ax-t3">Dropdown subcategories ({item.subcategories?.length || 0})</h3>
+                          <span className="ax-ter ax-small">These items appear in the two-column grid inside the mega menu dropdown.</span>
+                        </div>
+                        <div className="ax-row" style={{ gap: 6, flexWrap: "wrap" }}>
+                          <Button variant="ghost" size="sm" icon={RefreshCw} onClick={() => populateSubcategoriesFromDB(idx)}>Pull subcategories from database</Button>
+                          <Button variant="tinted" size="sm" icon={Plus} onClick={() => addSubcategory(idx)}>Add subcategory</Button>
+                        </div>
                       </div>
-
-                      <div style={{ display: "flex", gap: "0.5rem" }}>
-                        <button
-                          type="button"
-                          onClick={() => populateSubcategoriesFromDB(idx)}
-                          style={{
-                            padding: "0.35rem 0.75rem",
-                            borderRadius: "6px",
-                            border: "1px solid #CBD5E1",
-                            backgroundColor: "#FFFFFF",
-                            color: "#334155",
-                            fontSize: "0.75rem",
-                            fontWeight: 700,
-                            cursor: "pointer"
-                          }}
-                        >
-                          Pull Subcategories from Database
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => addSubcategory(idx)}
-                          style={{
-                            padding: "0.35rem 0.75rem",
-                            borderRadius: "6px",
-                            backgroundColor: "#2563EB",
-                            color: "white",
-                            border: "none",
-                            fontSize: "0.75rem",
-                            fontWeight: 700,
-                            cursor: "pointer",
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "0.25rem"
-                          }}
-                        >
-                          <Plus size={13} /> Add Subcategory
-                        </button>
-                      </div>
-                    </div>
-
-                    <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
                       {item.subcategories?.map((sub, sIdx) => (
-                        <div
-                          key={sIdx}
-                          style={{
-                            display: "grid",
-                            gridTemplateColumns: "1.5fr 1.5fr 2fr auto",
-                            gap: "0.75rem",
-                            alignItems: "center",
-                            backgroundColor: "#FFFFFF",
-                            padding: "0.6rem 0.75rem",
-                            borderRadius: "6px",
-                            border: "1px solid #E2E8F0"
-                          }}
-                        >
-                          <input
-                            type="text"
-                            value={sub.name || ""}
-                            onChange={(e) => updateSubcategory(idx, sIdx, "name", e.target.value)}
-                            placeholder="Subcategory Name"
-                            style={{ padding: "0.4rem 0.6rem", borderRadius: "4px", border: "1px solid #CBD5E1", fontSize: "0.8rem" }}
-                          />
-                          <input
-                            type="text"
-                            value={sub.href || ""}
-                            onChange={(e) => updateSubcategory(idx, sIdx, "href", e.target.value)}
-                            placeholder="/products?category=sub-id"
-                            style={{ padding: "0.4rem 0.6rem", borderRadius: "4px", border: "1px solid #CBD5E1", fontSize: "0.8rem" }}
-                          />
-                          <input
-                            type="text"
-                            value={sub.desc || ""}
-                            onChange={(e) => updateSubcategory(idx, sIdx, "desc", e.target.value)}
-                            placeholder="Short description text..."
-                            style={{ padding: "0.4rem 0.6rem", borderRadius: "4px", border: "1px solid #CBD5E1", fontSize: "0.8rem" }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => removeSubcategory(idx, sIdx)}
-                            style={{
-                              background: "none",
-                              border: "none",
-                              color: "#EF4444",
-                              cursor: "pointer",
-                              padding: "0.25rem"
-                            }}
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                        <div key={sIdx} className={s.subRow}>
+                          <Input type="text" aria-label={`Subcategory ${sIdx + 1} name`} value={sub.name || ""} onChange={(e) => updateSubcategory(idx, sIdx, "name", e.target.value)} placeholder="Subcategory Name" />
+                          <Input type="text" aria-label={`Subcategory ${sIdx + 1} link`} value={sub.href || ""} onChange={(e) => updateSubcategory(idx, sIdx, "href", e.target.value)} placeholder="/products?category=sub-id" />
+                          <Input type="text" aria-label={`Subcategory ${sIdx + 1} description`} value={sub.desc || ""} onChange={(e) => updateSubcategory(idx, sIdx, "desc", e.target.value)} placeholder="Short description text..." />
+                          <Button variant="danger" icon={Trash2} onClick={() => removeSubcategory(idx, sIdx)} aria-label={`Remove subcategory ${sub.name || sIdx + 1}`} />
                         </div>
                       ))}
-                    </div>
+                    </section>
+
+                    <section className={s.block}>
+                      <h3 className="ax-t3">Right-side spotlight feature card</h3>
+                      <div className={s.fields}>
+                        <Label label="Banner title">
+                          <Input type="text" value={item.spotlight?.title || ""} onChange={(e) => updateSpotlight(idx, "title", e.target.value)} />
+                        </Label>
+                        <Label label="CTA button text">
+                          <Input type="text" value={item.spotlight?.cta || "Explore Now"} onChange={(e) => updateSpotlight(idx, "cta", e.target.value)} />
+                        </Label>
+                        <Label label="CTA destination link">
+                          <Input type="text" value={item.spotlight?.href || item.href || `/products?category=${item.id}`} onChange={(e) => updateSpotlight(idx, "href", e.target.value)} />
+                        </Label>
+                        <Label label="Accent colour">
+                          <span className="ax-row" style={{ gap: 8 }}>
+                            <span className={s.swatch} style={{ background: item.spotlight?.accentColor || "#f97316" }} aria-hidden="true" />
+                            <Input type="text" value={item.spotlight?.accentColor || "#f97316"} onChange={(e) => updateSpotlight(idx, "accentColor", e.target.value)} />
+                          </span>
+                        </Label>
+                      </div>
+                      <Label label="Banner description">
+                        <Textarea rows={2} value={item.spotlight?.desc || ""} onChange={(e) => updateSpotlight(idx, "desc", e.target.value)} />
+                      </Label>
+                    </section>
                   </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
 
-                  {/* Spotlight Banner Editor */}
-                  <div style={{
-                    backgroundColor: "#0F172A",
-                    color: "white",
-                    padding: "1.25rem",
-                    borderRadius: "8px"
-                  }}>
-                    <h4 style={{ fontSize: "0.9rem", fontWeight: 800, color: "#38BDF8", marginBottom: "0.75rem" }}>
-                      Right-Side Spotlight Feature Card
-                    </h4>
-
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.75rem" }}>
-                      <div>
-                        <label style={{ display: "block", fontSize: "0.7rem", fontWeight: 700, color: "#94A3B8", marginBottom: "0.25rem" }}>
-                          Banner Title
-                        </label>
-                        <input
-                          type="text"
-                          value={item.spotlight?.title || ""}
-                          onChange={(e) => updateSpotlight(idx, "title", e.target.value)}
-                          style={{ width: "100%", padding: "0.45rem 0.65rem", borderRadius: "4px", border: "1px solid #334155", backgroundColor: "#1E293B", color: "white", fontSize: "0.8rem" }}
-                        />
-                      </div>
-
-                      <div>
-                        <label style={{ display: "block", fontSize: "0.7rem", fontWeight: 700, color: "#94A3B8", marginBottom: "0.25rem" }}>
-                          CTA Button Text
-                        </label>
-                        <input
-                          type="text"
-                          value={item.spotlight?.cta || "Explore Now"}
-                          onChange={(e) => updateSpotlight(idx, "cta", e.target.value)}
-                          style={{ width: "100%", padding: "0.45rem 0.65rem", borderRadius: "4px", border: "1px solid #334155", backgroundColor: "#1E293B", color: "white", fontSize: "0.8rem" }}
-                        />
-                      </div>
-
-                      <div>
-                        <label style={{ display: "block", fontSize: "0.7rem", fontWeight: 700, color: "#94A3B8", marginBottom: "0.25rem" }}>
-                          CTA Destination Link
-                        </label>
-                        <input
-                          type="text"
-                          value={item.spotlight?.href || item.href || `/products?category=${item.id}`}
-                          onChange={(e) => updateSpotlight(idx, "href", e.target.value)}
-                          style={{ width: "100%", padding: "0.45rem 0.65rem", borderRadius: "4px", border: "1px solid #334155", backgroundColor: "#1E293B", color: "white", fontSize: "0.8rem" }}
-                        />
-                      </div>
-
-                      <div>
-                        <label style={{ display: "block", fontSize: "0.7rem", fontWeight: 700, color: "#94A3B8", marginBottom: "0.25rem" }}>
-                          Accent Color
-                        </label>
-                        <input
-                          type="text"
-                          value={item.spotlight?.accentColor || "#f97316"}
-                          onChange={(e) => updateSpotlight(idx, "accentColor", e.target.value)}
-                          style={{ width: "100%", padding: "0.45rem 0.65rem", borderRadius: "4px", border: "1px solid #334155", backgroundColor: "#1E293B", color: "white", fontSize: "0.8rem" }}
-                        />
-                      </div>
-                    </div>
-
-                    <div style={{ marginTop: "0.75rem" }}>
-                      <label style={{ display: "block", fontSize: "0.7rem", fontWeight: 700, color: "#94A3B8", marginBottom: "0.25rem" }}>
-                        Banner Description
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={item.spotlight?.desc || ""}
-                        onChange={(e) => updateSpotlight(idx, "desc", e.target.value)}
-                        style={{ width: "100%", padding: "0.45rem 0.65rem", borderRadius: "4px", border: "1px solid #334155", backgroundColor: "#1E293B", color: "white", fontSize: "0.8rem" }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Add Category Section */}
-      <div style={{
-        backgroundColor: "#FFFFFF",
-        padding: "1.25rem 1.5rem",
-        borderRadius: "12px",
-        border: "1px dashed #CBD5E1",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        flexWrap: "wrap",
-        gap: "1rem"
-      }}>
-        <div>
-          <h3 style={{ fontSize: "0.95rem", fontWeight: 800, color: "#0F172A", margin: 0 }}>
-            Add Category from Database
-          </h3>
-          <span style={{ fontSize: "0.8rem", color: "#64748B" }}>
-            Select any root-level catalog category to include in the top header navigation.
-          </span>
-        </div>
-
-        <div style={{ display: "flex", gap: "0.75rem" }}>
+      <Card className="ax-rise d2">
+        <CardHead title="Add a category from the database" sub="Select any root-level catalog category to include in the top header navigation." />
+        <div className="ax-card-body">
           {availableRoots.length > 0 ? (
-            <select
+            <Select
+              aria-label="Add a category to the menu"
+              className={s.addSelect}
+              defaultValue=""
               onChange={(e) => {
                 if (e.target.value) {
                   handleAddCategory(e.target.value);
                   e.target.value = "";
                 }
               }}
-              style={{
-                padding: "0.55rem 1rem",
-                borderRadius: "8px",
-                border: "1px solid #CBD5E1",
-                backgroundColor: "white",
-                fontSize: "0.85rem",
-                fontWeight: 600,
-                color: "#0F172A"
-              }}
             >
               <option value="">+ Select a Category to Add...</option>
               {availableRoots.map(r => (
                 <option key={r.id} value={r.id}>{r.name} ({r.id})</option>
               ))}
-            </select>
+            </Select>
           ) : (
-            <span style={{ fontSize: "0.8rem", color: "#64748B", fontWeight: 600 }}>
-              All database root categories are already in the mega menu.
-            </span>
+            <span className="ax-ter ax-small">All database root categories are already in the mega menu.</span>
           )}
         </div>
-      </div>
-    </div>
+      </Card>
+
+      <Note tone="info">Changes here stay in this page until you press Save menu to the live store. Choosing a category adds it to the end of the menu straight away.</Note>
+    </>
   );
 }

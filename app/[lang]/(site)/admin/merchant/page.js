@@ -1,14 +1,19 @@
 "use client";
 
-// Admin → Google Merchant: live status from Merchant Center (once connected in Admin → Settings),
-// feed settings, and a preview of every item the website feed sends.
+// Admin → Google: Merchant status (live from Merchant Center once connected in Settings ›
+// Integrations), Design images, Feed items and Feed settings. The shell's pill tabs set ?tab=
+// (status | design | items | settings); this page shows that view.
+// Limited "Google Merchant only" staff get Design images and Feed items.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Check, CheckCircle2, Copy, ExternalLink, Loader2, RefreshCw } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Check, Copy, ExternalLink, RefreshCw, Rss, Search } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
 import { useAuth } from "@/lib/auth-context";
 import MerchantLiveStatus from "@/components/admin/MerchantLiveStatus";
 import MerchantMockups from "@/components/admin/MerchantMockups";
+import { Button, Card, Chip, Empty, Input, Label, Note, PageHeader, Pill, SkeletonCard, Table, cx } from "@/components/admin/ui";
+import styles from "./merchant.module.css";
 
 const FEED_URL = "https://www.apexworkwear.ca/api/feeds/google-merchant";
 const FEEDS = [
@@ -23,18 +28,16 @@ const FEEDS = [
     how: "Merchant Center → Settings → Data sources → Add product source → \"Add products from a file\" → this link, daily fetch.",
   },
 ];
-const card = { background: "#fff", border: "1px solid #E2E8F0", borderRadius: 12, padding: "1rem 1.1rem", display: "flex", flexDirection: "column", gap: "0.75rem" };
-const label = { fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "uppercase", letterSpacing: "0.02em" };
-const hint = { fontSize: "0.82rem", color: "#64748B", margin: 0, lineHeight: 1.5 };
 // The page's tabs. Limited "Google Merchant only" accounts get the two they can use.
 const TABS = [
-  { id: "status", label: "Google status", adminOnly: true },
+  { id: "status", label: "Merchant status", adminOnly: true },
   { id: "design", label: "Design images" },
   { id: "items", label: "Feed items" },
-  { id: "settings", label: "Feed links & settings", adminOnly: true },
+  { id: "settings", label: "Feed settings", adminOnly: true },
 ];
 const SOURCE_LABEL = { ss: "S&S apparel", print: "Print", apparel: "Apparel Catalog" };
 const editHref = (source, id) => (source === "print" ? `/admin/products/${id}` : source === "apparel" ? `/admin/apparel/${id}` : "/admin/apparel/ss");
+const PRODUCT_TAB_HINT = "Each product's own Google details are on the \"Google Merchant\" tab of its edit page.";
 
 async function api(url, options) {
   const res = await adminFetch(url, options);
@@ -52,22 +55,23 @@ export default function AdminMerchantPage() {
   const [feedError, setFeedError] = useState("");
   const [loadingFeed, setLoadingFeed] = useState(false);
   const [filter, setFilter] = useState("all");
+  const [feedQuery, setFeedQuery] = useState("");
   const [copied, setCopied] = useState("");
   const { isAdmin } = useAuth();
   const tabs = useMemo(() => TABS.filter((t) => isAdmin || !t.adminOnly), [isAdmin]);
-  const [tabChoice, setTabChoice] = useState("");
-  // The tab is kept in the address (?tab=design) so it can be linked and survives a reload.
-  useEffect(() => {
-    const fromUrl = new URLSearchParams(window.location.search).get("tab");
-    Promise.resolve().then(() => setTabChoice(fromUrl || ""));
-  }, []);
+  // The tab lives in the address (?tab=design): the shell's pill tabs change it, links and reloads keep it.
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabChoice = searchParams.get("tab") || "";
   const tab = tabs.some((t) => t.id === tabChoice) ? tabChoice : tabs[0].id;
-  const openTab = (id) => {
-    setTabChoice(id);
+  // An unknown or not-allowed ?tab= (or staff on the bare page) shows the first allowed tab; put it in
+  // the address too, so the shell's pill tabs highlight the view that is really shown.
+  useEffect(() => {
+    if (tabChoice === tab || (!tabChoice && tab === "status")) return;
     const url = new URL(window.location.href);
-    url.searchParams.set("tab", id);
-    window.history.replaceState(null, "", url);
-  };
+    url.searchParams.set("tab", tab);
+    router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+  }, [tabChoice, tab, router]);
 
   const loadFeed = useCallback(async () => {
     setLoadingFeed(true);
@@ -114,6 +118,11 @@ export default function AdminMerchantPage() {
     for (const i of feed?.items || []) { c[i.source] += 1; if (i.problems.length) c.problems += 1; }
     return c;
   }, [feed]);
+  // Search box from the design (on top of the chips; client side only).
+  const shownItems = useMemo(() => {
+    const q = feedQuery.trim().toLowerCase();
+    return q ? items.filter((i) => `${i.id} ${i.title}`.toLowerCase().includes(q)) : items;
+  }, [items, feedQuery]);
 
   const setNum = (path, v) => setSettings((s) => {
     if (path === "w" || path === "h") return { ...s, standardLogo: { ...s.standardLogo, [path === "w" ? "widthIn" : "heightIn"]: v } };
@@ -121,150 +130,139 @@ export default function AdminMerchantPage() {
   });
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem", maxWidth: 1100 }}>
-      <div>
-        <h1 style={{ fontSize: "1.75rem", fontWeight: 900, margin: 0 }}>Google Merchant</h1>
-        <p style={hint}>
-          The website feed Google fetches, and how products are priced on Google. Each product&apos;s own Google details are in the
-          &quot;Google Merchant&quot; tab on its edit page.
-        </p>
-      </div>
-
-      <div role="tablist" aria-label="Google Merchant sections" style={{ display: "flex", gap: "0.25rem", flexWrap: "wrap", borderBottom: "1px solid #E2E8F0" }}>
-        {tabs.map((t) => (
-          <button key={t.id} type="button" role="tab" id={`merchant-tab-${t.id}`} aria-selected={tab === t.id} onClick={() => openTab(t.id)}
-            style={{ padding: "0.55rem 0.95rem", fontSize: "0.9rem", fontWeight: tab === t.id ? 800 : 600, color: tab === t.id ? "#1D4ED8" : "#475569", background: "none", border: "none", borderBottom: tab === t.id ? "3px solid #1D4ED8" : "3px solid transparent", marginBottom: -1, cursor: "pointer" }}>
-            {t.label}
-          </button>
-        ))}
-      </div>
-
+    <>
       {tab === "status" && <MerchantLiveStatus />}
 
-      {tab === "settings" && <section style={card}>
-        <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Feed links</h2>
-        {FEEDS.map((feed) => (
-          <div key={feed.url} style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
-            <div style={label}>{feed.title}</div>
-            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-              <code style={{ background: "#F1F5F9", padding: "0.4rem 0.6rem", borderRadius: 6, fontSize: "0.85rem" }}>{feed.url}</code>
-              <button type="button" className="btn btn-secondary" onClick={() => { navigator.clipboard?.writeText(feed.url); setCopied(feed.url); setTimeout(() => setCopied(""), 1500); }} style={{ padding: "0.35rem 0.6rem", fontSize: "0.8rem", display: "inline-flex", gap: 4, alignItems: "center" }}>
-                {copied === feed.url ? <Check size={13} /> : <Copy size={13} />} {copied === feed.url ? "Copied" : "Copy"}
-              </button>
-            </div>
-            <p style={hint}>{feed.how}</p>
-          </div>
-        ))}
-        <p style={hint}>The links work once this update is live. Google fetches them once a day.</p>
-      </section>}
+      {tab === "settings" && (
+        <>
+          <PageHeader
+            title="Feed settings"
+            subtitle="The feed links to give Google, and how the feed is built."
+            actions={settings ? <Button variant="primary" icon={Check} onClick={save} loading={saving}>Save settings</Button> : null}
+          />
+          {msg && <Note tone={/^Saved/.test(msg) ? "ok" : "bad"}>{msg}</Note>}
+          <Card pad className="ax-rise d1 ax-col" style={{ gap: 14 }}>
+            <h2 className="ax-t3">Feed links</h2>
+            {FEEDS.map((f) => (
+              <div key={f.url} className="ax-col" style={{ gap: 6 }}>
+                <span className="ax-cap">{f.title}</span>
+                <div className="ax-row" style={{ flexWrap: "wrap" }}>
+                  <code className={styles.urlBox}>{f.url}</code>
+                  <Button variant="ghost" size="sm" icon={copied === f.url ? Check : Copy} onClick={() => { navigator.clipboard?.writeText(f.url); setCopied(f.url); setTimeout(() => setCopied(""), 1500); }}>
+                    {copied === f.url ? "Copied" : "Copy"}
+                  </Button>
+                </div>
+                <span className="ax-help">{f.how}</span>
+              </div>
+            ))}
+            <span className="ax-help">The links work once this update is live. Google fetches them once a day.</span>
+          </Card>
 
-      {tab === "settings" && settings && (
-        <section style={card}>
-          <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Settings</h2>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.75rem" }}>
-            <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-              <span style={label}>S&amp;S Google price: logo width (in)</span>
-              <input className="input" type="number" min="0.5" max="20" step="0.5" value={settings.standardLogo.widthIn} onChange={(e) => setNum("w", e.target.value)} />
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-              <span style={label}>Logo height (in)</span>
-              <input className="input" type="number" min="0.5" max="20" step="0.5" value={settings.standardLogo.heightIn} onChange={(e) => setNum("h", e.target.value)} />
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-              <span style={label}>Handling days (min)</span>
-              <input className="input" type="number" min="0" max="60" value={settings.minHandlingDays} onChange={(e) => setNum("minHandlingDays", e.target.value)} />
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-              <span style={label}>Handling days (max)</span>
-              <input className="input" type="number" min="0" max="60" value={settings.maxHandlingDays} onChange={(e) => setNum("maxHandlingDays", e.target.value)} />
-            </label>
-          </div>
-          <label style={{ display: "flex", gap: "0.45rem", alignItems: "center", fontSize: "0.88rem" }}>
-            <input type="checkbox" checked={settings.printDefaultInFeed} onChange={(e) => setSettings((s) => ({ ...s, printDefaultInFeed: e.target.checked }))} />
-            Include print products without an automatic starting price (in-house products) in the website feed by default. Products with an automatic price are always included unless their tab turns them off.
-          </label>
-          <p style={hint}>
-            S&amp;S items are priced on Google as one piece with a {settings.standardLogo.widthIn}″ × {settings.standardLogo.heightIn}″ front logo. The product
-            page shows that same price, so Google sees a match.
-          </p>
-          <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
-            <button type="button" className="btn btn-primary" onClick={save} disabled={saving} style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
-              {saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Save settings
-            </button>
-            {msg && <span role="status" style={{ fontSize: "0.85rem", color: "#334155" }}>{msg}</span>}
-            {storeMode === "local" && !msg && <span style={{ fontSize: "0.8rem", color: "#B45309" }}>Localhost: saves to a local test file only.</span>}
-          </div>
-        </section>
+          {settings ? (
+            <Card pad className="ax-rise d2 ax-col" style={{ gap: 14 }}>
+              <h2 className="ax-t3">Settings</h2>
+              <div className="ax-grid4">
+                <Label label="Logo width on S&S Google price (in)">
+                  <Input type="number" min="0.5" max="20" step="0.5" value={settings.standardLogo.widthIn} onChange={(e) => setNum("w", e.target.value)} />
+                </Label>
+                <Label label="Logo height (in)">
+                  <Input type="number" min="0.5" max="20" step="0.5" value={settings.standardLogo.heightIn} onChange={(e) => setNum("h", e.target.value)} />
+                </Label>
+                <Label label="Handling days, min">
+                  <Input type="number" min="0" max="60" value={settings.minHandlingDays} onChange={(e) => setNum("minHandlingDays", e.target.value)} />
+                </Label>
+                <Label label="Handling days, max">
+                  <Input type="number" min="0" max="60" value={settings.maxHandlingDays} onChange={(e) => setNum("maxHandlingDays", e.target.value)} />
+                </Label>
+              </div>
+              <label className="ax-check">
+                <input type="checkbox" checked={settings.printDefaultInFeed} onChange={(e) => setSettings((s) => ({ ...s, printDefaultInFeed: e.target.checked }))} />
+                <span>Include print products without an automatic starting price (in-house products) in the website feed by default. Products with an automatic price are always included unless their tab turns them off.</span>
+              </label>
+              <span className="ax-help">
+                S&amp;S items are priced on Google as one piece with a {settings.standardLogo.widthIn}″ × {settings.standardLogo.heightIn}″ front logo. The product
+                page shows that same price, so Google sees a match.
+              </span>
+              <div className="ax-row" style={{ gap: 10 }}>
+                <Button variant="primary" icon={Check} onClick={save} loading={saving}>Save settings</Button>
+                {storeMode === "local" && !msg && <span className="ax-warn ax-small">Localhost: saves to a local test file only.</span>}
+              </div>
+            </Card>
+          ) : !msg ? <SkeletonCard rows={4} /> : null}
+        </>
       )}
 
-      {/* Keeps this page's copy of the settings in step, so "Save settings" above can't undo it. */}
+      {/* Keeps this page's copy of the settings in step, so "Save settings" can't undo it. */}
       {tab === "design" && <MerchantMockups canSwitch={isAdmin} onProductSaved={() => { feedAsked.current = false; setFeed(null); }} onSettingsSaved={(mockup) => { setSettings((s) => (s ? { ...s, mockup } : s)); reloadFeed(); }} />}
 
-      {tab === "items" && <section style={card}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
-          <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>What the feed sends</h2>
-          <button type="button" className="btn btn-secondary" onClick={loadFeed} disabled={loadingFeed} style={{ padding: "0.35rem 0.6rem", fontSize: "0.8rem", display: "inline-flex", gap: 4, alignItems: "center" }}>
-            {loadingFeed ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Refresh
-          </button>
-        </div>
-        {feedError && <p style={{ ...hint, color: "#B91C1C" }}>{feedError}</p>}
-        {feed && (
-          <>
-            <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-              {[["all", "All"], ["ss", SOURCE_LABEL.ss], ["print", SOURCE_LABEL.print], ["apparel", SOURCE_LABEL.apparel], ["problems", "Problems"]].map(([k, l]) => (
-                <button key={k} type="button" onClick={() => setFilter(k)} style={{ fontSize: "0.8rem", padding: "0.3rem 0.65rem", borderRadius: 99, border: "1px solid #CBD5E1", background: filter === k ? "#1D4ED8" : "#fff", color: filter === k ? "#fff" : "#334155", cursor: "pointer" }}>
-                  {l} ({counts[k]})
-                </button>
-              ))}
-            </div>
-            <div style={{ overflowX: "auto", maxHeight: 520, overflowY: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem" }}>
-                <thead style={{ position: "sticky", top: 0, background: "#fff" }}>
-                  <tr style={{ textAlign: "left", color: "#64748B" }}>
-                    <th style={{ padding: "0.4rem" }} /><th style={{ padding: "0.4rem" }}>Item ID</th><th style={{ padding: "0.4rem" }}>Title</th><th style={{ padding: "0.4rem" }}>Price</th><th style={{ padding: "0.4rem" }}>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.slice(0, 500).map((it) => (
-                    <tr key={it.id} style={{ borderTop: "1px solid #F1F5F9" }}>
-                      <td style={{ padding: "0.3rem" }}>{it.image ? <img src={it.image} alt="" loading="lazy" width={36} height={45} style={{ objectFit: "cover", borderRadius: 4, background: "#F8FAFC" }} /> : null}</td>
-                      <td style={{ padding: "0.4rem", fontFamily: "monospace", whiteSpace: "nowrap" }}>{it.id}</td>
-                      <td style={{ padding: "0.4rem" }}>
-                        <div>{it.title}</div>
-                        <div style={{ color: "#94A3B8", display: "flex", gap: "0.5rem" }}>
-                          <span>{SOURCE_LABEL[it.source]}</span>
-                          {isAdmin && <Link href={editHref(it.source, it.productId)} style={{ color: "#1D4ED8" }}>Edit</Link>}
-                          <a href={it.link.replace("https://www.apexworkwear.ca", "")} target="_blank" rel="noreferrer" style={{ color: "#1D4ED8" }}>View <ExternalLink size={10} /></a>
-                        </div>
-                      </td>
-                      <td style={{ padding: "0.4rem", whiteSpace: "nowrap" }}>{it.price || "—"}</td>
-                      <td style={{ padding: "0.4rem" }}>
-                        {it.problems.length
-                          ? <span style={{ color: "#B45309", display: "inline-flex", gap: 4, alignItems: "center" }}><AlertTriangle size={13} /> {it.problems.join(", ")}</span>
-                          : <span style={{ color: "#15803D", display: "inline-flex", gap: 4, alignItems: "center" }}><CheckCircle2 size={13} /> Ready</span>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {items.length > 500 && <p style={hint}>Showing 500 of {items.length}.</p>}
-            </div>
-            {feed.skipped?.length > 0 && (
-              <details>
-                <summary style={{ cursor: "pointer", fontSize: "0.88rem", fontWeight: 700 }}>Not in the feed ({feed.skipped.length})</summary>
-                <ul style={{ margin: "0.5rem 0 0", paddingLeft: "1.1rem", fontSize: "0.82rem", color: "#475569", display: "flex", flexDirection: "column", gap: 3 }}>
-                  {feed.skipped.map((s) => (
-                    <li key={`${s.source}-${s.productId}`}>
-                      {isAdmin ? <Link href={editHref(s.source, s.productId)} style={{ color: "#1D4ED8" }}>{s.name || s.productId}</Link> : (s.name || s.productId)} ({SOURCE_LABEL[s.source]}): {s.reason}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </>
-        )}
-        {!feed && !feedError && <Loader2 className="animate-spin" size={18} />}
-      </section>}
-    </div>
+      {tab === "items" && (
+        <>
+          <PageHeader
+            title="Feed items"
+            subtitle={`Everything the product feed sends to Google. ${PRODUCT_TAB_HINT}`}
+            actions={<Button variant="ghost" icon={RefreshCw} onClick={loadFeed} loading={loadingFeed}>Refresh</Button>}
+          />
+          {feedError && <Note tone="bad">{feedError}</Note>}
+          {feed && (
+            <>
+              <div className={cx(styles.toolbar, "ax-rise d1")}>
+                {[["all", "All"], ["ss", SOURCE_LABEL.ss], ["print", SOURCE_LABEL.print], ["apparel", SOURCE_LABEL.apparel], ["problems", "Problems"]].map(([k, l]) => (
+                  <Chip key={k} on={filter === k} count={counts[k]} onClick={() => setFilter(k)}>{l}</Chip>
+                ))}
+                <span className={styles.search} style={{ marginLeft: "auto" }}>
+                  <Search size={14} aria-hidden="true" />
+                  <Input type="search" placeholder="Search item ID or title" aria-label="Search item ID or title" value={feedQuery} onChange={(e) => setFeedQuery(e.target.value)} />
+                </span>
+              </div>
+              <Card className="ax-rise d2" style={{ overflow: "hidden" }}>
+                <div className={styles.tableScroll}>
+                  <Table className={styles.wideTbl} head={["", "Item ID", "Title", { label: "Price", right: true }, "Status"]}>
+                    {shownItems.slice(0, 500).map((it) => (
+                      <tr key={it.id}>
+                        <td>{it.image ? <img src={it.image} alt="" loading="lazy" width={36} height={45} className={cx(styles.thumb, styles.thumbTall)} /> : null}</td>
+                        <td><span className={styles.mono}>{it.id}</span></td>
+                        <td>
+                          <div className="ax-col" style={{ gap: 2 }}>
+                            <span style={{ fontWeight: 600 }}>{it.title}</span>
+                            <span className="ax-ter ax-small ax-row" style={{ gap: 8 }}>
+                              <span>{SOURCE_LABEL[it.source]}</span>
+                              {isAdmin && <Link href={editHref(it.source, it.productId)} className="ax-acc">Edit</Link>}
+                              <a href={it.link.replace("https://www.apexworkwear.ca", "")} target="_blank" rel="noreferrer" className="ax-acc">View <ExternalLink size={10} aria-hidden="true" /></a>
+                            </span>
+                          </div>
+                        </td>
+                        <td className="r" style={{ whiteSpace: "nowrap" }}><span className="ax-num">{it.price || "—"}</span></td>
+                        <td>
+                          {it.problems.length
+                            ? <Pill tone="prod">{it.problems.join(", ")}</Pill>
+                            : <Pill tone="ready">Ready</Pill>}
+                        </td>
+                      </tr>
+                    ))}
+                  </Table>
+                </div>
+                {shownItems.length > 500 && <p className="ax-ter ax-small" style={{ margin: 0, padding: "10px 16px" }}>Showing 500 of {shownItems.length}.</p>}
+                {!shownItems.length && <Empty icon={Rss} title="No feed items match." />}
+              </Card>
+              {feed.skipped?.length > 0 && (
+                <Card pad className="ax-rise d3">
+                  <details className={styles.skipped}>
+                    <summary>Not in the feed ({feed.skipped.length})</summary>
+                    <ul>
+                      {feed.skipped.map((s) => (
+                        <li key={`${s.source}-${s.productId}`}>
+                          {isAdmin ? <Link href={editHref(s.source, s.productId)} className="ax-acc">{s.name || s.productId}</Link> : (s.name || s.productId)} ({SOURCE_LABEL[s.source]}): {s.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </Card>
+              )}
+            </>
+          )}
+          {!feed && !feedError && <SkeletonCard rows={6} />}
+        </>
+      )}
+    </>
   );
 }

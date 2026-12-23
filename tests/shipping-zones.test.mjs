@@ -453,7 +453,8 @@ test("quote token: tampering, another secret, expiry and changes are refused", (
   const [body, sig] = quoteToken.split(".");
   const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, "base64url").toString()), price: 1 })).toString("base64url");
   assert.equal(verifyQuoteToken(`${forged}.${sig}`, SECRET), null);
-  assert.equal(verifyQuoteToken(`${body}.${sig.slice(0, -2)}AA`, SECRET), null);
+  const mid = Math.floor(sig.length / 2);
+  assert.equal(verifyQuoteToken(`${body}.${sig.slice(0, mid)}${sig[mid] === "A" ? "B" : "A"}${sig.slice(mid + 1)}`, SECRET), null);
   assert.equal(verifyQuoteToken(`${body}.${sig}.x`, SECRET), null);
   assert.equal(verifyQuoteToken(quoteToken, "other-secret"), null);
   assert.equal(verifyQuoteToken(quoteToken, ""), null);

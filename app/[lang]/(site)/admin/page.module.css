@@ -1,0 +1,36 @@
+/* Dashboard extras on top of the shared ax- kit (tokens only, so dark mode works). */
+.row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.span2 { grid-column: span 2; min-width: 0; }
+.dim { opacity: .6; transition: opacity .2s; }
+
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; touch-action: manipulation; }
+.scale { position: absolute; top: 4px; left: 4px; font-size: 11px; color: var(--l3); background: color-mix(in srgb, var(--surf) 85%, transparent); padding: 0 4px; border-radius: 4px; }
+.axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; color: var(--l3); }
+.readout { min-height: 20px; margin-top: 4px; font-size: 12.5px; font-weight: 600; }
+.legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--l2); flex-wrap: wrap; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.print { background: var(--ink); fill: var(--ink); }
+.apparel { background: var(--acc); fill: var(--acc); }
+
+.rowText { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 18px; }
+.count { font-weight: 700; font-size: 15px; }
+.count.hot { color: var(--acc-t); }
+.rank { width: 18px; text-align: center; flex: none; }
+.addWrap { position: relative; }
+.addMenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 240px; background: var(--elev); border-radius: 12px; box-shadow: var(--sh2), 0 0 0 1px var(--sep); padding: 6px; display: flex; flex-direction: column; }
+.addMenu a { padding: 10px 12px; border-radius: 8px; text-decoration: none; font-size: 13.5px; font-weight: 500; min-height: 40px; display: flex; align-items: center; }
+.addMenu a:hover { background: var(--surf2); }
+.perf { display: flex; flex-direction: column; gap: 6px; text-decoration: none; color: inherit; }
+.big { font-size: 22px; line-height: 28px; font-weight: 700; letter-spacing: -.02em; }
+
+@media (max-width: 1180px) {
+  .row3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .span2 { grid-column: 1 / -1; }
+}
+@media (max-width: 860px) {
+  .row3 { grid-template-columns: minmax(0, 1fr); }
+  .span2 { grid-column: auto; }
+  .addMenu a { min-height: 44px; }
+}

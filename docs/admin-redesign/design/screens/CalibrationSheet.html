@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apex admin: Garment calibration · front</title>
+<link rel="stylesheet" href="apex.css">
+</head>
+<body>
+
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}
+.app,.app .card,.app nav,.app main{transition:background-color .35s ease,color .35s ease}.ptab{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;font:600 12.5px/16px var(--f);color:var(--l2);text-decoration:none;transition:background-color .2s ease,color .2s ease}.ptab:hover{background:var(--surf2);color:var(--l1)}.ptab.on{background:var(--ink);color:var(--surf)}.ptab .n{font-size:11px;line-height:16px;padding:0 6px;border-radius:99px;background:var(--surf2);color:var(--l2)}.ptab.on .n{background:color-mix(in srgb,var(--surf) 24%,transparent);color:var(--surf)}.ptrack-now{display:none}@media (prefers-reduced-motion: reduce){.ptab{transition:none}}
+</style>
+
+<div class="app lt" style="min-height: 100vh; padding: 32px; background: color-mix(in srgb, var(--bg) 55%, #000 45%); display: flex; justify-content: center; align-items: flex-start"><div class="card rise" style="width: 100%; max-width: 680px; border-radius: 22px; overflow: hidden; box-shadow: var(--sh2); display: flex; flex-direction: column"><div style="padding: 18px 20px 14px; display: flex; gap: 12px; align-items: flex-start; border-bottom: 1px solid var(--sep)"><span style="width: 36px; height: 36px; border-radius: 11px; flex: none; background: var(--acc-soft); color: var(--acc-t); display: grid; place-items: center"><span class="ic i-layers" style="width: 18px; height: 18px" aria-hidden="true"></span></span><div style="flex: 1; display: flex; flex-direction: column; gap: 2px"><b style="font-size: 16px">Garment calibration · front</b><span class="sub" style="font-size: 12.5px">So the customer designer places logos at true size.</span></div><a class="btn btn-g" href="EditApparel.html" aria-label="Close" style="min-height: 30px; padding: 6px 8px"><span class="ic i-x" style="width: 13px; height: 13px" aria-hidden="true"></span></a></div><div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 14px"><div style="display: flex; gap: 14px; flex-wrap: wrap"><span class="step done"><i>✓</i>Measure scale</span><span class="step done"><i>✓</i>Mark collar</span><span class="step now"><i>3</i>Draw print area</span></div><div class="mock" style="height: 300px; position: relative"><span class="ic i-shirt" style="width: 150px; height: 150px; color: var(--l3); opacity: .5" aria-hidden="true"></span><span style="position: absolute; left: 34%; top: 32%; width: 32%; height: 42%; border: 2px dashed var(--acc); border-radius: 6px"></span><span style="position: absolute; left: 30%; right: 30%; top: 18%; border-top: 2px solid var(--blue)"></span><span class="ter" style="position: absolute; bottom: 10px; font-size: 12px">Garment photo · front</span></div><div style="display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap;"><label style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--l2)">Print area width<span style="display: flex; align-items: center; gap: 6px"><input value="12" style="width: 100%; min-width: 0; padding: 8px 10px; border: 0; border-radius: 9px; background: var(--surf2); box-shadow: inset 0 0 0 1px var(--sep); color: var(--l1); font: 13.5px/18px var(--f)"><span class="ter">in</span></span></label><label style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--l2)">Height<span style="display: flex; align-items: center; gap: 6px"><input value="14" style="width: 100%; min-width: 0; padding: 8px 10px; border: 0; border-radius: 9px; background: var(--surf2); box-shadow: inset 0 0 0 1px var(--sep); color: var(--l1); font: 13.5px/18px var(--f)"><span class="ter">in</span></span></label><label style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--l2)">From collar<span style="display: flex; align-items: center; gap: 6px"><input value="3" style="width: 100%; min-width: 0; padding: 8px 10px; border: 0; border-radius: 9px; background: var(--surf2); box-shadow: inset 0 0 0 1px var(--sep); color: var(--l1); font: 13.5px/18px var(--f)"><span class="ter">in</span></span></label></div></div><div style="padding: 14px 20px; border-top: 1px solid var(--sep); display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; background: var(--surf2)"><a class="btn btn-g" href="EditApparel.html">Back</a><a class="btn btn-p" href="EditApparel.html">Save calibration</a></div></div><span style="display: none"><button type="button" role="switch" aria-checked="false" aria-label="Dark mode" onclick="apexToggle()" style="display: inline-flex; align-items: center; gap: 8px; padding: 5px 6px 5px 10px; border: 0; border-radius: 99px; background: var(--surf); box-shadow: inset 0 0 0 1px var(--sep); color: var(--l1); font: 600 12.5px/16px var(--f); cursor: pointer"><span style="display: inline-flex; color: var(--l2)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></span>Dark mode<span style="position: relative; width: 40px; height: 22px; border-radius: 99px; background: var(--ctl); transition: background-color .3s"><span style="position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transform: translateX(0); transition: transform .35s cubic-bezier(.2,.9,.3,1.2)"></span></span><span style="display: inline-flex; color: var(--l2)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg></span></button></span></div>
+
+<script>
+(function(){
+  var KEY='apex-dark';
+  function apply(dark){
+    document.querySelectorAll('.app').forEach(function(a){a.classList.toggle('dk',dark);a.classList.toggle('lt',!dark);});
+    document.querySelectorAll('button[aria-label="Dark mode"]').forEach(function(b){
+      b.setAttribute('aria-checked', dark?'true':'false');
+      var spans=b.querySelectorAll('span'), track=null, knob=null;
+      if(b.style.background){track=b; knob=b.querySelector('span');}
+      else{spans.forEach(function(s){if(s.style.height==='22px'&&s.style.width==='40px'){track=s;knob=s.querySelector('span');}});}
+      if(track) track.style.background=dark?'var(--acc)':'var(--ctl)';
+      if(knob) knob.style.transform=dark?(b.style.background?'translateX(18px)':'translateX(18px)'):'translateX(0)';
+    });
+  }
+  window.apexToggle=function(){var d=localStorage.getItem(KEY)!=='1';localStorage.setItem(KEY,d?'1':'0');apply(d);};
+  window.apexFull=function(){var d=document;try{if(d.fullscreenElement)d.exitFullscreen();else d.documentElement.requestFullscreen();}catch(e){}};
+  apply(localStorage.getItem(KEY)==='1');
+})();
+</script>
+</body>
+</html>

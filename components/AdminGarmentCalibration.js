@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Ruler, Check, AlertCircle, Crosshair, Wand2, X, Info, RotateCcw, CheckCircle2, Square, Maximize2, ShieldAlert } from "lucide-react";
+import { Ruler, Check, Crosshair, Wand2, X, Info, RotateCcw, CheckCircle2, ShieldAlert } from "lucide-react";
+import s from "./AdminGarmentCalibration.module.css";
 
 const REFERENCE_KINDS = [
   { id: "chest", label: "Chest width (laid flat, pit to pit)", help: "The size-chart chest width. Measure straight across, 1\" below the armholes.", axis: "horizontal" },
@@ -19,12 +20,6 @@ const KIND_DEFAULTS = {
   custom: { a: { x: 25, y: 55 }, b: { x: 75, y: 55 }, refIn: 11 },
 };
 
-const CHECKER =
-  "linear-gradient(45deg,#e2e8f0 25%,transparent 25%)," +
-  "linear-gradient(-45deg,#e2e8f0 25%,transparent 25%)," +
-  "linear-gradient(45deg,transparent 75%,#e2e8f0 75%)," +
-  "linear-gradient(-45deg,transparent 75%,#e2e8f0 75%)";
-
 /**
  * 3-Step Interactive Admin Garment Photo Scale, Collar & Optional Printable Area Calibration Dialog (Pure JS/JSX)
  */
@@ -38,6 +33,9 @@ export default function AdminGarmentCalibration({
   onSave
 }) {
   const frameRef = useRef(null);
+  const dialogRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  const draggingRef = useRef(null);
   const dragStartRef = useRef({ x: 0, y: 0, a: { x: 0, y: 0 }, b: { x: 0, y: 0 }, printArea: { x: 0, y: 0, width: 0, height: 0 } });
   const [frameW, setFrameW] = useState(0);
   const [step, setStep] = useState("scale"); // 'scale', 'collar', or 'printArea'
@@ -89,7 +87,41 @@ export default function AdminGarmentCalibration({
     return () => observer.disconnect();
   }, []);
 
-  if (isOpen === false || !imageUrl) return null;
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+  useEffect(() => { draggingRef.current = dragging; }, [dragging]);
+
+  // Same pop-up behaviour as the kit's <Sheet>: page scroll lock, first control focused,
+  // Escape closes (not mid-drag), Tab stays inside, focus goes back to the opener on close.
+  const shown = isOpen !== false && Boolean(imageUrl);
+  useEffect(() => {
+    if (!shown) return undefined;
+    const lastFocus = document.activeElement;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const t = setTimeout(() => {
+      const el = dialogRef.current?.querySelector("input:not([type=hidden]):not([disabled]),select,textarea,button:not([disabled])");
+      (el || dialogRef.current)?.focus?.();
+    }, 30);
+    const onKey = (e) => {
+      if (e.key === "Escape" && !draggingRef.current) { e.stopPropagation(); onCloseRef.current?.(); }
+      if (e.key === "Tab" && dialogRef.current) {
+        const f = [...dialogRef.current.querySelectorAll("a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex='-1'])")].filter((n) => n.offsetParent !== null);
+        if (!f.length) return;
+        const first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      clearTimeout(t);
+      document.body.style.overflow = prev;
+      document.removeEventListener("keydown", onKey, true);
+      lastFocus?.focus?.();
+    };
+  }, [shown]);
+
+  if (!shown) return null;
 
   const currentKind = REFERENCE_KINDS.find(k => k.id === refKind) || REFERENCE_KINDS[0];
 
@@ -320,146 +352,61 @@ export default function AdminGarmentCalibration({
   const bx = (lineB.x / 100) * frameW;
   const by = (lineB.y / 100) * frameH;
 
+  const STEPS = [
+    { id: "scale", n: 1, label: "Measure the scale", done: scalePxPerInch > 0 },
+    { id: "collar", n: 2, label: "Mark the collar", done: Boolean(anchor) },
+    { id: "printArea", n: 3, label: "Printable area & limits", done: Boolean(hasPrintArea || hasMaxLogoSize) },
+  ];
+
+  // Pop-up in the admin sheet style (bottom sheet on phones). The backdrop keeps the pointer
+  // move/up handlers, so dragging a handle past the photo still works. Nothing is saved here:
+  // Save Calibration hands the result to the product page, which saves with the product.
   return (
-    <div
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      style={{
-        position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: "rgba(0,0,0,0.75)",
-        backdropFilter: "blur(6px)",
-        zIndex: 1100,
-        display: "flex",
-        alignItems: "flex-start",
-        justifyContent: "center",
-        padding: "2rem 1.5rem",
-        overflowY: "auto"
-      }}
-    >
-      <div className="card" style={{
-        width: "100%",
-        maxWidth: "960px",
-        backgroundColor: "white",
-        borderRadius: "var(--radius-lg)",
-        padding: "0",
-        overflow: "hidden",
-        boxShadow: "0 25px 50px rgba(0,0,0,0.25)"
-      }}>
-        {/* Header */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "1.25rem 1.5rem", borderBottom: "1px solid hsl(var(--border-hsl))" }}>
-          <div>
-            <h2 style={{ fontSize: "1.2rem", fontWeight: 800, color: "hsl(var(--primary-hsl))", display: "flex", alignItems: "center", gap: "0.5rem", margin: 0 }}>
-              <Ruler size={18} style={{ color: "hsl(var(--accent-hsl))" }} /> Calibrate photo scale — {sideName}
-            </h2>
-            <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", marginTop: "0.2rem" }}>
-              Teach this photo how big it is, so print sizes render true to life in every mockup.
-            </p>
+    <div className={`ax-sheet-back ${s.back}`} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp}>
+      <div ref={dialogRef} className={`ax-sheet ${s.sheet}`} role="dialog" aria-modal="true" aria-labelledby="ax-cal-title" tabIndex={-1}>
+        <span className="ax-grab" aria-hidden="true" />
+        <div className="ax-sheet-head">
+          <span className="ax-sheet-ic"><Ruler size={18} aria-hidden="true" /></span>
+          <div className="ax-sheet-title">
+            <b id="ax-cal-title">Calibrate photo scale — {sideName}</b>
+            <span>Teach this photo how big it is, so print sizes render true to life in every mockup.</span>
           </div>
-          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "hsl(var(--muted-hsl))" }}>
-            <X size={20} />
+          <button type="button" onClick={onClose} className="ax-btn ax-btn-g ax-btn-sm ax-btn-icon" aria-label="Close">
+            <X size={14} aria-hidden="true" />
           </button>
         </div>
 
-        {/* 2-Step Wizard Tabs Bar */}
-        <div style={{ display: "flex", borderBottom: "1px solid hsl(var(--border-hsl))", backgroundColor: "hsl(var(--secondary-hsl) / 0.15)" }}>
-          <button
-            type="button"
-            onClick={() => setStep("scale")}
-            style={{
-              flex: 1,
-              padding: "0.75rem",
-              fontSize: "0.85rem",
-              fontWeight: 700,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "0.5rem",
-              border: "none",
-              borderBottom: step === "scale" ? "3px solid hsl(var(--primary-hsl))" : "none",
-              backgroundColor: step === "scale" ? "white" : "transparent",
-              color: step === "scale" ? "hsl(var(--primary-hsl))" : "hsl(var(--muted-hsl))",
-              cursor: "pointer"
-            }}
-          >
-            <span style={{ width: "20px", height: "20px", borderRadius: "50%", backgroundColor: step === "scale" ? "hsl(var(--primary-hsl))" : "#cbd5e1", color: "white", fontSize: "11px", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800 }}>1</span>
-            Measure the scale
-            {scalePxPerInch > 0 && <Check size={14} style={{ color: "rgb(22, 163, 74)" }} />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStep("collar")}
-            style={{
-              flex: 1,
-              padding: "0.75rem",
-              fontSize: "0.85rem",
-              fontWeight: 700,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "0.5rem",
-              border: "none",
-              borderBottom: step === "collar" ? "3px solid hsl(var(--primary-hsl))" : "none",
-              backgroundColor: step === "collar" ? "white" : "transparent",
-              color: step === "collar" ? "hsl(var(--primary-hsl))" : "hsl(var(--muted-hsl))",
-              cursor: "pointer"
-            }}
-          >
-            <span style={{ width: "20px", height: "20px", borderRadius: "50%", backgroundColor: step === "collar" ? "hsl(var(--primary-hsl))" : "#cbd5e1", color: "white", fontSize: "11px", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800 }}>2</span>
-            Mark the collar
-            {anchor && <Check size={14} style={{ color: "rgb(22, 163, 74)" }} />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStep("printArea")}
-            style={{
-              flex: 1,
-              padding: "0.75rem",
-              fontSize: "0.85rem",
-              fontWeight: 700,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "0.5rem",
-              border: "none",
-              borderBottom: step === "printArea" ? "3px solid hsl(var(--primary-hsl))" : "none",
-              backgroundColor: step === "printArea" ? "white" : "transparent",
-              color: step === "printArea" ? "hsl(var(--primary-hsl))" : "hsl(var(--muted-hsl))",
-              cursor: "pointer"
-            }}
-          >
-            <span style={{ width: "20px", height: "20px", borderRadius: "50%", backgroundColor: step === "printArea" ? "hsl(var(--primary-hsl))" : "#cbd5e1", color: "white", fontSize: "11px", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800 }}>3</span>
-            Printable area & limits
-            {(hasPrintArea || hasMaxLogoSize) && <Check size={14} style={{ color: "rgb(22, 163, 74)" }} />}
-          </button>
+        {/* Step tabs (any order) */}
+        <div className={s.steps} role="tablist" aria-label="Calibration steps">
+          {STEPS.map((st) => (
+            <button
+              key={st.id}
+              type="button"
+              role="tab"
+              aria-selected={step === st.id}
+              onClick={() => setStep(st.id)}
+              className={`ax-step ${s.stepBtn} ${step === st.id ? "now" : st.done ? "done" : ""}`}
+            >
+              <i>{st.done && step !== st.id ? "✓" : st.n}</i>
+              {st.label}
+              {st.done && step === st.id && <Check size={14} className="ax-ok" aria-hidden="true" />}
+            </button>
+          ))}
         </div>
 
-        {/* Body Workspace Grid */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 340px", gap: "1.5rem", padding: "1.5rem" }}>
-          
-          {/* Left Column: Photo Canvas Viewport */}
-          <div>
+        <div className={`ax-sheet-body ax-sheet-scroll ${s.body}`}>
+          {/* Photo canvas */}
+          <div style={{ minWidth: 0 }}>
             <div
               ref={frameRef}
               onClick={handleFrameClick}
+              className={s.frame}
               style={{
-                position: "relative",
-                width: "100%",
                 height: frameH > 0 ? frameH : 400,
-                backgroundImage: CHECKER,
-                backgroundSize: "16px 16px",
-                borderRadius: "var(--radius-md)",
-                border: "1px solid hsl(var(--border-hsl))",
-                overflow: "hidden",
-                userSelect: "none",
                 cursor: step === "collar" ? "crosshair" : "default"
               }}
             >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={imageUrl}
                 alt="Calibration Photo"
@@ -471,12 +418,12 @@ export default function AdminGarmentCalibration({
                 style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none" }}
               />
 
-              {/* Step 1: SVG Reference Measurement Line */}
+              {/* Step 1: reference measurement line */}
               {step === "scale" && frameH > 0 && (
                 <>
                   <svg style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
                     <line x1={ax} y1={ay} x2={bx} y2={by} stroke="#ffffff" strokeWidth="6" opacity="0.8" strokeLinecap="round" />
-                    <line x1={ax} y1={ay} x2={bx} y2={by} stroke="#2563eb" strokeWidth="3" strokeLinecap="round" />
+                    <line x1={ax} y1={ay} x2={bx} y2={by} className={s.lineStroke} strokeWidth="3" strokeLinecap="round" />
                     {/* Interactive hit area line to drag entire line */}
                     <line
                       x1={ax} y1={ay} x2={bx} y2={by}
@@ -490,182 +437,93 @@ export default function AdminGarmentCalibration({
                   {/* Handle A */}
                   <div
                     onPointerDown={(e) => handlePointerDown("a", e)}
-                    style={{
-                      position: "absolute",
-                      left: ax,
-                      top: ay,
-                      width: "24px",
-                      height: "24px",
-                      marginLeft: "-12px",
-                      marginTop: "-12px",
-                      borderRadius: "50%",
-                      backgroundColor: "#2563eb",
-                      border: "3px solid white",
-                      boxShadow: "0 4px 10px rgba(0,0,0,0.3)",
-                      cursor: "grab",
-                      touchAction: "none"
-                    }}
+                    className={s.handle}
+                    style={{ left: ax, top: ay }}
+                    aria-label="Measurement start handle"
                   />
 
                   {/* Handle B */}
                   <div
                     onPointerDown={(e) => handlePointerDown("b", e)}
-                    style={{
-                      position: "absolute",
-                      left: bx,
-                      top: by,
-                      width: "24px",
-                      height: "24px",
-                      marginLeft: "-12px",
-                      marginTop: "-12px",
-                      borderRadius: "50%",
-                      backgroundColor: "#2563eb",
-                      border: "3px solid white",
-                      boxShadow: "0 4px 10px rgba(0,0,0,0.3)",
-                      cursor: "grab",
-                      touchAction: "none"
-                    }}
+                    className={s.handle}
+                    style={{ left: bx, top: by }}
+                    aria-label="Measurement end handle"
                   />
 
-                  {/* Length Badge Pill in Middle of Line */}
-                  <div
-                    style={{
-                      position: "absolute",
-                      left: (ax + bx) / 2,
-                      top: (ay + by) / 2 - 24,
-                      transform: "translateX(-50%)",
-                      backgroundColor: "#2563eb",
-                      color: "white",
-                      fontSize: "0.75rem",
-                      fontWeight: 800,
-                      padding: "0.15rem 0.6rem",
-                      borderRadius: "999px",
-                      boxShadow: "0 2px 6px rgba(0,0,0,0.2)",
-                      pointerEvents: "none"
-                    }}
-                  >
+                  {/* Length badge in the middle of the line */}
+                  <div className={s.lenBadge} style={{ left: (ax + bx) / 2, top: (ay + by) / 2 - 24 }}>
                     {refInNum}&quot;
                   </div>
                 </>
               )}
 
-              {/* Step 2: Collar Anchor Target */}
+              {/* Step 2: collar anchor target */}
               {step === "collar" && anchor && frameH > 0 && (
                 <div
                   onPointerDown={(e) => handlePointerDown("anchor", e)}
-                  style={{
-                    position: "absolute",
-                    left: `${anchor.x}%`,
-                    top: `${anchor.y}%`,
-                    transform: "translate(-50%, -50%)",
-                    color: "#ef4444",
-                    pointerEvents: "auto",
-                    cursor: "grab"
-                  }}
+                  className={s.anchor}
+                  style={{ left: `${anchor.x}%`, top: `${anchor.y}%` }}
                 >
                   <Crosshair size={28} style={{ strokeWidth: 2.5 }} />
                 </div>
               )}
 
-              {/* Step 3: Interactive Printable Area Box */}
+              {/* Step 3: printable area box */}
               {step === "printArea" && frameH > 0 && (
                 <>
                   {hasPrintArea ? (
                     <div
                       onPointerDown={(e) => handlePointerDown("printArea", e)}
+                      className={s.box}
                       style={{
-                        position: "absolute",
                         left: `${printArea.x}%`,
                         top: `${printArea.y}%`,
                         width: `${printArea.width}%`,
-                        height: `${printArea.height}%`,
-                        border: "2px dashed #2563EB",
-                        backgroundColor: "rgba(37, 99, 235, 0.14)",
-                        borderRadius: "4px",
-                        cursor: "move",
-                        boxShadow: "0 0 0 1px rgba(255,255,255,0.7)",
-                        userSelect: "none",
-                        touchAction: "none"
+                        height: `${printArea.height}%`
                       }}
                     >
                       <div style={{ padding: "4px 8px", pointerEvents: "none" }}>
-                        <span style={{ backgroundColor: "#2563EB", color: "white", fontSize: "10px", fontWeight: 800, padding: "2px 6px", borderRadius: "3px", display: "inline-block" }}>
+                        <span className={s.boxLabel}>
                           Print Area: {printAreaWidthIn.toFixed(1)}&quot; × {printAreaHeightIn.toFixed(1)}&quot;
                         </span>
                       </div>
 
-                      {/* Corner Resize Handle */}
+                      {/* Corner resize handle */}
                       <div
                         onPointerDown={(e) => handlePointerDown("printAreaResize", e)}
-                        style={{
-                          position: "absolute",
-                          right: "-8px",
-                          bottom: "-8px",
-                          width: "18px",
-                          height: "18px",
-                          backgroundColor: "#2563EB",
-                          border: "2px solid white",
-                          borderRadius: "4px",
-                          cursor: "nwse-resize",
-                          boxShadow: "0 2px 6px rgba(0,0,0,0.3)",
-                          touchAction: "none"
-                        }}
+                        className={s.resize}
                         title="Drag to resize box"
                       />
                     </div>
                   ) : (
-                    <div style={{
-                      position: "absolute",
-                      inset: 0,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: "rgba(255,255,255,0.45)",
-                      backdropFilter: "blur(2px)",
-                      pointerEvents: "none"
-                    }}>
-                      <div style={{ backgroundColor: "white", padding: "0.75rem 1.25rem", borderRadius: "8px", boxShadow: "0 4px 12px rgba(0,0,0,0.1)", border: "1px solid hsl(var(--border-hsl))", textAlign: "center" }}>
-                        <p style={{ margin: 0, fontWeight: 700, fontSize: "0.85rem", color: "#1E293B" }}>
-                          Print Anywhere (Full Garment Allowed)
-                        </p>
-                        <p style={{ margin: "0.2rem 0 0", fontSize: "0.75rem", color: "#64748B" }}>
-                          Select &quot;Restricted Printable Area Box&quot; on the right to limit client logo placement.
-                        </p>
+                    <div className={s.anywhere}>
+                      <div className={s.anywhereCard}>
+                        <b>Print Anywhere (Full Garment Allowed)</b>
+                        <span>Select &quot;Restricted Printable Area Box&quot; to limit client logo placement.</span>
                       </div>
                     </div>
                   )}
                 </>
               )}
 
-              {/* 6-Inch Verification Ruler Bar Overlay */}
+              {/* 6-inch verification ruler */}
               {framePpi > 0 && (
                 <div style={{ position: "absolute", bottom: "0.75rem", left: "0.75rem", pointerEvents: "none" }}>
-                  <div style={{
-                    display: "flex",
-                    alignItems: "flex-end",
-                    height: "24px",
-                    width: `${framePpi * 6}px`,
-                    backgroundColor: "rgba(255,255,255,0.9)",
-                    borderRadius: "4px",
-                    padding: "0 4px",
-                    boxShadow: "0 2px 4px rgba(0,0,0,0.1)"
-                  }}>
+                  <div className={s.ruler} style={{ width: `${framePpi * 6}px` }}>
                     {[0, 1, 2, 3, 4, 5].map(i => (
-                      <div key={i} style={{ flex: 1, borderLeft: "1px solid #334155", height: "100%", position: "relative" }}>
-                        <span style={{ position: "absolute", top: "0", left: "2px", fontSize: "9px", fontWeight: 700, color: "#334155" }}>{i}</span>
+                      <div key={i} className={s.tick}>
+                        <span>{i}</span>
                       </div>
                     ))}
-                    <div style={{ borderLeft: "1px solid #334155", height: "100%" }} />
+                    <div className={s.tick} style={{ flex: "none" }} />
                   </div>
-                  <p style={{ fontSize: "10px", color: "#475569", fontWeight: 600, backgroundColor: "rgba(255,255,255,0.9)", padding: "2px 6px", borderRadius: "4px", display: "inline-block", marginTop: "2px" }}>
-                    6&quot; ruler — check it against the garment photo
-                  </p>
+                  <p className={s.rulerNote}>6&quot; ruler — check it against the garment photo</p>
                 </div>
               )}
             </div>
 
-            <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))", marginTop: "0.6rem", display: "flex", alignItems: "center", gap: "0.3rem" }}>
-              <Info size={14} />
+            <p className="ax-ter ax-small ax-row" style={{ marginTop: 8, gap: 6, flexWrap: "nowrap", alignItems: "flex-start" }}>
+              <Info size={14} aria-hidden="true" style={{ flex: "none", marginTop: 1 }} />
               {step === "scale"
                 ? "Drag the two blue handles onto the measurement line you know (e.g. chest width)."
                 : step === "collar"
@@ -675,74 +533,66 @@ export default function AdminGarmentCalibration({
             </p>
           </div>
 
-          {/* Right Column: Controls & Configuration */}
-          <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+          {/* Controls */}
+          <div className={s.controls}>
             {step === "scale" && (
               <>
-                <div>
-                  <label className="label">What are you measuring?</label>
+                <label className="ax-label">
+                  <span>What are you measuring?</span>
                   <select
-                    className="input"
+                    className="ax-select"
                     value={refKind}
                     onChange={(e) => handleSelectKind(e.target.value)}
-                    style={{ fontSize: "0.85rem" }}
                   >
                     {REFERENCE_KINDS.map(k => (
                       <option key={k.id} value={k.id}>{k.label}</option>
                     ))}
                   </select>
-                  <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))", marginTop: "0.3rem" }}>{currentKind.help}</p>
-                </div>
+                  <small>{currentKind.help}</small>
+                </label>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
-                  <div>
-                    <label className="label">True length (in) *</label>
+                <div className="ax-grid2" style={{ gap: 10 }}>
+                  <label className="ax-label">
+                    <span>True length (in) *</span>
                     <input
                       type="number"
                       step="0.5"
-                      className="input"
+                      className="ax-input"
                       value={trueLengthIn}
                       onChange={(e) => setTrueLengthIn(e.target.value)}
                       placeholder="22"
                       required
                     />
-                  </div>
-                  <div>
-                    <label className="label">Size in photo</label>
+                  </label>
+                  <label className="ax-label">
+                    <span>Size in photo</span>
                     <input
-                      className="input"
+                      className="ax-input"
                       value={sizeLabel}
                       onChange={(e) => setSizeLabel(e.target.value)}
                       placeholder="M"
                     />
+                  </label>
+                </div>
+
+                <div className="ax-row" style={{ flexWrap: "nowrap" }}>
+                  <button type="button" onClick={handleSnapToEdges} className="ax-btn ax-btn-g" style={{ flex: 1 }}>
+                    <Wand2 size={14} aria-hidden="true" /> Snap to edges
+                  </button>
+                  <button type="button" onClick={handleResetLine} className="ax-btn ax-btn-g ax-btn-icon" aria-label="Reset the line" title="Reset the line">
+                    <RotateCcw size={14} aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="ax-note ok" role="status">
+                  <CheckCircle2 size={16} aria-hidden="true" />
+                  <div>
+                    <b style={{ display: "block" }}>Scale: {scalePxPerInch.toFixed(1)} px per inch</b>
+                    Garment in photo measures <strong>{totalImageWidthIn.toFixed(1)}&quot; wide &times; {totalImageHeightIn.toFixed(1)}&quot; tall</strong>.
                   </div>
                 </div>
 
-                <div style={{ display: "flex", gap: "0.5rem" }}>
-                  <button type="button" onClick={handleSnapToEdges} className="btn btn-outline" style={{ flex: 1, fontSize: "0.75rem", padding: "0.4rem" }}>
-                    <Wand2 size={14} style={{ marginRight: "0.3rem" }} /> Snap to edges
-                  </button>
-                  <button type="button" onClick={handleResetLine} className="btn btn-outline" style={{ fontSize: "0.75rem", padding: "0.4rem" }}>
-                    <RotateCcw size={14} />
-                  </button>
-                </div>
-
-                {/* Calculation Result Card */}
-                <div style={{ padding: "0.85rem", backgroundColor: "rgba(34, 197, 94, 0.08)", border: "1px solid rgba(34, 197, 94, 0.2)", borderRadius: "var(--radius-md)", fontSize: "0.8rem" }}>
-                  <p style={{ fontWeight: 800, color: "rgb(22, 163, 74)" }}>
-                    Scale: {scalePxPerInch.toFixed(1)} px per inch
-                  </p>
-                  <p style={{ color: "hsl(var(--foreground-hsl) / 0.8)", marginTop: "0.2rem" }}>
-                    Garment in photo measures <strong>{totalImageWidthIn.toFixed(1)}&quot; wide &times; {totalImageHeightIn.toFixed(1)}&quot; tall</strong>.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setStep("collar")}
-                  className="btn btn-primary"
-                  style={{ width: "100%", padding: "0.75rem" }}
-                >
+                <button type="button" onClick={() => setStep("collar")} className="ax-btn ax-btn-t" style={{ width: "100%" }}>
                   Next: mark the collar →
                 </button>
               </>
@@ -750,27 +600,23 @@ export default function AdminGarmentCalibration({
 
             {step === "collar" && (
               <>
-                <div style={{ padding: "0.85rem", backgroundColor: "hsl(var(--secondary-hsl) / 0.3)", borderRadius: "var(--radius-md)", fontSize: "0.8rem", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                  <p style={{ fontWeight: 800 }}>Collar Positioning Anchor</p>
-                  <p style={{ color: "hsl(var(--muted-hsl))", lineHeight: "1.4" }}>
+                <div className="ax-note info">
+                  <Info size={16} aria-hidden="true" />
+                  <div>
+                    <b style={{ display: "block" }}>Collar Positioning Anchor</b>
                     Marking the high point of shoulder/collar allows preset print locations (e.g. Left Chest 8&quot; down) to anchor consistently.
-                  </p>
+                  </div>
                 </div>
 
-                <div style={{ padding: "0.75rem", border: "1px solid hsl(var(--border-hsl))", borderRadius: "var(--radius-sm)", fontSize: "0.85rem", fontWeight: 700, color: "hsl(var(--primary-hsl))" }}>
+                <div className={s.status}>
                   {anchor ? "Collar Marked ✓" : "Click on garment photo to place marker"}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setStep("printArea")}
-                  className="btn btn-primary"
-                  style={{ width: "100%", padding: "0.75rem" }}
-                >
+                <button type="button" onClick={() => setStep("printArea")} className="ax-btn ax-btn-t" style={{ width: "100%" }}>
                   Next: printable area & limits (optional) →
                 </button>
 
-                <button type="button" onClick={() => setStep("scale")} className="btn btn-outline" style={{ width: "100%", padding: "0.5rem", fontSize: "0.8rem" }}>
+                <button type="button" onClick={() => setStep("scale")} className="ax-btn ax-btn-g" style={{ width: "100%" }}>
                   ← Back to scale measurement
                 </button>
               </>
@@ -778,93 +624,80 @@ export default function AdminGarmentCalibration({
 
             {step === "printArea" && (
               <>
-                {/* 1. Printable Area Option Selector */}
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
-                  <label className="label" style={{ fontWeight: 800, fontSize: "0.85rem", color: "hsl(var(--primary-hsl))" }}>
-                    Artwork Placement Area (Optional)
+                <div className="ax-col" style={{ gap: 8 }}>
+                  <span className="ax-label">Artwork Placement Area (Optional)</span>
+                  <label className={`ax-choice ${!hasPrintArea ? "on" : ""}`}>
+                    <input
+                      type="radio"
+                      name="printAreaChoice"
+                      checked={!hasPrintArea}
+                      onChange={() => setHasPrintArea(false)}
+                    />
+                    <span>
+                      <b className="ax-small" style={{ display: "block" }}>Print Anywhere</b>
+                      <span className="ax-ter ax-small">Customer can place logo freely across the garment image.</span>
+                    </span>
                   </label>
-                  
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                    <label style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem", padding: "0.6rem", borderRadius: "6px", border: !hasPrintArea ? "2px solid #2563EB" : "1px solid hsl(var(--border-hsl))", backgroundColor: !hasPrintArea ? "#EFF6FF" : "transparent", cursor: "pointer" }}>
-                      <input
-                        type="radio"
-                        name="printAreaChoice"
-                        checked={!hasPrintArea}
-                        onChange={() => setHasPrintArea(false)}
-                        style={{ marginTop: "2px" }}
-                      />
-                      <div>
-                        <span style={{ fontSize: "0.82rem", fontWeight: 700, display: "block" }}>Print Anywhere</span>
-                        <span style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>Customer can place logo freely across the garment image.</span>
-                      </div>
-                    </label>
-
-                    <label style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem", padding: "0.6rem", borderRadius: "6px", border: hasPrintArea ? "2px solid #2563EB" : "1px solid hsl(var(--border-hsl))", backgroundColor: hasPrintArea ? "#EFF6FF" : "transparent", cursor: "pointer" }}>
-                      <input
-                        type="radio"
-                        name="printAreaChoice"
-                        checked={hasPrintArea}
-                        onChange={() => setHasPrintArea(true)}
-                        style={{ marginTop: "2px" }}
-                      />
-                      <div>
-                        <span style={{ fontSize: "0.82rem", fontWeight: 700, display: "block" }}>Restricted Printable Area Box</span>
-                        <span style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>Customer can only move their logo inside this designated box.</span>
-                      </div>
-                    </label>
-                  </div>
+                  <label className={`ax-choice ${hasPrintArea ? "on" : ""}`}>
+                    <input
+                      type="radio"
+                      name="printAreaChoice"
+                      checked={hasPrintArea}
+                      onChange={() => setHasPrintArea(true)}
+                    />
+                    <span>
+                      <b className="ax-small" style={{ display: "block" }}>Restricted Printable Area Box</b>
+                      <span className="ax-ter ax-small">Customer can only move their logo inside this designated box.</span>
+                    </span>
+                  </label>
                 </div>
 
-                {/* Printable Box Dimensions & Presets if Active */}
                 {hasPrintArea && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", padding: "0.75rem", backgroundColor: "hsl(var(--secondary-hsl) / 0.25)", borderRadius: "var(--radius-md)", border: "1px solid hsl(var(--border-hsl))" }}>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem" }}>
-                      <div>
-                        <label style={{ fontSize: "0.75rem", fontWeight: 700, display: "block", marginBottom: "0.2rem" }}>Box Width (in)</label>
+                  <div className={s.panel}>
+                    <div className="ax-grid2" style={{ gap: 8 }}>
+                      <label className="ax-label">
+                        <span>Box Width (in)</span>
                         <input
                           type="number"
                           step="0.5"
                           min="1"
-                          className="input"
+                          className="ax-input"
                           value={Math.round(printAreaWidthIn * 10) / 10}
                           onChange={(e) => handlePrintAreaWidthInChange(e.target.value)}
-                          style={{ fontSize: "0.85rem", padding: "0.35rem 0.5rem" }}
                         />
-                      </div>
-                      <div>
-                        <label style={{ fontSize: "0.75rem", fontWeight: 700, display: "block", marginBottom: "0.2rem" }}>Box Height (in)</label>
+                      </label>
+                      <label className="ax-label">
+                        <span>Box Height (in)</span>
                         <input
                           type="number"
                           step="0.5"
                           min="1"
-                          className="input"
+                          className="ax-input"
                           value={Math.round(printAreaHeightIn * 10) / 10}
                           onChange={(e) => handlePrintAreaHeightInChange(e.target.value)}
-                          style={{ fontSize: "0.85rem", padding: "0.35rem 0.5rem" }}
                         />
-                      </div>
+                      </label>
                     </div>
 
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
-                      <button type="button" onClick={() => applyPrintAreaPreset(12, 14, 22)} className="btn btn-outline" style={{ fontSize: "0.7rem", padding: "0.25rem 0.5rem" }}>
+                    <div className="ax-row" style={{ gap: 6 }}>
+                      <button type="button" onClick={() => applyPrintAreaPreset(12, 14, 22)} className="ax-chip">
                         Chest (12&quot;×14&quot;)
                       </button>
-                      <button type="button" onClick={() => applyPrintAreaPreset(4.5, 4.5, 20)} className="btn btn-outline" style={{ fontSize: "0.7rem", padding: "0.25rem 0.5rem" }}>
+                      <button type="button" onClick={() => applyPrintAreaPreset(4.5, 4.5, 20)} className="ax-chip">
                         Pocket (4.5&quot;×4.5&quot;)
                       </button>
-                      <button type="button" onClick={() => applyPrintAreaPreset(14, 18, 18)} className="btn btn-outline" style={{ fontSize: "0.7rem", padding: "0.25rem 0.5rem" }}>
+                      <button type="button" onClick={() => applyPrintAreaPreset(14, 18, 18)} className="ax-chip">
                         Full Front (14&quot;×18&quot;)
                       </button>
-                      <button type="button" onClick={handleCenterPrintArea} className="btn btn-outline" style={{ fontSize: "0.7rem", padding: "0.25rem 0.5rem" }}>
+                      <button type="button" onClick={handleCenterPrintArea} className="ax-chip">
                         Center Horizontally
                       </button>
                     </div>
                   </div>
                 )}
 
-                {/* 2. Separate Artwork Size Limitation */}
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem", borderTop: "1px solid hsl(var(--border-hsl))", paddingTop: "0.75rem" }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.82rem", fontWeight: 700, cursor: "pointer" }}>
+                <div className="ax-col" style={{ gap: 8, borderTop: "1px solid var(--sep)", paddingTop: 12 }}>
+                  <label className="ax-check" style={{ fontWeight: 600 }}>
                     <input
                       type="checkbox"
                       checked={hasMaxLogoSize}
@@ -874,53 +707,51 @@ export default function AdminGarmentCalibration({
                   </label>
 
                   {hasMaxLogoSize ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", padding: "0.6rem", backgroundColor: "#FEF3C7", borderRadius: "6px", border: "1px solid #FCD34D" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                        <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#92400E" }}>Max size limit:</span>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0.5"
-                          max="30"
-                          className="input"
-                          value={maxLogoSizeIn}
-                          onChange={(e) => setMaxLogoSizeIn(e.target.value)}
-                          style={{ width: "70px", padding: "0.25rem", textAlign: "center", fontWeight: 800, fontSize: "0.9rem" }}
-                        />
-                        <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#92400E" }}>inches</span>
+                    <div className="ax-note warn">
+                      <ShieldAlert size={16} aria-hidden="true" />
+                      <div className="ax-col" style={{ gap: 6 }}>
+                        <span className="ax-row" style={{ gap: 8 }}>
+                          <b>Max size limit:</b>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0.5"
+                            max="30"
+                            className="ax-input"
+                            value={maxLogoSizeIn}
+                            onChange={(e) => setMaxLogoSizeIn(e.target.value)}
+                            style={{ width: 80, textAlign: "center", fontWeight: 700 }}
+                            aria-label="Maximum logo size in inches"
+                          />
+                          <b>inches</b>
+                        </span>
+                        <span className="ax-small">
+                          If customer tries to set logo size larger than {maxLogoSizeIn}&quot; (e.g. 6&quot;), frontend will show an error and constrain it to {maxLogoSizeIn}&quot;.
+                        </span>
                       </div>
-                      <p style={{ margin: 0, fontSize: "0.72rem", color: "#B45309", lineHeight: 1.3 }}>
-                        If customer tries to set logo size larger than {maxLogoSizeIn}&quot; (e.g. 6&quot;), frontend will show an error and constrain it to {maxLogoSizeIn}&quot;.
-                      </p>
                     </div>
                   ) : (
-                    <p style={{ margin: 0, fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>
+                    <p className="ax-ter ax-small" style={{ margin: 0 }}>
                       No size limit active. Customers can scale logo to any desired dimensions.
                     </p>
                   )}
                 </div>
 
-                <button type="button" onClick={() => setStep("collar")} className="btn btn-outline" style={{ width: "100%", padding: "0.5rem", fontSize: "0.8rem" }}>
+                <button type="button" onClick={() => setStep("collar")} className="ax-btn ax-btn-g" style={{ width: "100%" }}>
                   ← Back to collar anchor
                 </button>
               </>
             )}
-
-            {/* Bottom Actions */}
-            <div style={{ paddingTop: "0.75rem", borderTop: "1px solid hsl(var(--border-hsl))", display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-              <button
-                type="button"
-                onClick={handleSave}
-                className="btn btn-primary"
-                style={{ width: "100%", padding: "0.75rem" }}
-              >
-                <CheckCircle2 size={16} /> Save Calibration
-              </button>
-              <button type="button" onClick={onClose} className="btn btn-outline" style={{ width: "100%", padding: "0.5rem", fontSize: "0.8rem" }}>
-                Cancel
-              </button>
-            </div>
           </div>
+        </div>
+
+        <div className="ax-sheet-foot">
+          <button type="button" onClick={onClose} className="ax-btn ax-btn-g">
+            Cancel
+          </button>
+          <button type="button" onClick={handleSave} className="ax-btn ax-btn-p">
+            <CheckCircle2 size={16} aria-hidden="true" /> Save Calibration
+          </button>
         </div>
       </div>
     </div>

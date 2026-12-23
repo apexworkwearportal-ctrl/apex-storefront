@@ -21,6 +21,7 @@ import { isImageLink } from "@/lib/upload-links";
 import { checkoutTotals, normalizePostalCode, taxLineDisplayName, taxLinesSignature, TAX_MESSAGES } from "@/lib/tax";
 import { useTaxRates } from "@/lib/tax-rates-client";
 import { useLang, useT } from "@/components/I18nProvider";
+import { freeShippingWaived } from "@/lib/free-shipping-rules";
 import { apiErrorText } from "@/lib/i18n";
 
 // Automatic shipping quote: this long after the last change to a complete address.
@@ -520,7 +521,14 @@ export default function CartPage() {
   const subtotal = cart.reduce((acc, item) => acc + (parseFloat(item.price) * item.quantity), 0);
   const discountAmount = appliedPromo ? parseFloat(appliedPromo.discountAmount || 0) : 0;
   const discountedSubtotal = Math.max(0, subtotal - discountAmount);
-  const shipping = isPickup ? 0 : (selectedRate ? parseFloat(selectedRate.price) : 0);
+  const ratePrice = isPickup ? 0 : (selectedRate ? parseFloat(selectedRate.price) : 0);
+  // A Free Shipping code (lib/free-shipping-rules.js) takes the shipping it covers off what is shown
+  // and charged; checkout still gets the full rate (selectedShippingRate) to check it, and works the
+  // free part out again itself.
+  const shippingWaived = appliedPromo?.freeShipping && !isPickup && selectedRate
+    ? freeShippingWaived({ rate: selectedRate, items: cart, appliesTo: appliedPromo.freeShippingAppliesTo }).waived
+    : 0;
+  const shipping = Math.max(0, Math.round((ratePrice - shippingWaived) * 100) / 100);
 
   // Sales tax by province (owner decision 2026-12-20, replacing the flat 13%): the same maths as
   // the checkout (lib/tax.js) with the rates it uses (GET /api/tax/rates). Pickup = Ontario. For
@@ -1291,7 +1299,7 @@ export default function CartPage() {
                           {appliedPromo.code}
                         </span>
                         <span style={{ fontSize: "0.75rem", color: "#166534", marginLeft: "0.4rem" }}>
-                          ({appliedPromo.discountType === "percentage" ? t("cart.promo.percentOff", { value: appliedPromo.discountValue }) : t("cart.promo.amountOff", { value: appliedPromo.discountValue })})
+                          ({appliedPromo.freeShipping ? t("cart.promo.freeShipping") : appliedPromo.discountType === "percentage" ? t("cart.promo.percentOff", { value: appliedPromo.discountValue }) : t("cart.promo.amountOff", { value: appliedPromo.discountValue })})
                         </span>
                       </div>
                     </div>
@@ -1342,12 +1350,32 @@ export default function CartPage() {
                     {isPickup ? (
                       <span style={{ color: "#16A34A", fontWeight: 700 }}>{t("cart.summary.pickupFree")}</span>
                     ) : selectedRate ? (
-                      `$${shipping.toFixed(2)}`
+                      shippingWaived > 0 ? (
+                        <>
+                          <s style={{ color: "hsl(var(--muted-hsl))", fontWeight: 500, marginRight: "0.35rem" }}>${ratePrice.toFixed(2)}</s>
+                          {shipping > 0 ? `$${shipping.toFixed(2)}` : <span style={{ color: "#16A34A", fontWeight: 700 }}>{t("cart.summary.shippingFree")}</span>}
+                        </>
+                      ) : `$${shipping.toFixed(2)}`
                     ) : (
                       <span style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))" }}>{t("cart.summary.calculateAbove")}</span>
                     )}
                   </span>
                 </div>
+
+                {appliedPromo?.freeShipping && !(shippingWaived > 0) && !promoStale && (isPickup || selectedRate) && (
+                  <div role="note" style={{ fontSize: "0.8rem", color: "#B45309", fontWeight: 600 }}>
+                    {t("cart.summary.freeShippingNone", { code: appliedPromo.code })}
+                  </div>
+                )}
+
+                {shippingWaived > 0 && (
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "#16A34A", ...fr({ gap: "0.5rem" }) }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: "0.3rem", fontWeight: 600, ...fr({ minWidth: 0 }) }}>
+                      <Tag size={14} /> {t("cart.summary.freeShipping", { code: appliedPromo.code })}
+                    </span>
+                    <span style={{ fontWeight: 700, ...fr({ whiteSpace: "nowrap" }) }}>{promoStale ? t("cart.summary.updating") : `-$${shippingWaived.toFixed(2)} CAD`}</span>
+                  </div>
+                )}
 
                 {taxKnown ? (
                   taxEstimate.taxBreakdown.lines.map((line) => (

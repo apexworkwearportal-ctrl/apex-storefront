@@ -1,0 +1,11 @@
+/* Underlined tabs across the top of a product editor (design: EditProduct.html). Tokens only. */
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--sep); }
+.tab { padding: 9px 12px; min-height: 40px; font: 500 13px/18px var(--f); color: var(--l2); background: transparent; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; white-space: nowrap; transition: color .2s, border-color .2s; }
+.tab:hover { color: var(--l1); }
+.tab:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; border-radius: 6px 6px 0 0; }
+.on { color: var(--l1); font-weight: 600; border-bottom-color: var(--acc); }
+@media (max-width: 860px) {
+  .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { min-height: 44px; flex: none; }
+}

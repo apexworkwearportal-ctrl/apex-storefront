@@ -1,0 +1,164 @@
+/* Apparel order page (admin). Design tokens only; the shell's admin.css gives the rest. */
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.main,
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.boxes {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--l2);
+}
+.boxes input {
+  width: 56px;
+}
+/* Compact on desktop only; phones keep the kit's 44px / 16px inputs. */
+@media (min-width: 861px) {
+  .boxes input {
+    min-height: 36px;
+    padding: 4px 8px;
+  }
+}
+.mockups {
+  display: grid;
+  gap: 10px;
+}
+.mockup {
+  margin: 0;
+  background: var(--surf2);
+  border-radius: 12px;
+  padding: 8px;
+  text-align: center;
+}
+.mockup img {
+  width: 100%;
+  max-height: 300px;
+  object-fit: contain;
+}
+.mockup figcaption {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--l2);
+  text-transform: capitalize;
+}
+.tile {
+  background: var(--surf2);
+  border-radius: 12px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+.swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--sep);
+  flex: none;
+}
+.sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.size {
+  min-width: 56px;
+  text-align: center;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--sep);
+}
+.size span {
+  display: block;
+  background: var(--surf2);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  color: var(--l2);
+}
+.size b {
+  display: block;
+  padding: 4px 6px;
+}
+.fileRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+}
+.fileRow + .fileRow {
+  border-top: 1px solid var(--sep);
+}
+.listRow {
+  font-size: 12.5px;
+  padding: 7px 0;
+}
+.listRow + .listRow {
+  border-top: 1px solid var(--sep);
+}
+.avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--acc-soft);
+  color: var(--acc-t);
+  font-weight: 700;
+  font-size: 14px;
+  flex: none;
+}
+.nextBar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: 16px;
+  box-shadow: var(--sh2), inset 0 0 0 1px var(--sep);
+}
+
+@media (max-width: 860px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  .nextBar {
+    position: static;
+  }
+  .actions > * {
+    flex: 1 1 auto;
+  }
+}

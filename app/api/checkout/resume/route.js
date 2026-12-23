@@ -117,6 +117,7 @@ export async function POST(req) {
     return Response.json({ url: newSession.url, sessionId: newSession.id });
   } catch (error) {
     console.error("Resume checkout error:", error);
-    return Response.json({ error: error.message || "Failed to resume checkout.", code: "checkout_resume_failed" }, { status: 500 });
+    // The payment provider's own error text stays in the log: customers get a plain message.
+    return Response.json({ error: "Failed to resume checkout.", code: "checkout_resume_failed" }, { status: 500 });
   }
 }

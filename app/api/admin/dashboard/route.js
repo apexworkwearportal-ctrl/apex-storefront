@@ -5,18 +5,18 @@
 // period is instant; fresh=1 (the Refresh button) reads them again.
 import { requireAdmin } from "@/lib/admin-auth";
 import { adminDb } from "@/lib/firebase-admin";
-import { DAY_MS, DASHBOARD_RANGES, summarizeDashboard } from "@/lib/admin-dashboard";
+import { DAY_MS, DASHBOARD_RANGES, summarizeDashboard, toMs } from "@/lib/admin-dashboard";
 import { applyBlanksOverlay } from "@/lib/blanks-ordered-store";
 
 const noStore = { "Cache-Control": "no-store" };
 const TTL_MS = 60 * 1000;
-const memo = globalThis.__apexDashboard || (globalThis.__apexDashboard = { at: 0, orders: null, abandoned: 0, inflight: null });
+const memo = globalThis.__apexDashboard || (globalThis.__apexDashboard = { at: 0, orders: null, abandoned: [], inflight: null });
 
 // Only what the figures need: the large mockup and artwork data stays on the server.
 const FIELDS = [
   "id", "paymentStatus", "paymentMethod", "status", "parentOrderId", "orderCode", "orderType", "splitType",
   "isApparel", "isCustom", "isInHouse", "isProducedInHouse", "productionType", "totals", "parentTotals",
-  "paidAt", "createdAt", "sinaliteReviewURL", "sinaliteProofStatus", "sinaliteOrderId", "ssOrder", "ssOrders", "blanksOrdered",
+  "paidAt", "createdAt", "sinaliteReviewURL", "sinaliteProofStatus", "sinaliteOrderId", "trackingNumber", "shippingTrackingNumber", "sinaliteTrackingNumber", "ssOrder", "ssOrders", "blanksOrdered",
   "shippingAddress.ShipFName", "shippingAddress.ShipLName", "shippingAddress.ShipCompany",
   "items",
 ];
@@ -27,7 +27,8 @@ const ITEM_KEYS = ["name", "price", "quantity", "isApparel", "category", "suppli
 const FLAG_KEYS = ["apparelViews", "garmentViews", "artworkFiles", "reviewURL", "reviewFILE"];
 const slimItem = (i) => Object.fromEntries([
   ...ITEM_KEYS.filter((k) => i?.[k] !== undefined).map((k) => [k, i[k]]),
-  ...FLAG_KEYS.filter((k) => (Array.isArray(i?.[k]) ? i[k].length > 0 : Boolean(i?.[k]))).map((k) => [k, true]),
+  // apparelViews / garmentViews mark apparel even when empty (as isApparelItem reads them).
+  ...FLAG_KEYS.filter((k) => (Array.isArray(i?.[k]) ? i[k].length > 0 || k === "apparelViews" || k === "garmentViews" : Boolean(i?.[k]))).map((k) => [k, true]),
 ]);
 
 async function load(fresh = false) {
@@ -36,13 +37,15 @@ async function load(fresh = false) {
   memo.inflight = (async () => {
     const [ordersSnap, abandonedSnap] = await Promise.all([
       adminDb.collection("orders").select(...FIELDS).get(),
-      adminDb.collection("pendingOrders").where("createdAt", ">=", new Date(Date.now() - 7 * DAY_MS)).count().get(),
+      // Unfinished checkouts of the last 91 days (the longest range is 90); a checkout being turned
+      // into an order right now (finalizingAt) is not abandoned.
+      adminDb.collection("pendingOrders").where("createdAt", ">=", new Date(Date.now() - 91 * DAY_MS)).select("createdAt", "finalizingAt").get(),
     ]);
     memo.orders = ordersSnap.docs.map((d) => {
       const o = d.data();
       return { ...o, id: d.id, items: Array.isArray(o.items) ? o.items.map(slimItem) : [] };
     });
-    memo.abandoned = abandonedSnap.data().count || 0;
+    memo.abandoned = abandonedSnap.docs.filter((d) => !d.get("finalizingAt")).map((d) => toMs(d.get("createdAt"))).filter(Number.isFinite);
     memo.at = Date.now();
     return memo;
   })().finally(() => { memo.inflight = null; });

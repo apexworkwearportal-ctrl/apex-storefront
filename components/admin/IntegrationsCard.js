@@ -1,14 +1,17 @@
 "use client";
 
-// Admin → Settings: logins and keys for outside services (eShipper live rates, Google address
-// suggestions on the cart). Saved encrypted on the server by app/api/admin/integrations; the browser
-// never gets them back, only "saved, ending in ••••abcd". Also the "Live eShipper labels" switch:
-// off (the default) = Generate Label on the order page runs in test mode; on = real, billed labels.
-// And the Backblaze B2 settings for customer artwork uploads (the Application Key is write-only: the
-// page only ever sees its last 4 characters), with a read-only "Test B2 connection".
+// Admin → Settings → Integrations: logins and keys for outside services (eShipper live rates, Google
+// address suggestions on the cart). Saved encrypted on the server by app/api/admin/integrations; the
+// browser never gets them back, only "saved, ending in ••••abcd". Also the "Live eShipper labels"
+// switch: off (the default) = Generate Label on the order page runs in test mode; on = real, billed
+// labels. And the Backblaze B2 settings for customer artwork uploads (the Application Key is
+// write-only: the page only ever sees its last 4 characters), with a read-only "Test B2 connection".
+// `header(actions)` (optional) renders the page header with the Save button in it; `merchant`
+// (optional) is placed under the eShipper card (the Google Merchant Center card).
 import { useEffect, useState } from "react";
-import { AlertTriangle, KeyRound, Loader2, Plug, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, KeyRound, Save, ShieldCheck, Trash2 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
+import { Button, Card, ErrorState, Input, Note, Pill, SkeletonCard, useConfirm } from "@/components/admin/ui";
 
 const FIELDS = [
   { key: "eshipperUsername", label: "eShipper username", type: "text", placeholder: "Your eShipper login", autoComplete: "off" },
@@ -22,8 +25,8 @@ const FIELDS = [
 ];
 
 const EMPTY = Object.fromEntries(FIELDS.map((f) => [f.key, ""]));
-
-const labelStyle = { fontSize: "0.72rem", fontWeight: 700, color: "#64748B", display: "block", marginBottom: 4 };
+const FORM_ID = "ax-integrations-form";
+const B2_FORM_ID = "ax-integrations-b2-form";
 
 function statusText(s, group) {
   if (!s) return "";
@@ -35,7 +38,8 @@ function statusText(s, group) {
   return "Not set";
 }
 
-export default function IntegrationsCard() {
+export default function IntegrationsCard({ header, merchant }) {
+  const confirm = useConfirm();
   const [status, setStatus] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [busy, setBusy] = useState("");
@@ -82,8 +86,21 @@ export default function IntegrationsCard() {
     }
   };
 
+  // Both cards' boxes are saved together (one Save, as before). Asks first when there is something to save.
+  const askSave = async (e) => {
+    e.preventDefault();
+    if (!Object.values(form).some((v) => v !== "")) return save(e); // shows "Enter a value to save."
+    const names = FIELDS.filter((f) => form[f.key] !== "").map((f) => f.label).join(", ");
+    const ok = await confirm({
+      title: "Save integrations?",
+      body: `${names}. ${status?.store === "local" ? "On this computer this is saved in a local file only, never the live site." : "The live site uses the new values within a minute."} Saved values are encrypted and never shown again.`,
+      confirmLabel: "Save integrations",
+    });
+    if (ok) save(e);
+  };
+
   const clear = async (field, label) => {
-    if (!window.confirm(`Clear the saved ${label}?`)) return;
+    if (!(await confirm({ title: `Clear the saved ${label}?`, body: "It is removed from the saved settings. If the server's environment has a value, that one is used instead.", confirmLabel: "Clear", danger: true }))) return;
     setBusy(`clear-${field}`);
     setMsg({ type: "", text: "" });
     try {
@@ -130,8 +147,10 @@ export default function IntegrationsCard() {
   };
 
   // "Live eShipper labels": turning it on is confirmed, because labels then cost real money.
+  // Turning it off asks too (the button ends in "…"), but only to say what changes.
   const setLiveLabels = async (on) => {
-    if (on && !window.confirm("Turn on Live eShipper labels?\n\nFrom now on, Generate Label on an order creates a REAL eShipper shipment that eShipper charges your account for, and books a real pickup.")) return;
+    if (on && !(await confirm({ title: "Turn on Live eShipper labels?", body: "From now on, Generate Label on an order creates a REAL eShipper shipment that eShipper charges your account for, and books a real pickup.", confirmLabel: "Turn on live labels", danger: true }))) return;
+    if (!on && !(await confirm({ title: "Turn off live labels (test mode)?", body: "Generate Label on an order will only show what would be sent and save a test record. No shipment, no charge, no pickup.", confirmLabel: "Turn off live labels" }))) return;
     setBusy("live");
     setMsg({ type: "", text: "" });
     try {
@@ -154,105 +173,112 @@ export default function IntegrationsCard() {
   // The test signs in with the login eShipper actually uses: both saved here, else the environment's.
   const eshipperReady = status?.eshipperLogin === "settings" || status?.eshipperLogin === "env";
 
-  return (
-    <section style={{ backgroundColor: "#FFFFFF", border: "1px solid #E2E8F0", borderRadius: 12, padding: "1.5rem", boxShadow: "0 1px 3px rgba(0,0,0,0.05)", display: "flex", flexDirection: "column", gap: "1rem" }}>
-      <div>
-        <h2 style={{ fontSize: "1.1rem", fontWeight: 800, margin: 0, display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          <Plug size={18} style={{ color: "#2563EB" }} /> Integrations
-        </h2>
-        <p style={{ fontSize: "0.8rem", color: "#64748B", margin: "0.25rem 0 0" }}>
-          eShipper login for live courier rates (apparel and in-house print orders outside the local cities), and a Google Places API key for address
-          suggestions on the cart. Saved encrypted on the server and never shown again; leave a box empty to keep what is saved. Without a Google key the cart
-          shows the plain address boxes.
-        </p>
+  const fieldRow = (f) => {
+    const s = status[f.key];
+    const tone = s?.ignored ? "ax-warn" : s?.configured ? "ax-ok" : s?.source === "unreadable" ? "ax-bad" : "ax-ter";
+    return (
+      <div key={f.key} className="ax-col" style={{ gap: 6 }}>
+        <label className="ax-label" htmlFor={`integration-${f.key}`} style={{ gap: 0 }}><span>{f.label}</span></label>
+        <div className="ax-row" style={{ flexWrap: "nowrap" }}>
+          <Input
+            id={`integration-${f.key}`}
+            type={f.type}
+            value={form[f.key]}
+            onChange={set(f.key)}
+            placeholder={s?.configured ? "Leave empty to keep the saved value" : f.placeholder}
+            autoComplete={f.autoComplete}
+            maxLength={200}
+            spellCheck={false}
+          />
+          {s?.source === "settings" && (
+            <Button variant="ghost" icon={Trash2} onClick={() => clear(f.key, f.label)} disabled={Boolean(busy)} loading={busy === `clear-${f.key}`}>Clear…</Button>
+          )}
+        </div>
+        <span className={`ax-small ${tone}`} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          {s?.configured ? <ShieldCheck size={12} aria-hidden="true" /> : <KeyRound size={12} aria-hidden="true" />} {statusText(s, f.group)}
+        </span>
       </div>
+    );
+  };
 
-      {!status && !msg.text && <div style={{ fontSize: "0.85rem", color: "#64748B", display: "flex", alignItems: "center", gap: 6 }}><Loader2 size={14} className="animate-spin" /> Loading…</div>}
+  const actions = status ? <Button variant="primary" type="submit" form={FORM_ID} icon={Save} loading={busy === "save"} disabled={Boolean(busy)}>{busy === "save" ? "Saving…" : "Save integrations…"}</Button> : null;
+  const live = Boolean(status?.eshipperLiveLabels);
+
+  return (
+    <>
+      {header ? header(actions) : null}
+
+      {!status && !msg.text && <SkeletonCard rows={6} />}
+      {!status && msg.text && <Card><ErrorState title="Could not load the integration settings">{msg.text}</ErrorState></Card>}
+      {/* Google Merchant Center has its own routes, so it shows even when this card's settings did not load. */}
+      {!status && merchant}
 
       {status && (
-        <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: "0.9rem" }} autoComplete="off">
-          {FIELDS.map((f, idx) => {
-            const s = status[f.key];
-            const firstB2 = f.group === "b2" && FIELDS[idx - 1]?.group !== "b2";
-            return (
-              <div key={f.key}>
-                {firstB2 && (
-                  <div style={{ borderTop: "1px solid #E2E8F0", paddingTop: "0.8rem", marginBottom: "0.6rem" }}>
-                    <div style={{ fontWeight: 800, fontSize: "0.9rem" }}>Backblaze B2 (customer uploads)</div>
-                    <div style={{ fontSize: "0.74rem", color: "#64748B", marginTop: 2 }}>
-                      Where customers&apos; artwork files are stored (a private bucket). Use an application key restricted to that one bucket. The Application Key is never shown again after saving.
-                      {status.b2 === "invalid" ? " A B2 setting doesn't look right: uploads are off until it is fixed." : status.b2 === "none" ? " Not set up yet: customers are asked to email their files." : ""}
-                    </div>
-                  </div>
-                )}
-                <label style={labelStyle} htmlFor={`integration-${f.key}`}>{f.label}</label>
-                <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-                  <input
-                    id={`integration-${f.key}`}
-                    className="input"
-                    type={f.type}
-                    value={form[f.key]}
-                    onChange={set(f.key)}
-                    placeholder={s?.configured ? "Leave empty to keep the saved value" : f.placeholder}
-                    autoComplete={f.autoComplete}
-                    maxLength={200}
-                    spellCheck={false}
-                    style={{ flex: "1 1 220px" }}
-                  />
-                  {s?.source === "settings" && (
-                    <button type="button" className="btn btn-outline" onClick={() => clear(f.key, f.label)} disabled={Boolean(busy)} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.8rem" }}>
-                      {busy === `clear-${f.key}` ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Clear
-                    </button>
-                  )}
-                </div>
-                <div style={{ fontSize: "0.72rem", marginTop: 4, color: s?.ignored ? "#B45309" : s?.configured ? "#166534" : s?.source === "unreadable" ? "#B91C1C" : "#64748B", display: "flex", alignItems: "center", gap: 4 }}>
-                  {s?.configured ? <ShieldCheck size={12} /> : <KeyRound size={12} />} {statusText(s, f.group)}
-                </div>
+        <>
+          <Card pad className="ax-spread" style={live ? { boxShadow: "var(--sh), inset 0 0 0 1.5px var(--red)" } : undefined}>
+            <div style={{ flex: "1 1 260px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+              <div className="ax-row">
+                {live && <AlertTriangle size={15} className="ax-bad" aria-hidden="true" />}
+                <b>Live eShipper labels</b>
+                <Pill tone={live ? "cancel" : "done"}>{live ? "ON" : "OFF (test mode)"}</Pill>
               </div>
-            );
-          })}
-
-          <div style={{ border: `1px solid ${status.eshipperLiveLabels ? "#FCA5A5" : "#E2E8F0"}`, background: status.eshipperLiveLabels ? "#FEF2F2" : "#F8FAFC", borderRadius: 8, padding: "0.7rem 0.8rem", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
-            <div style={{ flex: "1 1 260px" }}>
-              <div style={{ fontWeight: 800, fontSize: "0.86rem", display: "flex", alignItems: "center", gap: 6, color: status.eshipperLiveLabels ? "#B91C1C" : "#0F172A" }}>
-                {status.eshipperLiveLabels && <AlertTriangle size={14} />} Live eShipper labels: {status.eshipperLiveLabels ? "ON" : "OFF (test mode)"}
-              </div>
-              <div style={{ fontSize: "0.74rem", color: "#64748B", marginTop: 2 }}>
-                {status.eshipperLiveLabels
+              <span className="ax-sub ax-small">
+                {live
                   ? "Generate Label on an order creates a real eShipper shipment (charged to your eShipper account) and books the pickup."
                   : "Generate Label on an order only shows what would be sent and saves a test record. No shipment, no charge, no pickup."}
                 {status.store === "local" ? " On this computer the shipment records stay on this computer, but a live label is still a real eShipper shipment." : ""}
-              </div>
+              </span>
             </div>
-            <button type="button" className={status.eshipperLiveLabels ? "btn btn-outline" : "btn btn-primary"} onClick={() => setLiveLabels(!status.eshipperLiveLabels)} disabled={Boolean(busy)} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.8rem" }}>
-              {busy === "live" && <Loader2 size={14} className="animate-spin" />} {status.eshipperLiveLabels ? "Turn off (test mode)" : "Turn on live labels"}
-            </button>
-          </div>
+            <Button variant={live ? "ghost" : "primary"} onClick={() => setLiveLabels(!status.eshipperLiveLabels)} disabled={Boolean(busy)} loading={busy === "live"}>
+              {live ? "Turn off (test mode)…" : "Turn on live labels…"}
+            </Button>
+          </Card>
 
-          {msg.text && (
-            <div style={{ fontSize: "0.82rem", color: msg.type === "error" ? "#B91C1C" : "#166534" }}>{msg.text}</div>
-          )}
+          {msg.text && <Note tone={msg.type === "error" ? "bad" : "ok"}>{msg.text}</Note>}
 
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
-            <span style={{ fontSize: "0.72rem", color: "#94A3B8" }}>
-              {status.updatedAt ? `Last saved ${new Date(status.updatedAt).toLocaleString()}` : "Nothing saved here yet"}
-              {status.store === "local" ? " · this computer only" : ""}
-            </span>
-            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-              <button type="button" className="btn btn-outline" onClick={testB2} disabled={Boolean(busy) || !(status?.b2 === "settings" || status?.b2 === "env")} title="One read-only check that B2 accepts the key and can see the bucket; nothing is written" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                {busy === "b2test" ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />} Test B2 connection
-              </button>
-              <button type="button" className="btn btn-outline" onClick={testLogin} disabled={Boolean(busy) || !eshipperReady} title={eshipperReady ? `Signs in to eShipper once with the ${status?.eshipperLogin === "settings" ? "login saved here" : "server's environment login"}; no quote or shipment is made` : "Save the eShipper username and password first"} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                {busy === "test" ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />} Test eShipper login
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={Boolean(busy)} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                {busy === "save" ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} {busy === "save" ? "Saving…" : "Save integrations"}
-              </button>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
+            <div style={{ flex: "999 1 520px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
+              <Card pad as="form" id={FORM_ID} onSubmit={askSave} autoComplete="off" className="ax-sec">
+                <h2 className="ax-t3">eShipper and Google Places</h2>
+                <span className="ax-sub ax-small">
+                  eShipper login for live courier rates (apparel and in-house print orders outside the local cities), and a Google Places API key for address
+                  suggestions on the cart. Saved encrypted on the server and never shown again; leave a box empty to keep what is saved. Without a Google key the cart
+                  shows the plain address boxes.
+                </span>
+                {FIELDS.filter((f) => !f.group).map(fieldRow)}
+                <div className="ax-row">
+                  <Button variant="ghost" icon={ShieldCheck} onClick={testLogin} disabled={Boolean(busy) || !eshipperReady} loading={busy === "test"} title={eshipperReady ? `Signs in to eShipper once with the ${status?.eshipperLogin === "settings" ? "login saved here" : "server's environment login"}; no quote or shipment is made` : "Save the eShipper username and password first"}>
+                    Test eShipper sign-in
+                  </Button>
+                </div>
+              </Card>
+              {merchant}
+            </div>
+
+            <div style={{ flex: "1 1 400px", maxWidth: 560, minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
+              <Card pad as="form" id={B2_FORM_ID} onSubmit={askSave} autoComplete="off" className="ax-sec">
+                <h2 className="ax-t3">Backblaze B2 · customer uploads</h2>
+                <span className="ax-sub ax-small">
+                  Where customers&apos; artwork files are stored (a private bucket). Use an application key restricted to that one bucket. The Application Key is never shown again after saving.
+                </span>
+                {status.b2 === "invalid" && <Note tone="bad">A B2 setting doesn&apos;t look right: uploads are off until it is fixed.</Note>}
+                {status.b2 === "none" && <Note tone="warn">Not set up yet: customers are asked to email their files.</Note>}
+                {FIELDS.filter((f) => f.group === "b2").map(fieldRow)}
+                <div className="ax-row">
+                  <Button variant="ghost" icon={ShieldCheck} onClick={testB2} disabled={Boolean(busy) || !(status?.b2 === "settings" || status?.b2 === "env")} loading={busy === "b2test"} title="One read-only check that B2 accepts the key and can see the bucket; nothing is written">
+                    Test B2 connection
+                  </Button>
+                  <Button variant="primary" type="submit" icon={Save} disabled={Boolean(busy)}>Save integrations…</Button>
+                </div>
+              </Card>
+              <span className="ax-ter ax-small">
+                {status.updatedAt ? `Last saved ${new Date(status.updatedAt).toLocaleString()}` : "Nothing saved here yet"}
+                {status.store === "local" ? " · this computer only" : ""}
+              </span>
             </div>
           </div>
-        </form>
+        </>
       )}
-      {!status && msg.text && <div style={{ fontSize: "0.82rem", color: "#B91C1C" }}>{msg.text}</div>}
-    </section>
+    </>
   );
 }

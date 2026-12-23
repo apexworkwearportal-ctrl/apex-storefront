@@ -3,15 +3,10 @@
 // Apparel order controls that used to live in the print Order Manager: change the AWM- code,
 // tracking (with "notify customer"), and a free-form email to the customer.
 import { useState } from "react";
-import { Check, Edit2, ExternalLink, Loader2, Mail, Truck, X } from "lucide-react";
+import { Check, Mail, Pencil, Truck } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
-import { NotifyCustomerDialog, ShipmentFields, shipmentFromOrder } from "@/components/admin/EmailFlow";
-
-const card = { background: "#FFFFFF", border: "1px solid #E2E8F0", borderRadius: 12, padding: "1rem 1.1rem" };
-const h3 = { fontSize: "0.74rem", fontWeight: 800, color: "#64748B", textTransform: "uppercase", letterSpacing: "0.06em", margin: "0 0 0.6rem" };
-const small = { fontSize: "0.72rem", fontWeight: 700, color: "#64748B" };
-const input = { width: "100%", padding: "0.45rem 0.55rem", fontSize: "0.85rem", borderRadius: 6, border: "1px solid #CBD5E1" };
-const overlay = { position: "fixed", inset: 0, background: "rgba(15,23,42,0.55)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "8vh 1rem", overflowY: "auto" };
+import { NotifyCustomerDialog, ShipmentFields, shipmentFromOrder, useDiscardGuard } from "@/components/admin/EmailFlow";
+import { Button, Card, Input, Label, Note, Sheet, Textarea } from "@/components/admin/ui";
 
 async function postJson(url, body) {
   const res = await adminFetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -40,30 +35,25 @@ export function OrderCodeEditor({ order, code, onSaved }) {
 
   if (!editing) {
     return (
-      <span style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
-        <h1 style={{ margin: 0, fontSize: "1.7rem", fontWeight: 900, fontFamily: "monospace", color: "#0F172A" }}>{code}</h1>
-        <button type="button" onClick={() => { setValue(code || ""); setEditing(true); }} title="Change order number" aria-label="Change order number"
-          style={{ border: "1px solid #CBD5E1", background: "#fff", borderRadius: 6, padding: "0.3rem", cursor: "pointer", display: "inline-flex", color: "#475569" }}>
-          <Edit2 size={14} />
-        </button>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+        <h1 className="ax-lt1 ax-code" style={{ fontSize: 32, lineHeight: "38px", overflowWrap: "anywhere" }}>{code}</h1>
+        <Button variant="plain" icon={Pencil} onClick={() => { setValue(code || ""); setEditing(true); }} title="Change order number" aria-label="Change order number" style={{ color: "var(--l2)" }} />
       </span>
     );
   }
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
-        <input autoFocus value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEditing(false); }}
-          aria-label="New order number" style={{ ...input, width: 260, fontFamily: "monospace", fontSize: "1.2rem", fontWeight: 800 }} />
-        <button type="button" className="btn btn-primary" onClick={save} disabled={busy} style={{ display: "inline-flex", gap: "0.3rem", alignItems: "center", padding: "0.45rem 0.8rem", fontSize: "0.82rem" }}>
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save
-        </button>
-        <button type="button" className="btn btn-outline" onClick={() => setEditing(false)} disabled={busy} style={{ padding: "0.45rem 0.7rem", fontSize: "0.82rem" }}>Cancel</button>
+    <div className="ax-col" style={{ gap: 6, maxWidth: 520 }}>
+      <div className="ax-row">
+        <Input autoFocus value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEditing(false); }}
+          aria-label="New order number" className="ax-code" style={{ width: 260, maxWidth: "100%", fontSize: 18, fontWeight: 700 }} />
+        <Button variant="primary" icon={Check} loading={busy} onClick={save} disabled={busy}>Save</Button>
+        <Button variant="ghost" onClick={() => setEditing(false)} disabled={busy}>Cancel</Button>
       </div>
-      <div style={{ fontSize: "0.76rem", color: "#64748B" }}>
+      <div className="ax-ter ax-small">
         Use the number from the Apex Suite mockup, e.g. AWM-9M0O5Ly. Every part of this checkout changes with it.
-        {liveSs && <span style={{ color: "#B45309", fontWeight: 700 }}> Blanks already ordered from S&amp;S keep their old PO number.</span>}
+        {liveSs && <b className="ax-warn"> Blanks already ordered from S&amp;S keep their old PO number.</b>}
       </div>
-      {error && <div role="alert" style={{ fontSize: "0.8rem", color: "#B91C1C", fontWeight: 700 }}>{error}</div>}
+      {error && <div role="alert" className="ax-bad ax-small" style={{ fontWeight: 600 }}>{error}</div>}
     </div>
   );
 }
@@ -89,17 +79,15 @@ export function TrackingCard({ order, onSaved }) {
   const close = () => { setNotify(null); onSaved?.(); };
 
   return (
-    <section style={card}>
-      <div style={{ ...h3, display: "flex", alignItems: "center", gap: "0.35rem" }}><Truck size={14} /> Shipping tracking &amp; link</div>
+    <Card pad className="ax-sec">
+      <div className="ax-row"><Truck size={14} aria-hidden="true" /><h2 className="ax-cap" style={{ margin: 0 }}>Shipping tracking &amp; link</h2></div>
       <ShipmentFields value={value} onChange={setValue} />
-      <div style={{ display: "flex", gap: "0.4rem", justifyContent: "flex-end", marginTop: "0.7rem", flexWrap: "wrap" }}>
-        <button type="button" className="btn btn-outline" disabled={busy} onClick={() => save("ask")} style={{ fontSize: "0.8rem", padding: "0.35rem 0.8rem" }}>Save details</button>
-        <button type="button" className="btn btn-primary" disabled={busy || (!value.number && !value.url)} onClick={() => save("preview")} style={{ fontSize: "0.8rem", padding: "0.35rem 0.8rem", display: "inline-flex", gap: "0.3rem", alignItems: "center" }}>
-          {busy ? <Loader2 size={12} className="animate-spin" /> : <Mail size={12} />} Save &amp; notify customer
-        </button>
+      <div className="ax-row" style={{ justifyContent: "flex-end" }}>
+        <Button variant="ghost" disabled={busy} onClick={() => save("ask")}>Save details</Button>
+        <Button variant="primary" icon={Mail} loading={busy} disabled={busy || (!value.number && !value.url)} onClick={() => save("preview")}>Save &amp; notify customer…</Button>
       </div>
-      <div style={{ fontSize: "0.72rem", color: "#64748B", marginTop: "0.4rem" }}>Saving a tracking number marks the order Shipped. You see the email before anything is sent.</div>
-      {msg && <div role="status" style={{ fontSize: "0.8rem", marginTop: "0.35rem", fontWeight: 700, color: /saved/i.test(msg) ? "#15803D" : "#B91C1C" }}>{msg}</div>}
+      <div className="ax-ter ax-small">Saving a tracking number marks the order Shipped. You see the email before anything is sent.</div>
+      {msg && <div role="status" className={/saved/i.test(msg) ? "ax-ok ax-small" : "ax-bad ax-small"} style={{ fontWeight: 600 }}>{msg}</div>}
       {notify && (
         <NotifyCustomerDialog
           startAt={notify}
@@ -109,7 +97,7 @@ export function TrackingCard({ order, onSaved }) {
           onClose={close}
         />
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -119,6 +107,8 @@ export function EmailCustomerDialog({ order, code, onClose }) {
   const [message, setMessage] = useState("");
   const [msg, setMsg] = useState("");
   const [previewing, setPreviewing] = useState(false);
+  // Backdrop / Escape / X ask before throwing away a written message; Cancel still closes.
+  const guard = useDiscardGuard(Boolean(message.trim()), onClose);
   const body = (extra) => ({ orderId: order.id, type: "custom", subject, message, ...extra });
   if (previewing) {
     return (
@@ -131,22 +121,15 @@ export function EmailCustomerDialog({ order, code, onClose }) {
     );
   }
   return (
-    <div style={overlay} role="dialog" aria-modal="true" aria-label="Email the customer">
-      <div style={{ background: "#fff", borderRadius: 14, width: "100%", maxWidth: 540, padding: "1.1rem 1.2rem", display: "flex", flexDirection: "column", gap: "0.7rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <strong style={{ fontSize: "1.05rem", display: "flex", gap: "0.4rem", alignItems: "center" }}><Mail size={17} /> Email the customer</strong>
-          <button type="button" onClick={onClose} aria-label="Close" style={{ border: "none", background: "none", cursor: "pointer" }}><X size={18} /></button>
-        </div>
-        <label><span style={small}>Subject</span><input style={input} value={subject} onChange={(e) => setSubject(e.target.value)} /></label>
-        <label><span style={small}>Message</span><textarea style={{ ...input, minHeight: 150, resize: "vertical" }} value={message} onChange={(e) => setMessage(e.target.value)} /></label>
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", alignItems: "center" }}>
-          {msg && <span role="status" style={{ fontSize: "0.82rem", fontWeight: 700, color: "#B91C1C" }}>{msg}</span>}
-          <button type="button" className="btn btn-outline" onClick={onClose} style={{ fontSize: "0.82rem" }}>Cancel</button>
-          <button type="button" className="btn btn-primary" onClick={() => (message.trim() ? setPreviewing(true) : setMsg("Write a message first."))} style={{ fontSize: "0.82rem", display: "inline-flex", gap: "0.3rem", alignItems: "center" }}>
-            <Mail size={14} /> Preview email
-          </button>
-        </div>
-      </div>
-    </div>
+    <Sheet open onClose={guard.requestClose} icon={Mail} title="Email customer" subtitle="Sent with the Apex header and footer. You see the exact email before it is sent."
+      footer={guard.footer || <>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button variant="primary" icon={Mail} onClick={() => (message.trim() ? setPreviewing(true) : setMsg("Write a message first."))}>Preview email…</Button>
+      </>}>
+      <Label label="Subject"><Input value={subject} onChange={(e) => setSubject(e.target.value)} /></Label>
+      <Label label="Message"><Textarea value={message} onChange={(e) => setMessage(e.target.value)} style={{ minHeight: 150 }} /></Label>
+      {msg && <Note tone="bad">{msg}</Note>}
+    </Sheet>
   );
 }
+

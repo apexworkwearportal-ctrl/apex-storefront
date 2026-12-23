@@ -4,8 +4,10 @@
 // be on the dashboard. Data: GET /api/admin/operations (read only).
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, CheckCircle2, Clock, Loader2, RefreshCw } from "lucide-react";
+import { ArrowRight, Clock, RefreshCw } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
+import { Button, Card, CardHead, ErrorState, Pill, Skeleton } from "@/components/admin/ui";
+import s from "./SyncOverview.module.css";
 
 const when = (v) => (v ? new Date(v).toLocaleString("en-CA", { timeZone: "America/Toronto", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Never");
 const ago = (v) => {
@@ -14,30 +16,30 @@ const ago = (v) => {
   return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
 };
 
-const muted = { color: "hsl(var(--muted-hsl))" };
-const label = { fontSize: "0.72rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", ...muted };
+const TONE_CLASS = { bad: "ax-bad", warn: "ax-warn", good: "ax-ok" };
+const STATE_PILL = { good: ["ready", "Up to date"], warn: ["prod", "Needs a look"], bad: ["cancel", "Problem"] };
 
 function Stat({ name, value, tone }) {
-  const color = tone === "bad" ? "hsl(var(--destructive-hsl))" : tone === "warn" ? "#B45309" : tone === "good" ? "hsl(var(--success-hsl))" : undefined;
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", padding: "0.45rem 0", borderTop: "1px solid hsl(var(--border-hsl))", fontSize: "0.85rem" }}>
-      <span style={{ ...muted, flexShrink: 0 }}>{name}</span>
-      <span style={{ fontWeight: 700, color, textAlign: "right" }}>{value}</span>
+    <div className={s.stat}>
+      <span>{name}</span>
+      <b className={TONE_CLASS[tone]}>{value}</b>
     </div>
   );
 }
 
-function Card({ id, title, schedule, state, children, action }) {
-  const icon = state === "bad" ? <AlertTriangle size={18} style={{ color: "hsl(var(--destructive-hsl))" }} />
-    : state === "warn" ? <AlertTriangle size={18} style={{ color: "#B45309" }} />
-    : <CheckCircle2 size={18} style={{ color: "hsl(var(--success-hsl))" }} />;
+function StatusCard({ id, title, schedule, state, stateLabel, children, action, delay }) {
+  const [tone, label] = STATE_PILL[state] || STATE_PILL.good;
   return (
-    <section id={id} className="card" style={{ padding: "1.25rem", display: "flex", flexDirection: "column", gap: "0.5rem", scrollMarginTop: "80px" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>{icon}<h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>{title}</h2></div>
-      <p style={{ ...muted, fontSize: "0.8rem", display: "flex", alignItems: "center", gap: "0.35rem", margin: 0 }}><Clock size={13} style={{ flexShrink: 0 }} /> {schedule}</p>
-      <div>{children}</div>
+    <Card id={id} className={`${s.card} ax-lift ax-rise ${delay}`}>
+      <div className={s.cardTop}>
+        <h2 className="ax-cap" style={{ margin: 0 }}>{title}</h2>
+        <Pill tone={tone}>{stateLabel || label}</Pill>
+      </div>
+      <p className={s.when} style={{ margin: 0 }}><Clock size={13} aria-hidden="true" /> {schedule}</p>
+      <div className={s.stats}>{children}</div>
       {action}
-    </section>
+    </Card>
   );
 }
 
@@ -60,8 +62,15 @@ export default function SyncOverview({ refreshKey = 0 }) {
     return () => { alive = false; };
   }, [refreshKey, ownKey]);
 
-  if (error) return <div className="card" style={{ padding: "1rem", color: "hsl(var(--destructive-hsl))", marginBottom: "2rem" }}>{error} <button type="button" className="btn btn-outline" onClick={load} style={{ marginLeft: "0.75rem", padding: "0.3rem 0.75rem" }}>Try again</button></div>;
-  if (!data) return <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", padding: "1.5rem 0", ...muted }}><Loader2 size={16} className="animate-spin" /> Loading sync status…</div>;
+  if (error) return <Card><ErrorState title="Could not load the sync status" onRetry={load}>{error}</ErrorState></Card>;
+  if (!data) {
+    return (
+      <div className={s.cards} aria-busy="true" aria-label="Loading sync status…">
+        {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} h={190} r={14} />)}
+        <span className="ax-sr">Loading sync status…</span>
+      </div>
+    );
+  }
 
   const { schedules, sinalite, prices, ss, catalog } = data;
   const run = sinalite?.lastRun;
@@ -71,84 +80,86 @@ export default function SyncOverview({ refreshKey = 0 }) {
   const local = (mode) => (mode === "local" ? " (this computer: local test file)" : "");
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem", marginBottom: "2.5rem" }}>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(420px, 100%), 1fr))", gap: "1rem" }}>
-        <Card id="sinalite-catalogue" title="SinaLite catalogue" schedule={`${schedules.catalogue.every} · next ${when(schedules.catalogue.next)}`} state={runState}
-          action={<a href="#sinalite-sync" style={{ fontSize: "0.82rem", fontWeight: 700, color: "hsl(var(--accent-hsl))" }}>Sync now and run history ↓</a>}>
+    <div className="ax-col" style={{ gap: 16 }}>
+      <div className={s.cards}>
+        <StatusCard id="sinalite-catalogue" delay="d1" title="SinaLite catalogue" schedule={`${schedules.catalogue.every} · next ${when(schedules.catalogue.next)}`} state={runState}
+          action={<a href="#sinalite-sync" className={s.link}>Sync now and run history ↓</a>}>
           {sinalite?.error ? <Stat name="Status" value={sinalite.error} tone="bad" /> : !run ? <Stat name="Last run" value="No runs recorded" tone="warn" /> : <>
             <Stat name="Last run" value={when(run.startedAt)} />
             <Stat name="Result" value={run.status.replace("_", " ")} tone={runState} />
             <Stat name="Products processed" value={`${run.processed}${run.failed ? `, ${run.failed} failed` : ""}`} tone={run.failed ? "warn" : undefined} />
             {run.seconds !== null && <Stat name="Took" value={`${run.seconds}s`} />}
           </>}
-        </Card>
+        </StatusCard>
 
-        <Card id="price-check" title="Print prices (daily check)" schedule={`${schedules.prices.every} · next ${when(schedules.prices.next)}`} state={priceState}
-          action={<a href="#starting-prices" style={{ fontSize: "0.82rem", fontWeight: 700, color: "hsl(var(--accent-hsl))" }}>Run price calculation ↓</a>}>
+        <StatusCard id="price-check" delay="d2" title="Print prices (daily check)" schedule={`${schedules.prices.every} · next ${when(schedules.prices.next)}`} state={priceState}
+          action={<a href="#starting-prices" className={s.link}>Run price calculation ↓</a>}>
           {prices?.error ? <Stat name="Status" value={prices.error} tone="bad" /> : <>
             <Stat name="Last priced" value={prices.priced.newest ? `${when(prices.priced.newest)}${local(prices.storeMode)}` : "Never"} tone={prices.stale ? "warn" : undefined} />
             <Stat name="Products with a starting price" value={prices.saved} />
             <Stat name="Visible products without one" value={prices.missing} tone={prices.missing ? "warn" : "good"} />
             <Stat name="Cheapest option searched over a week ago" value={prices.olderThanWeek} />
           </>}
-        </Card>
+        </StatusCard>
 
-        <Card id="ss-catalogue" title="S&S apparel (costs, colours, sizes)" schedule="Not automatic: refreshed when you refresh a product" state={ssState}
-          action={<Link href="/admin/apparel/ss" style={{ fontSize: "0.82rem", fontWeight: 700, color: "hsl(var(--accent-hsl))", display: "inline-flex", alignItems: "center", gap: "0.25rem" }}>Open S&S Catalog <ArrowRight size={13} /></Link>}>
+        <StatusCard id="ss-catalogue" delay="d3" title="S&S apparel (costs, colours, sizes)" schedule="Not automatic: refreshed when you refresh a product" state={ssState}
+          action={<Link href="/admin/apparel/ss" className={s.link}>Open S&S Catalog <ArrowRight size={13} aria-hidden="true" /></Link>}>
           {ss?.error ? <Stat name="Status" value={ss.error} tone="bad" /> : <>
             <Stat name="S&S account" value={ss.connected ? "Connected" : "No API keys"} tone={ss.connected ? "good" : "bad"} />
             <Stat name="Products added" value={`${ss.products} (${ss.visible} visible)${local(ss.storeMode)}`} />
             <Stat name="Oldest refresh" value={ss.refreshed.oldest ? ago(ss.refreshed.oldest) : "Never"} tone={ss.olderThanWeek ? "warn" : undefined} />
             <Stat name="Not refreshed for over a week" value={ss.olderThanWeek} tone={ss.olderThanWeek ? "warn" : "good"} />
           </>}
-        </Card>
+        </StatusCard>
 
-        <Card id="ss-stock" title="S&S stock" schedule="Live: checked when a customer prices or orders, reused for 15 minutes" state="good">
+        <StatusCard id="ss-stock" delay="d4" title="S&S stock" schedule="Live: checked when a customer prices or orders, reused for 15 minutes" state="good" stateLabel="Live">
           <Stat name="Source" value="S&S API, read only" />
           <Stat name="Too few in stock" value="Customer is told before paying" />
-        </Card>
+        </StatusCard>
       </div>
 
-      <section id="catalogue-health" className="card" style={{ padding: "1.25rem", display: "flex", flexDirection: "column", gap: "1rem", scrollMarginTop: "80px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "0.5rem" }}>
-          <h2 style={{ fontSize: "1.05rem", fontWeight: 800, margin: 0 }}>Print catalogue</h2>
-          <span style={{ ...muted, fontSize: "0.8rem" }}>Moved here from the dashboard</span>
-        </div>
-        {catalog?.error ? <p style={{ color: "hsl(var(--destructive-hsl))", margin: 0 }}>{catalog.error}</p> : <>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: "0.75rem" }}>
+      <Card id="catalogue-health" className={`${s.health} ax-rise d5`}>
+        <CardHead
+          title="Print catalogue"
+          sub="Moved here from the dashboard"
+          right={<Button variant="ghost" size="sm" icon={RefreshCw} onClick={load}>Refresh figures</Button>}
+        />
+        {catalog?.error ? <div className="ax-card-body ax-bad">{catalog.error}</div> : <>
+          <div className={s.tiles}>
             {[
               ["Products", catalog.products, `${catalog.synced} synced · ${catalog.custom} custom`, "/admin/products?type=synced"],
               ["Visible", catalog.visible, `${catalog.hidden} hidden`, "/admin/products?type=synced"],
               ["Need info", catalog.needsAttention, catalog.products ? `${Math.round(((catalog.products - catalog.needsAttention) / catalog.products) * 100)}% complete` : "", "/admin/products?attention=true"],
               ["Categories", catalog.categories, `${catalog.parents} top · ${catalog.subs} sub · ${catalog.leafs} third level`, "/admin/categories?tab=taxonomy"],
             ].map(([name, value, sub, href]) => (
-              <Link key={name} href={href} style={{ textDecoration: "none", color: "inherit", padding: "0.85rem 1rem", borderRadius: "10px", backgroundColor: "hsl(var(--secondary-hsl) / 0.35)" }}>
-                <div style={label}>{name}</div>
-                <div style={{ fontSize: "1.6rem", fontWeight: 900, lineHeight: 1.2 }}>{value}</div>
-                <div style={{ ...muted, fontSize: "0.75rem" }}>{sub}</div>
+              <Link key={name} href={href} className={s.tile}>
+                <span className="ax-cap">{name}</span>
+                <b className="ax-num">{value}</b>
+                <small>{sub}</small>
               </Link>
             ))}
           </div>
           {catalog.attention.length > 0 && (
-            <div>
-              <div style={{ ...label, marginBottom: "0.25rem" }}>Products that need information ({catalog.needsAttention})</div>
+            <div style={{ borderTop: "1px solid var(--sep)" }}>
+              <div className="ax-cap" style={{ padding: "12px 16px 4px" }}>Products that need information ({catalog.needsAttention})</div>
               {catalog.attention.map((p) => (
-                <div key={p.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", padding: "0.55rem 0", borderTop: "1px solid hsl(var(--border-hsl))" }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: "0.88rem" }}>{p.name}</div>
-                    <div style={{ ...muted, fontSize: "0.75rem" }}>{[p.sku && `SKU ${p.sku}`, p.category].filter(Boolean).join(" · ")}</div>
+                <div key={p.id} className="ax-lrow">
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontWeight: 600, fontSize: 13.5 }}>{p.name}</div>
+                    <div className="ax-ter ax-small">{[p.sku && `SKU ${p.sku}`, p.category].filter(Boolean).join(" · ")}</div>
                   </div>
-                  <Link href={`/admin/products/${p.id}`} className="btn btn-outline" style={{ padding: "0.35rem 0.75rem", fontSize: "0.75rem", whiteSpace: "nowrap" }}>Add info</Link>
+                  <Button variant="ghost" size="sm" href={`/admin/products/${p.id}`}>Add info</Button>
                 </div>
               ))}
               {catalog.needsAttention > catalog.attention.length && (
-                <Link href="/admin/products?attention=true" style={{ display: "inline-block", marginTop: "0.5rem", fontSize: "0.82rem", fontWeight: 700, color: "hsl(var(--accent-hsl))" }}>View all {catalog.needsAttention} →</Link>
+                <div style={{ padding: "4px 16px 14px" }}>
+                  <Link href="/admin/products?attention=true" className={s.link}>View all {catalog.needsAttention} →</Link>
+                </div>
               )}
             </div>
           )}
         </>}
-      </section>
-      <button type="button" onClick={load} className="btn btn-outline" style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: "0.4rem", padding: "0.4rem 0.85rem", fontSize: "0.8rem" }}><RefreshCw size={14} /> Refresh figures</button>
+      </Card>
     </div>
   );
 }

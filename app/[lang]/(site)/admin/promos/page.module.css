@@ -1,0 +1,63 @@
+/* Promo codes page and its pop-up (also used by components/admin/PromoCustomerPicker.js).
+   Design tokens only, so dark mode works. Replaces the admin-only .promo-* rules in globals.css. */
+
+/* Figure cards: 3 across, also on phones (M-Promos). */
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.search { flex: 1 1 260px; max-width: 360px; position: relative; }
+.search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--l3); pointer-events: none; }
+.search input { padding-left: 32px; }
+.filterSelect { width: auto; min-width: 150px; }
+
+.codeCell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.codeLine { display: flex; align-items: center; gap: 6px; }
+.forBadge { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 11.5px; line-height: 16px; color: var(--indigo); font-weight: 600; overflow-wrap: anywhere; }
+.forBadge span { font-weight: 400; color: var(--l3); }
+.names { font-size: 11.5px; color: var(--l3); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+
+/* Pop-up */
+.codeInput { font-family: var(--mono); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.codeRow { display: flex; gap: 8px; align-items: flex-end; }
+.codeRow > :first-child { flex: 1; min-width: 0; }
+.panel { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--surf2); box-shadow: inset 0 0 0 1px var(--sep); }
+.panelHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; font-weight: 600; }
+.pickList { max-height: 180px; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.pickListOne { grid-template-columns: minmax(0, 1fr); }
+.pickItem { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 8px; background: var(--surf); box-shadow: inset 0 0 0 1px var(--sep); font-size: 12.5px; cursor: pointer; min-width: 0; }
+.pickItem input { accent-color: var(--acc); width: 15px; height: 15px; flex: none; }
+.pickItem span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pickOn { background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc); }
+.suffix { position: relative; }
+.suffix input { padding-right: 48px; }
+.suffix > span { position: absolute; right: 11px; top: 50%; transform: translateY(-50%); color: var(--l3); font-weight: 600; font-size: 12.5px; pointer-events: none; }
+
+/* PromoCustomerPicker */
+.custBox { display: flex; flex-direction: column; gap: 10px; }
+.custList { list-style: none; margin: 0; padding: 0; max-height: 15rem; overflow-y: auto; border-radius: 10px; background: var(--surf); box-shadow: inset 0 0 0 1px var(--sep); }
+.custList li + li { border-top: 1px solid var(--sep); }
+.custList button { display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 9px 12px; border: 0; background: none; text-align: left; cursor: pointer; font: inherit; color: var(--l1); min-height: 44px; }
+.custList button:hover, .custList button:focus-visible { background: var(--acc-soft); }
+.custList strong { font-size: 13px; overflow-wrap: anywhere; }
+.custList small { font-size: 12px; color: var(--l3); overflow-wrap: anywhere; }
+.custChip { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--surf); box-shadow: inset 0 0 0 1px var(--sep); }
+.custText { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.custText strong, .custText small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.custText small { font-size: 12px; color: var(--l3); }
+.custNote { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; color: var(--l2); }
+
+@media (max-width: 860px) {
+  .stats { gap: 8px; }
+  .stats > * { padding: 12px !important; }
+  .search { max-width: none; flex-basis: 100%; }
+  .filterSelect { flex: 1 1 140px; }
+  .pickList { grid-template-columns: minmax(0, 1fr); max-height: 240px; }
+  .pickItem { min-height: 44px; }
+  .actions { justify-content: flex-start; }
+  .actions :global(.ax-btn) { min-height: 44px; min-width: 44px; }
+  .names { max-width: none; white-space: normal; }
+}
+
+/* Wide table keeps its columns readable on desktop (scrolls sideways); phones stack rows. */
+@media (min-width: 861px) { .wideTbl { min-width: 1040px; } }

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apex admin: S&amp;S accepted the order</title>
+<link rel="stylesheet" href="apex.css">
+</head>
+<body>
+
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}
+.app,.app .card,.app nav,.app main{transition:background-color .35s ease,color .35s ease}.ptab{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;font:600 12.5px/16px var(--f);color:var(--l2);text-decoration:none;transition:background-color .2s ease,color .2s ease}.ptab:hover{background:var(--surf2);color:var(--l1)}.ptab.on{background:var(--ink);color:var(--surf)}.ptab .n{font-size:11px;line-height:16px;padding:0 6px;border-radius:99px;background:var(--surf2);color:var(--l2)}.ptab.on .n{background:color-mix(in srgb,var(--surf) 24%,transparent);color:var(--surf)}.ptrack-now{display:none}@media (prefers-reduced-motion: reduce){.ptab{transition:none}}
+</style>
+
+<div class="app lt" style="min-height: 100vh; padding: 32px; background: color-mix(in srgb, var(--bg) 55%, #000 45%); display: flex; justify-content: center; align-items: flex-start"><div class="card rise" style="width: 100%; max-width: 560px; border-radius: 22px; overflow: hidden; box-shadow: var(--sh2); display: flex; flex-direction: column"><div style="padding: 18px 20px 14px; display: flex; gap: 12px; align-items: flex-start; border-bottom: 1px solid var(--sep)"><span style="width: 36px; height: 36px; border-radius: 11px; flex: none; background: var(--acc-soft); color: var(--acc-t); display: grid; place-items: center"><span class="ic i-store" style="width: 18px; height: 18px" aria-hidden="true"></span></span><div style="flex: 1; display: flex; flex-direction: column; gap: 2px"><b style="font-size: 16px">S&amp;S accepted the order</b><span class="sub" style="font-size: 12.5px">The blanks are ordered. The order moves out of Order blanks.</span></div><a class="btn btn-g" href="Order.html" aria-label="Close" style="min-height: 30px; padding: 6px 8px"><span class="ic i-x" style="width: 13px; height: 13px" aria-hidden="true"></span></a></div><div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 14px"><div style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 0; text-align: center"><span class="ic i-check" style="width: 34px; height: 34px; color: var(--green)" aria-hidden="true"></span><b style="font-size: 18px">S&amp;S order [S&amp;S order number]</b><span class="sub" style="font-size: 13px">PO AWM-XHqQFb8 · ships to Apex Workwear, Receiving</span></div><div style="display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px"><span class="sub">Lines</span><span class="num" style="text-align: right; ">1 · Gildan 18000 Purple L</span></div><div style="display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px"><span class="sub">Cost</span><span class="num" style="text-align: right; ">[cost]</span></div><div style="display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px"><span class="sub">Production progress</span><span class="num" style="text-align: right; ">Blanks ordered · internal</span></div></div><div style="padding: 14px 20px; border-top: 1px solid var(--sep); display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; background: var(--surf2)"><a class="btn btn-p" href="Order.html">Back to order</a></div></div><span style="display: none"><button type="button" role="switch" aria-checked="false" aria-label="Dark mode" onclick="apexToggle()" style="display: inline-flex; align-items: center; gap: 8px; padding: 5px 6px 5px 10px; border: 0; border-radius: 99px; background: var(--surf); box-shadow: inset 0 0 0 1px var(--sep); color: var(--l1); font: 600 12.5px/16px var(--f); cursor: pointer"><span style="display: inline-flex; color: var(--l2)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></span>Dark mode<span style="position: relative; width: 40px; height: 22px; border-radius: 99px; background: var(--ctl); transition: background-color .3s"><span style="position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transform: translateX(0); transition: transform .35s cubic-bezier(.2,.9,.3,1.2)"></span></span><span style="display: inline-flex; color: var(--l2)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg></span></button></span></div>
+
+<script>
+(function(){
+  var KEY='apex-dark';
+  function apply(dark){
+    document.querySelectorAll('.app').forEach(function(a){a.classList.toggle('dk',dark);a.classList.toggle('lt',!dark);});
+    document.querySelectorAll('button[aria-label="Dark mode"]').forEach(function(b){
+      b.setAttribute('aria-checked', dark?'true':'false');
+      var spans=b.querySelectorAll('span'), track=null, knob=null;
+      if(b.style.background){track=b; knob=b.querySelector('span');}
+      else{spans.forEach(function(s){if(s.style.height==='22px'&&s.style.width==='40px'){track=s;knob=s.querySelector('span');}});}
+      if(track) track.style.background=dark?'var(--acc)':'var(--ctl)';
+      if(knob) knob.style.transform=dark?(b.style.background?'translateX(18px)':'translateX(18px)'):'translateX(0)';
+    });
+  }
+  window.apexToggle=function(){var d=localStorage.getItem(KEY)!=='1';localStorage.setItem(KEY,d?'1':'0');apply(d);};
+  window.apexFull=function(){var d=document;try{if(d.fullscreenElement)d.exitFullscreen();else d.documentElement.requestFullscreen();}catch(e){}};
+  apply(localStorage.getItem(KEY)==='1');
+})();
+</script>
+</body>
+</html>

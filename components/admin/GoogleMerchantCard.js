@@ -1,14 +1,16 @@
 "use client";
 
-// Admin → Settings: Google Merchant Center connection. The service-account key file is read in
-// the browser, sent once to the server, checked with Google, then stored encrypted
+// Admin → Settings › Integrations: Google Merchant Center connection. The service-account key file
+// is read in the browser, sent once to the server, checked with Google, then stored encrypted
 // (app/api/admin/merchant/connection). It's never sent back to the browser.
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { FileKey2, Loader2, RefreshCw, Save, ShieldCheck, ShoppingCart, Trash2 } from "lucide-react";
+import { FileKey2, RefreshCw, Save, ShieldCheck, ShoppingCart, Trash2 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
+import { Button, Card, Input, Label, Note, Pill, useConfirm } from "@/components/admin/ui";
 
 export default function GoogleMerchantCard() {
+  const confirmAsk = useConfirm();
   const [status, setStatus] = useState(null);
   const [merchantId, setMerchantId] = useState("");
   const [keyFile, setKeyFile] = useState(null); // { name, text }
@@ -31,6 +33,7 @@ export default function GoogleMerchantCard() {
   };
 
   const register = async () => {
+    if (!(await confirmAsk({ title: "Register this Cloud project with Merchant Center?", body: "This links the Google Cloud project to your Merchant Center account (a one-time step at Google).", confirmLabel: "Register" }))) return;
     setBusy(true);
     setMsg({ type: "", text: "" });
     try {
@@ -95,7 +98,7 @@ export default function GoogleMerchantCard() {
   };
 
   const remove = async () => {
-    if (!window.confirm("Remove the saved Google key? The Merchant Center dashboard stops until it's uploaded again. (The website feed keeps working.)")) return;
+    if (!(await confirmAsk({ title: "Remove the saved Google key?", body: "Remove the saved Google key? The Merchant Center dashboard stops until it's uploaded again. (The website feed keeps working.)", confirmLabel: "Remove key", danger: true }))) return;
     setBusy(true);
     try {
       const res = await adminFetch("/api/admin/merchant/connection", { method: "DELETE" });
@@ -110,103 +113,88 @@ export default function GoogleMerchantCard() {
     }
   };
 
+
   const connected = status?.connected;
 
   return (
-    <section style={{ backgroundColor: "#FFFFFF", border: "1px solid #E2E8F0", borderRadius: 12, padding: "1.5rem", boxShadow: "0 1px 3px rgba(0,0,0,0.05)", display: "flex", flexDirection: "column", gap: "1rem" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
-        <div>
-          <h2 style={{ fontSize: "1.1rem", fontWeight: 800, margin: 0, display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <ShoppingCart size={18} style={{ color: "#2563EB" }} /> Google Merchant Center
-          </h2>
-          <p style={{ fontSize: "0.85rem", color: "#64748B", margin: "0.3rem 0 0", maxWidth: 660 }}>
-            Read-only connection for the <Link href="/admin/merchant" style={{ color: "#1D4ED8" }}>Google Merchant dashboard</Link>: product status, issues,
+    <Card pad className="ax-col" style={{ gap: 14 }}>
+      <div className="ax-spread" style={{ alignItems: "flex-start" }}>
+        <div style={{ minWidth: 0, flex: "1 1 320px" }}>
+          <h2 className="ax-t3 ax-row"><ShoppingCart size={17} aria-hidden="true" style={{ color: "var(--acc)" }} /> Google Merchant Center</h2>
+          <p className="ax-sub" style={{ fontSize: 13, margin: "4px 0 0", maxWidth: 660 }}>
+            Read-only connection for the <Link href="/admin/merchant" className="ax-acc" style={{ fontWeight: 600 }}>Google Merchant dashboard</Link>: product status, issues,
             clicks and Google&apos;s price suggestions. Upload the service-account key (.json) from Google Cloud and enter your Merchant Center
             account ID (top right in Merchant Center). The service account&apos;s email must be added in Merchant Center → People and access.
           </p>
         </div>
         {status && (
-          <span style={{ alignSelf: "flex-start", fontSize: "0.75rem", fontWeight: 700, padding: "0.3rem 0.65rem", borderRadius: 99, background: connected ? "#DCFCE7" : "#FEE2E2", color: connected ? "#166534" : "#991B1B" }}>
+          <Pill tone={connected ? "ready" : "cancel"}>
             {connected ? "Key saved" : status.unreadable ? "Key unreadable" : "Not connected"}
-          </span>
+          </Pill>
         )}
       </div>
 
       {status && (connected || status.unreadable) && (
-        <div style={{ fontSize: "0.85rem", color: "#334155", display: "grid", gap: 4 }}>
-          {status.clientEmail && <span><strong>Service account:</strong> {status.clientEmail}</span>}
-          {status.merchantId && <span><strong>Merchant Center ID:</strong> {status.merchantId}</span>}
-          {status.unreadable && <span style={{ color: "#991B1B" }}>The saved key can&apos;t be read (the server&apos;s encryption key changed). Upload the file again.</span>}
-        </div>
+        <dl className="ax-kv" style={{ margin: 0 }}>
+          {status.clientEmail && <><dt>Service account</dt><dd>{status.clientEmail}</dd></>}
+          {status.merchantId && <><dt>Merchant Center ID</dt><dd className="ax-num">{status.merchantId}</dd></>}
+        </dl>
       )}
+      {status?.unreadable && <Note tone="bad">The saved key can&apos;t be read (the server&apos;s encryption key changed). Upload the file again.</Note>}
       {status?.storeMode === "local" && (
-        <span style={{ fontSize: "0.85rem", color: "#92400E" }}>
+        <Note tone="warn">
           Local test mode: the key saved here stays on this computer (.data folder, encrypted) and is not written to the live database.
-        </span>
+        </Note>
       )}
 
-      <form onSubmit={save} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem", alignItems: "end" }}>
-        <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <span className="label">Merchant Center account ID</span>
-          <input className="input" value={merchantId} onChange={(e) => setMerchantId(e.target.value.replace(/\D/g, ""))} inputMode="numeric" placeholder="e.g. 123456789" autoComplete="off" required />
-        </label>
-        <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <span className="label">Key file (.json) {connected ? "(leave empty to keep)" : ""}</span>
-          <input ref={fileRef} className="input" type="file" accept=".json,application/json" onChange={pickFile} />
-        </label>
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-          <button type="submit" className="btn btn-primary" disabled={busy || (!connected && !keyFile)} style={{ display: "inline-flex", gap: "0.4rem", alignItems: "center" }}>
-            {busy ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} Check &amp; save
-          </button>
+      <form onSubmit={save} className="ax-grid3" style={{ alignItems: "end" }}>
+        <Label label="Merchant Center account ID">
+          <Input value={merchantId} onChange={(e) => setMerchantId(e.target.value.replace(/\D/g, ""))} inputMode="numeric" placeholder="e.g. 123456789" autoComplete="off" required />
+        </Label>
+        <Label label={`Key file (.json)${connected ? " (leave empty to keep)" : ""}`}>
+          <Input ref={fileRef} type="file" accept=".json,application/json" onChange={pickFile} />
+        </Label>
+        <div className="ax-row">
+          <Button type="submit" variant="primary" icon={Save} loading={busy} disabled={busy || (!connected && !keyFile)}>Check &amp; save</Button>
           {connected && (
             <>
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => load(true)} style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center" }}>
-                <RefreshCw size={15} /> Test
-              </button>
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={remove} aria-label="Remove saved Google key" style={{ display: "inline-flex", alignItems: "center" }}>
-                <Trash2 size={16} />
-              </button>
+              <Button variant="ghost" icon={RefreshCw} disabled={busy} onClick={() => load(true)}>Test</Button>
+              <Button variant="danger" icon={Trash2} disabled={busy} onClick={remove} aria-label="Remove saved Google key…" title="Remove saved Google key…" />
             </>
           )}
         </div>
       </form>
       {keyFile && (
-        <span style={{ fontSize: "0.82rem", color: "#334155", display: "flex", gap: 6, alignItems: "center" }}>
-          <FileKey2 size={14} /> {keyFile.name} · {keyFile.email}
+        <span className="ax-small ax-row" style={{ gap: 6 }}>
+          <FileKey2 size={14} aria-hidden="true" /> {keyFile.name} · {keyFile.email}
         </span>
       )}
 
-      {msg.text && (
-        <div role={msg.type === "error" ? "alert" : "status"} style={{ fontSize: "0.85rem", padding: "0.6rem 0.8rem", borderRadius: 8, background: msg.type === "error" ? "#FEF2F2" : "#F0FDF4", color: msg.type === "error" ? "#991B1B" : "#166534" }}>
-          {msg.text}
-        </div>
-      )}
+      {msg.text && <Note tone={msg.type === "error" ? "bad" : "ok"}>{msg.text}</Note>}
       {connected && needsRegistration && (
-        <div style={{ border: "1px solid #FCD34D", background: "#FFFBEB", borderRadius: 10, padding: "0.85rem 1rem", display: "flex", flexDirection: "column", gap: "0.6rem" }}>
-          <strong style={{ fontSize: "0.9rem" }}>One-time step: register this Cloud project{status?.projectId ? ` (${status.projectId})` : ""} with Merchant Center</strong>
-          <ol style={{ margin: 0, paddingLeft: "1.2rem", fontSize: "0.84rem", color: "#334155", display: "flex", flexDirection: "column", gap: 3 }}>
-            <li>In Merchant Center → Settings → People and access, change <strong>{status?.clientEmail}</strong> to <strong>Admin</strong> access (Google requires Admin for this step only).</li>
-            <li>Click <strong>Register this Cloud project</strong> below.</li>
-            <li>Wait about 5 minutes, then click <strong>Test</strong>. Once it says Connected, you can set the service account back to <strong>Standard</strong> (keep &quot;Performance and insights&quot; on).</li>
-          </ol>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, maxWidth: 420 }}>
-            <span className="label">Your Google account email for API notices (optional)</span>
-            <input className="input" type="email" value={devEmail} onChange={(e) => setDevEmail(e.target.value)} placeholder="you@gmail.com" autoComplete="off" />
-          </label>
-          <div>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={register} style={{ display: "inline-flex", gap: "0.4rem", alignItems: "center" }}>
-              {busy ? <Loader2 size={16} className="animate-spin" /> : <ShieldCheck size={16} />} Register this Cloud project
-            </button>
+        <Note tone="warn" title={`One-time step: register this Cloud project${status?.projectId ? ` (${status.projectId})` : ""} with Merchant Center`}>
+          <div className="ax-col" style={{ gap: 10, marginTop: 4 }}>
+            <ol style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 3 }}>
+              <li>In Merchant Center → Settings → People and access, change <strong>{status?.clientEmail}</strong> to <strong>Admin</strong> access (Google requires Admin for this step only).</li>
+              <li>Click <strong>Register this Cloud project</strong> below.</li>
+              <li>Wait about 5 minutes, then click <strong>Test</strong>. Once it says Connected, you can set the service account back to <strong>Standard</strong> (keep &quot;Performance and insights&quot; on).</li>
+            </ol>
+            <Label label="Your Google account email for API notices (optional)" style={{ maxWidth: 420 }}>
+              <Input type="email" value={devEmail} onChange={(e) => setDevEmail(e.target.value)} placeholder="you@gmail.com" autoComplete="off" />
+            </Label>
+            <div>
+              <Button variant="primary" icon={ShieldCheck} loading={busy} disabled={busy} onClick={register}>Register this Cloud project…</Button>
+            </div>
+            <span className="ax-help">
+              This only links the project to your account so the dashboard can read data. It doesn&apos;t change products or settings.
+            </span>
           </div>
-          <span style={{ fontSize: "0.78rem", color: "#64748B" }}>
-            This only links the project to your account so the dashboard can read data. It doesn&apos;t change products or settings.
-          </span>
-        </div>
+        </Note>
       )}
 
-      <p style={{ fontSize: "0.78rem", color: "#64748B", margin: 0, display: "flex", gap: 6, alignItems: "center" }}>
-        <ShieldCheck size={14} /> Checked with Google before saving, stored encrypted (AES-256), never sent back to the browser. It only reads from Merchant Center (apart from the one-time registration you click yourself).
+      <p className="ax-help ax-row" style={{ margin: 0, gap: 6, flexWrap: "nowrap", alignItems: "flex-start" }}>
+        <ShieldCheck size={14} aria-hidden="true" style={{ flex: "none", marginTop: 1 }} /> Checked with Google before saving, stored encrypted (AES-256), never sent back to the browser. It only reads from Merchant Center (apart from the one-time registration you click yourself).
       </p>
-    </section>
+    </Card>
   );
 }

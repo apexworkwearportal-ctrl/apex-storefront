@@ -3,30 +3,34 @@
 // Admin → Apparel Orders → one order: the designed garments (front/back), sizes & quantities,
 // colours, print method, the customer's files (forced downloads), delivery, blank orders sent to
 // S&S, tracking, status history. Header actions: change the AWM- code, Change status, Email customer,
-// Print work sheet, Print package labels (4 × 6, one per box), Send blank order to S&S, Blanks Ordered
-// (the blanks were ordered outside the website; hides "Send blank order to S&S"). eShipper orders
+// Work sheet, Print package labels (4 × 6, one per box). "Next step": Send blank order to S&S, or
+// Blanks Ordered (the blanks were ordered outside the website; hides "Send blank order to S&S").
+// Production progress is internal (staff only); the customer only sees the status. eShipper orders
 // also get the "eShipper shipment" card (Generate Label, pickup, View label). Every apparel
 // control lives here, not in Print Orders.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { ArrowLeft, Download, Loader2, Mail, Package, PackageCheck, Printer, RefreshCw, Shirt, Store, Tag, Truck, Undo2 } from "lucide-react";
+import { ArrowLeft, Download, FileText, Mail, Package, PackageCheck, Phone, Printer, RefreshCw, Shirt, Store, Tag, Truck, Undo2 } from "lucide-react";
 import { adminFetch } from "@/lib/admin-fetch";
 import { blanksOrderedVia, liveSsOrders, manualBlanksMark, MAX_BLANKS_NOTE, withBlanksOverlay } from "@/lib/ss-orders";
-import { OrderSsInvoices } from "@/components/admin/SsInvoices";
-import { EmailCustomerDialog, OrderCodeEditor, TrackingCard } from "@/components/admin/ApparelOrderActions";
+import { OrderCodeEditor } from "@/components/admin/ApparelOrderActions";
+import { NotifyCustomerDialog, postAdmin, useStableHandler } from "@/components/admin/EmailFlow";
 import ApparelStatusPill from "@/components/admin/ApparelStatusPill";
-import ApparelStatusDialog from "@/components/admin/ApparelStatusDialog";
-import SsBlankOrderModal from "@/components/admin/SsBlankOrderModal";
-import EshipperShipmentCard from "@/components/admin/EshipperShipmentCard";
+import OrderShippingSection from "@/components/admin/OrderShippingSection";
 import OrderPricingBreakdown, { SplitTag } from "@/components/admin/OrderPricingBreakdown";
 import { customerOf, deliveryOf, garmentLines, orderCodeOf, orderCreatedIso, sizeRollUp, apparelStatus } from "@/lib/apparel-orders";
+import { apparelShippingAdminNote } from "@/lib/shipping-rules";
+import { Button, Card, Empty, ErrorState, Input, Label, InternalTag, Note, ProductionProgress, Sheet, SkeletonPage, useConfirm } from "@/components/admin/ui";
+import s from "./page.module.css";
 
-const card = { background: "#FFFFFF", border: "1px solid #E2E8F0", borderRadius: 12, padding: "1rem 1.1rem" };
-const h3 = { fontSize: "0.74rem", fontWeight: 800, color: "#64748B", textTransform: "uppercase", letterSpacing: "0.06em", margin: "0 0 0.6rem" };
-const btn = { display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.82rem", padding: "0.45rem 0.85rem" };
+// The pop-ups load only when opened (keeps the order page light).
+const ApparelStatusDialog = dynamic(() => import("@/components/admin/ApparelStatusDialog"), { ssr: false });
+const SsBlankOrderModal = dynamic(() => import("@/components/admin/SsBlankOrderModal"), { ssr: false });
+const EmailCustomerDialog = dynamic(() => import("@/components/admin/ApparelOrderActions").then((m) => m.EmailCustomerDialog), { ssr: false });
 
 const fmt = (v) => {
   if (!v) return "";
@@ -34,79 +38,104 @@ const fmt = (v) => {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" });
 };
 
+const cap = { margin: "0 0 8px", display: "block" };
+
+// Production progress (internal, display only): where the work is inside the shop.
+const PROGRESS_STEPS = [
+  { id: "received", label: "Received" },
+  { id: "blanks", label: "Order blanks" },
+  { id: "production", label: "In production" },
+  { id: "ship", label: "Ship" },
+  { id: "completed", label: "Completed" },
+];
+// Display only. A cancelled order has no current step. Saved tracking puts a shipped order on the
+// Ship step even when the status was not moved on yet (GAPS: Ship comes from tracking / pickup).
+function progressOf(status, blanksVia, pickup, tracked) {
+  const steps = PROGRESS_STEPS.map((x) => (x.id === "ship" && pickup ? { ...x, label: "Ready for pickup" } : x));
+  if (status === "cancelled") return { steps, current: null, cancelled: true };
+  const current = status === "completed" || status === "delivered" ? "completed"
+    : status === "shipped" || status === "ready_to_pickup" || (tracked && !pickup) ? "ship"
+      : status === "in_production" ? "production"
+        : blanksVia ? "production" : "blanks";
+  return { steps, current };
+}
+
+const initialsOf = (name) => String(name || "").trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
+
 function Garment({ g }) {
   return (
-    <section style={{ ...card, display: "flex", flexDirection: "column", gap: "0.9rem" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
-        <div>
-          <div style={{ fontWeight: 800, fontSize: "1.02rem", color: "#0F172A" }}>{g.name}</div>
-          <div style={{ fontSize: "0.78rem", color: "#64748B" }}>{[g.supplier, g.productId, g.fit].filter(Boolean).join(" · ")}</div>
+    <Card pad className="ax-sec">
+      <div className="ax-spread" style={{ alignItems: "flex-start" }}>
+        <div style={{ minWidth: 0 }}>
+          <span className="ax-cap" style={cap}>Garment</span>
+          <div className="ax-t3">{g.name}</div>
+          <div className="ax-sub ax-small">{[g.supplier, g.productId, g.fit].filter(Boolean).join(" · ")}</div>
         </div>
-        <div style={{ fontWeight: 900, fontSize: "1.1rem" }}>{g.quantity} pcs</div>
+        <div className="ax-num" style={{ fontWeight: 700, fontSize: 17, whiteSpace: "nowrap" }}>{g.quantity} pcs</div>
       </div>
 
       {/* Designed product: the customer's artwork on the garment, per side */}
       {g.mockups.length > 0 && (
-        <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(g.mockups.length, 3)}, minmax(0, 1fr))`, gap: "0.6rem" }}>
+        <div className={s.mockups} style={{ gridTemplateColumns: `repeat(${Math.min(g.mockups.length, 3)}, minmax(0, 1fr))` }}>
           {g.mockups.map((m) => (
-            <figure key={m.side + m.url} style={{ margin: 0, background: "#F8FAFC", border: "1px solid #E2E8F0", borderRadius: 10, padding: "0.5rem", textAlign: "center" }}>
+            <figure key={m.side + m.url} className={s.mockup}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={m.url} alt={`${g.name} ${m.side}`} style={{ width: "100%", maxHeight: 300, objectFit: "contain" }} />
-              <figcaption style={{ fontSize: "0.72rem", fontWeight: 700, color: "#64748B", textTransform: "capitalize" }}>{m.side}</figcaption>
+              <img src={m.url} alt={`${g.name} ${m.side}`} />
+              <figcaption>{m.side}</figcaption>
             </figure>
           ))}
         </div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.75rem" }}>
-        <div style={{ background: "#F8FAFC", borderRadius: 10, padding: "0.7rem 0.8rem" }}>
-          <div style={h3}>Colour</div>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontWeight: 700 }}>
-            {g.colorHex && <i style={{ width: 16, height: 16, borderRadius: "50%", background: g.colorHex, border: "1px solid #CBD5E1" }} />}
+      <div className="ax-grid2">
+        <div className={s.tile}>
+          <span className="ax-cap" style={cap}>Colour</span>
+          <div className="ax-row" style={{ gap: 7, fontWeight: 600 }}>
+            {g.colorHex && <i className={s.swatch} style={{ background: g.colorHex }} />}
             {g.color || "—"}
           </div>
         </div>
-        <div style={{ background: "#F8FAFC", borderRadius: 10, padding: "0.7rem 0.8rem" }}>
-          <div style={h3}>Print method</div>
-          <div style={{ fontWeight: 700 }}>{g.printMethod || "—"}</div>
-          {g.printLocation && <div style={{ fontSize: "0.8rem", color: "#475569" }}>{g.printLocation}</div>}
-          {g.decorationNote && <div style={{ fontSize: "0.8rem", color: "#475569" }}>{g.decorationNote}</div>}
+        <div className={s.tile}>
+          <span className="ax-cap" style={cap}>Print method</span>
+          <div style={{ fontWeight: 600 }}>{g.printMethod || "—"}</div>
+          {g.printLocation && <div className="ax-sub ax-small">{g.printLocation}</div>}
+          {g.decorationNote && <div className="ax-sub ax-small">{g.decorationNote}</div>}
         </div>
       </div>
 
       <div>
-        <div style={h3}>Sizes</div>
+        <span className="ax-cap" style={cap}>Sizes</span>
         {g.sizes.length ? (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
-            {g.sizes.map((s) => (
-              <div key={s.size} style={{ border: "1px solid #CBD5E1", borderRadius: 8, minWidth: 54, textAlign: "center", overflow: "hidden" }}>
-                <div style={{ background: "#F1F5F9", fontSize: "0.72rem", fontWeight: 800, padding: "0.15rem 0.4rem" }}>{s.size}</div>
-                <div style={{ fontWeight: 800, padding: "0.25rem 0.4rem" }}>{s.qty}</div>
-              </div>
+          <div className={s.sizes}>
+            {g.sizes.map((z) => (
+              <div key={z.size} className={s.size}><span>{z.size}</span><b className="ax-num">{z.qty}</b></div>
             ))}
           </div>
-        ) : <div style={{ fontSize: "0.85rem", color: "#64748B" }}>No size breakdown on this line ({g.quantity} pcs).</div>}
+        ) : <div className="ax-sub ax-small">No size breakdown on this line ({g.quantity} pcs).</div>}
       </div>
 
       <div>
-        <div style={h3}>Customer files</div>
+        <span className="ax-cap" style={cap}>Customer files</span>
         {g.artwork.length ? g.artwork.map((f, i) => (
-          <div key={f.url + i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.6rem", padding: "0.4rem 0", borderTop: i ? "1px solid #F1F5F9" : "none" }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 650, fontSize: "0.86rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</div>
-              <div style={{ fontSize: "0.74rem", color: "#64748B" }}>{[f.side, f.widthIn && f.heightIn ? `${f.widthIn}″ × ${f.heightIn}″` : null].filter(Boolean).join(" · ")}</div>
+          <div key={f.url + i} className={s.fileRow}>
+            <div className="ax-row" style={{ minWidth: 0, flexWrap: "nowrap", gap: 10 }}>
+              <span className="ax-ico" aria-hidden="true"><FileText size={16} /></span>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 600, fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</div>
+                <div className="ax-sub ax-small">{[f.side, f.widthIn && f.heightIn ? `${f.widthIn}″ × ${f.heightIn}″` : null].filter(Boolean).join(" · ")}</div>
+              </div>
             </div>
             {f.downloadUrl && (
-              <a href={f.downloadUrl} download rel="noopener noreferrer" className="btn btn-outline" style={{ ...btn, padding: "0.3rem 0.65rem", fontSize: "0.76rem" }}>
-                <Download size={13} /> Download
+              <a href={f.downloadUrl} download rel="noopener noreferrer" className="ax-btn ax-btn-sm">
+                <Download size={13} aria-hidden="true" /> Download
               </a>
             )}
           </div>
-        )) : <div style={{ fontSize: "0.85rem", color: "#64748B" }}>No files uploaded on this line.</div>}
+        )) : <div className="ax-sub ax-small">No files uploaded on this line.</div>}
       </div>
 
-      {g.customerNotes && <div style={{ fontSize: "0.85rem", background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 8, padding: "0.55rem 0.7rem" }}><strong>Customer notes:</strong> {g.customerNotes}</div>}
-    </section>
+      {g.customerNotes && <Note tone="warn"><strong>Customer notes:</strong> {g.customerNotes}</Note>}
+    </Card>
   );
 }
 
@@ -122,6 +151,7 @@ function BlanksOrderedDialog({ order, code, onClose, onSaved }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const close = useStableHandler(onClose);
   const save = async () => {
     setBusy(true); setError("");
     try {
@@ -131,29 +161,23 @@ function BlanksOrderedDialog({ order, code, onClose, onSaved }) {
     } catch (e) { setError(e.message); setBusy(false); }
   };
   return (
-    <div role="dialog" aria-modal="true" aria-label="Mark blanks as ordered" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
-      style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.55)", zIndex: 1000, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "10vh 1rem" }}>
-      <div style={{ ...card, width: "100%", maxWidth: 460, display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-        <div style={{ fontWeight: 800, fontSize: "1.05rem" }}>Blanks ordered for {code}</div>
-        <p style={{ margin: 0, fontSize: "0.85rem", color: "#475569" }}>
-          Use this when you ordered the blanks from S&amp;S yourself (by phone or on the S&amp;S website). The website then stops offering to order them,
-          and this order is left out of the orders you can add to a blank order.
-        </p>
-        <label style={{ display: "flex", flexDirection: "column", gap: "0.3rem", fontSize: "0.78rem", fontWeight: 700, color: "#64748B" }}>
-          Note (optional)
-          <input autoFocus value={note} maxLength={MAX_BLANKS_NOTE} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !busy) save(); }}
-            placeholder="e.g. ordered by phone, S&S order #12345"
-            style={{ padding: "0.5rem 0.6rem", fontSize: "0.88rem", borderRadius: 6, border: "1px solid #CBD5E1", fontWeight: 400, color: "#0F172A" }} />
-        </label>
-        {error && <div style={{ color: "#B91C1C", fontSize: "0.84rem" }}>{error}</div>}
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
-          <button type="button" className="btn btn-outline" style={btn} onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="button" className="btn btn-primary" style={btn} onClick={save} disabled={busy}>
-            {busy ? <Loader2 size={14} className="animate-spin" /> : <PackageCheck size={14} />} Mark blanks ordered
-          </button>
-        </div>
-      </div>
-    </div>
+    <Sheet open onClose={close} busy={busy} width="narrow" icon={PackageCheck}
+      title={`Blanks ordered for ${code}`}
+      subtitle="Ordered another way: by phone or on the S&S website."
+      footer={<>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button variant="primary" icon={PackageCheck} loading={busy} onClick={save} disabled={busy}>Mark blanks ordered</Button>
+      </>}>
+      <p className="ax-sub" style={{ margin: 0, fontSize: 13.5 }}>
+        Use this when you ordered the blanks from S&amp;S yourself (by phone or on the S&amp;S website). The website then stops offering to order them,
+        and this order is left out of the orders you can add to a blank order.
+      </p>
+      <Label label="Note (optional)">
+        <Input autoFocus value={note} maxLength={MAX_BLANKS_NOTE} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !busy) save(); }}
+          placeholder="e.g. ordered by phone, S&S order #12345" />
+      </Label>
+      {error && <Note tone="bad">{error}</Note>}
+    </Sheet>
   );
 }
 
@@ -167,10 +191,18 @@ export default function ApparelOrderPage() {
   const [blanksMsg, setBlanksMsg] = useState("");
   const [overlayFailed, setOverlayFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  // On this computer: the status and tracking an eShipper label left in the local file (the live
+  // order is read here and never changed from this computer); laid over the order shown.
+  const [eshipOverlay, setEshipOverlay] = useState(null);
+  const eshipOverlayRef = useRef(null);
+  // A real label was booked: "email the customer that it has shipped?" with its tracking.
+  const [shippedNotify, setShippedNotify] = useState(null);
   // Package labels to print, one per box. Kept as typed (so the field can be cleared and
   // retyped); forced to 1-20 only when building the link.
   const [boxes, setBoxes] = useState("1");
   const boxCount = Math.min(20, Math.max(1, parseInt(boxes, 10) || 1));
+  const confirm = useConfirm();
+  const closeDialog = useCallback(() => setDialog(null), []);
 
   useEffect(() => {
     let live = true;
@@ -185,18 +217,31 @@ export default function ApparelOrderPage() {
       .then(([snap, local]) => {
         if (!live) return;
         if (!snap.exists()) { setState("missing"); return; }
-        setOrder(withBlanksOverlay({ id: snap.id, ...snap.data() }, local));
+        setOrder(withEshipOverlay(withBlanksOverlay({ id: snap.id, ...snap.data() }, local), eshipOverlayRef.current));
         setState("ready");
       })
       .catch(() => live && setState("error"));
     return () => { live = false; };
   }, [orderId, reloadKey]);
 
+  useEffect(() => {
+    eshipOverlayRef.current = eshipOverlay;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (eshipOverlay) setOrder((o) => (o ? withEshipOverlay(o, eshipOverlay) : o));
+  }, [eshipOverlay]);
+
+  const backLink = (
+    <Link href="/admin/orders?type=apparel" className="ax-acc ax-small" style={{ display: "inline-flex", alignItems: "center", gap: 4, textDecoration: "none", fontWeight: 600, minHeight: 32 }}>
+      <ArrowLeft size={14} aria-hidden="true" /> Apparel Orders
+    </Link>
+  );
+
   if (state !== "ready") {
     return (
-      <div style={{ padding: "3rem", textAlign: "center", color: "#64748B" }}>
-        {state === "loading" ? <><Loader2 className="animate-spin" size={22} style={{ display: "inline-block" }} /> Loading order…</> : state === "missing" ? "Order not found." : "Could not load this order."}
-        <div style={{ marginTop: "1rem" }}><Link href="/admin/orders?type=apparel" style={{ color: "#2563EB" }}>← Apparel Orders</Link></div>
+      <div className="ax-col" style={{ gap: 14 }}>
+        {backLink}
+        {state === "loading" ? <SkeletonPage cards={2} />
+          : <Card><ErrorState title={state === "missing" ? "Order not found." : "Could not load this order."} onRetry={state === "error" ? () => { setState("loading"); setReloadKey((k) => k + 1); } : undefined} /></Card>}
       </div>
     );
   }
@@ -215,7 +260,7 @@ export default function ApparelOrderPage() {
   const manualMark = manualBlanksMark(order);
   const lastLive = liveSsOrders(order).slice(-1)[0];
   const undoBlanks = async () => {
-    if (!window.confirm(`Remove the "Blanks ordered" mark from ${code}? The "Send blank order to S&S" button comes back.`)) return;
+    if (!(await confirm({ title: "Remove the \"Blanks ordered\" mark?", body: `Remove the "Blanks ordered" mark from ${code}? The "Send blank order to S&S" button comes back.`, confirmLabel: "Remove mark", danger: true }))) return;
     setBlanksBusy(true); setBlanksMsg("");
     try {
       const data = await postBlanks({ orderId: order.id, action: "undo" });
@@ -224,189 +269,262 @@ export default function ApparelOrderPage() {
     } catch (e) { setBlanksMsg(e.message); }
     finally { setBlanksBusy(false); }
   };
+  const progress = progressOf(order.status, blanksVia, delivery.pickup, Boolean(order.trackingNumber || order.shippingTrackingNumber || order.trackingUrl));
+  const progressRight = <span className="ax-row" style={{ gap: 8 }}><span className="ax-ter ax-small">Customer sees</span><ApparelStatusPill value={order.status} /><Button size="sm" variant="plain" icon={RefreshCw} onClick={() => setDialog("status")}>Change status…</Button></span>;
+  const garmentSummary = garments.map((g) => [`${g.quantity} × ${g.name}`, g.color, g.sizes.map((z) => z.size).join("/")].filter(Boolean).join(", ")).join("; ");
+
+  // "Next step": the blank order (sent / marked), or the two ways to order it.
+  const nextStep = (phone) => (
+    <div className={phone ? "ax-card ax-card-pad ax-only-phone" : `${s.nextBar} ax-glass ax-hide-phone`} role="region" aria-label="Next step">
+      {blanksVia ? (
+        <>
+          <span className="ax-row" style={{ gap: 8, fontSize: 13.5, fontWeight: 600 }}>
+            <PackageCheck size={16} aria-hidden="true" style={{ color: "var(--green)" }} />
+            {blanksVia === "manual"
+              ? `Blanks ordered — marked by hand on ${fmt(manualMark.at) || "—"}`
+              : `Blanks ordered — sent to S&S${lastLive?.submittedAt ? ` on ${fmt(lastLive.submittedAt)}` : ""}`}
+          </span>
+          {blanksVia === "manual" && (
+            <Button variant="ghost" size="sm" icon={Undo2} loading={blanksBusy} onClick={undoBlanks} disabled={blanksBusy} title='Remove the "Blanks ordered" mark'>Undo…</Button>
+          )}
+        </>
+      ) : (
+        <>
+          <span className="ax-row" style={{ gap: 10, minWidth: 0, flex: "1 1 260px", flexWrap: "nowrap" }}>
+            <span className="ax-ico" aria-hidden="true"><Package size={16} /></span>
+            <span style={{ minWidth: 0 }}>
+              <span className="ax-cap" style={{ display: "block" }}>Next step</span>
+              <span style={{ fontSize: 13.5, fontWeight: 600 }}>Order the blanks from S&amp;S{garmentSummary ? <span className="ax-sub" style={{ fontWeight: 500 }}> · {garmentSummary}</span> : null}</span>
+            </span>
+          </span>
+          <span className="ax-row" style={{ gap: 8 }}>
+            <Button variant="ghost" icon={PackageCheck} onClick={() => { setBlanksMsg(""); setDialog("blanks"); }} title="You ordered the blanks from S&S yourself (by phone or on the S&S website)">
+              Ordered by phone or web…
+            </Button>
+            <Button variant="primary" icon={Package} onClick={() => setDialog("ss")} disabled={!hasSs} title={hasSs ? "" : "No S&S garments on this order"}>
+              Send blank order to S&amp;S…
+            </Button>
+          </span>
+        </>
+      )}
+    </div>
+  );
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}>
-      <Link href="/admin/orders?type=apparel" style={{ color: "#2563EB", fontSize: "0.85rem", display: "inline-flex", alignItems: "center", gap: "0.3rem", textDecoration: "none" }}>
-        <ArrowLeft size={14} /> Apparel Orders
-      </Link>
+    <div className="ax-col" style={{ gap: 16 }}>
+      {backLink}
 
-      {/* Header row: code, status, actions */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.7rem", flexWrap: "wrap" }}>
+      {/* Header: code (editable), customer status, actions */}
+      <div className={`${s.head} ax-rise d1`}>
+        <div style={{ minWidth: 0 }}>
+          <div className={s.titleRow}>
             <OrderCodeEditor key={code} order={order} code={code} onSaved={() => setReloadKey((k) => k + 1)} />
-            <ApparelStatusPill value={order.status} />
+            <span className="ax-row" style={{ gap: 6 }}><span className="ax-ter ax-small">Customer status</span><ApparelStatusPill value={order.status} /></span>
             <SplitTag order={order} />
           </div>
-          <div style={{ fontSize: "0.8rem", color: "#64748B", marginTop: 2 }}>
-            Placed {fmt(orderCreatedIso(order))} · {roll.count} garments · Firestore id {order.id}
+          <div className="ax-sub ax-small" style={{ marginTop: 4 }}>
+            {customer.name ? `${customer.name} · ` : ""}Placed {fmt(orderCreatedIso(order))} · {roll.count} garments · Firestore id <span className="ax-code">{order.id}</span>
             {Array.isArray(order.previousOrderCodes) && order.previousOrderCodes.length > 0 && <> · was {order.previousOrderCodes.join(", ")}</>}
           </div>
         </div>
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-          <button type="button" className="btn btn-outline" style={btn} onClick={() => setDialog("status")}><RefreshCw size={14} /> Change status</button>
-          <button type="button" className="btn btn-outline" style={btn} onClick={() => setDialog("email")}><Mail size={14} /> Email customer</button>
-          <a className="btn btn-outline" style={btn} href={`/print/apparel-orders/${encodeURIComponent(order.id)}`} target="_blank" rel="noreferrer"><Printer size={14} /> Print work sheet</a>
+        <div className={s.actions}>
+          <Button icon={RefreshCw} onClick={() => setDialog("status")}>Change status…</Button>
+          <Button icon={Mail} onClick={() => setDialog("email")}>Email customer…</Button>
+          <Button icon={Printer} href={`/print/apparel-orders/${encodeURIComponent(order.id)}`} external>Work sheet</Button>
           {/* Package label (4 × 6 thermal): no prices or contact details; one copy per box */}
-          <span style={{ display: "inline-flex", alignItems: "stretch" }}>
-            <a className="btn btn-outline" style={{ ...btn, borderTopRightRadius: 0, borderBottomRightRadius: 0 }} href={`/print/apparel-orders/${encodeURIComponent(order.id)}/label?boxes=${boxCount}`} target="_blank" rel="noreferrer"><Tag size={14} /> Print label</a>
-            <label title="How many boxes (one label each)" style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", fontSize: "0.78rem", color: "#475569", border: "1px solid #CBD5E1", borderLeft: "none", borderRadius: "0 8px 8px 0", padding: "0 0.45rem", background: "#FFFFFF" }}>
-              Boxes
-              <input type="number" min={1} max={20} value={boxes} aria-label="Number of boxes (labels to print)"
-                onChange={(e) => setBoxes(e.target.value)} onBlur={() => setBoxes(String(boxCount))}
-                style={{ width: 44, padding: "0.2rem 0.25rem", border: "1px solid #E2E8F0", borderRadius: 6, fontSize: "0.82rem" }} />
-            </label>
-          </span>
-          {blanksVia ? (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem", fontSize: "0.82rem", fontWeight: 700, color: "#15803D", background: "#F0FDF4", border: "1px solid #BBF7D0", borderRadius: 8, padding: "0.35rem 0.7rem" }}>
-              <PackageCheck size={15} />
-              {blanksVia === "manual"
-                ? `Blanks ordered — marked by hand on ${fmt(manualMark.at) || "—"}`
-                : `Blanks ordered — sent to S&S${lastLive?.submittedAt ? ` on ${fmt(lastLive.submittedAt)}` : ""}`}
-              {blanksVia === "manual" && (
-                <button type="button" onClick={undoBlanks} disabled={blanksBusy} title='Remove the "Blanks ordered" mark'
-                  style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", border: "1px solid #86EFAC", background: "#FFFFFF", color: "#166534", borderRadius: 6, padding: "0.15rem 0.45rem", fontSize: "0.76rem", fontWeight: 700, cursor: "pointer" }}>
-                  {blanksBusy ? <Loader2 size={12} className="animate-spin" /> : <Undo2 size={12} />} Undo
-                </button>
-              )}
-            </span>
-          ) : (
-            <>
-              <button type="button" className="btn btn-outline" style={btn} onClick={() => { setBlanksMsg(""); setDialog("blanks"); }} title="You ordered the blanks from S&S yourself (by phone or on the S&S website)">
-                <PackageCheck size={14} /> Blanks Ordered
-              </button>
-              <button type="button" className="btn btn-primary" style={btn} onClick={() => setDialog("ss")} disabled={!hasSs} title={hasSs ? "" : "No S&S garments on this order"}>
-                <Package size={14} /> Send blank order to S&amp;S
-              </button>
-            </>
-          )}
+          <Button icon={Tag} href={`/print/apparel-orders/${encodeURIComponent(order.id)}/label?boxes=${boxCount}`} external>
+            Print label · {boxCount} box{boxCount === 1 ? "" : "es"}
+          </Button>
+          <label className={s.boxes} title="How many boxes (one label each)">
+            Boxes
+            <Input type="number" min={1} max={20} value={boxes} aria-label="Number of boxes (labels to print)"
+              onChange={(e) => setBoxes(e.target.value)} onBlur={() => setBoxes(String(boxCount))} />
+          </label>
         </div>
       </div>
-      {blanksMsg && <div style={{ fontSize: "0.8rem", color: "#B45309", marginTop: "-0.6rem" }}>{blanksMsg}</div>}
-      {overlayFailed && <div style={{ fontSize: "0.8rem", color: "#B91C1C", marginTop: "-0.6rem" }}>Could not read the Blanks Ordered marks saved on this computer, so a mark made here may not show. Reload to try again (sending blanks for a marked order is still refused).</div>}
+      {blanksMsg && <div className="ax-warn ax-small" role="status">{blanksMsg}</div>}
+      {overlayFailed && <Note tone="bad">Could not read the Blanks Ordered marks saved on this computer, so a mark made here may not show. Reload to try again (sending blanks for a marked order is still refused).</Note>}
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(260px, 1fr)", gap: "1rem", alignItems: "start" }} className="apparel-order-grid">
-        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-          {garments.length ? garments.map((g) => <Garment key={g.index} g={g} />) : (
-            <div style={{ ...card, color: "#64748B" }}><Shirt size={18} style={{ verticalAlign: "middle" }} /> No apparel lines on this order.</div>
-          )}
-          <section style={card}>
-            <div style={h3}>Pricing &amp; payment</div>
-            <OrderPricingBreakdown order={order} />
-          </section>
-          {roll.perSize.length > 0 && garments.length > 1 && (
-            <div style={card}>
-              <div style={h3}>All garments by size</div>
-              <div style={{ fontWeight: 700 }}>{roll.perSize.map((l) => `${l.size} ${l.qty}`).join(" · ")} — {roll.count} total</div>
+      <div className="ax-rise d2">
+        {progress.cancelled ? (
+          <section className="ax-card ax-card-pad" aria-label="Production progress (internal, staff only)">
+            <div className="ax-spread">
+              <div className="ax-row"><h2 className="ax-t3">Production progress</h2><InternalTag /></div>
+              {progressRight}
             </div>
+            <div className="ax-sub" style={{ marginTop: 10 }}>Cancelled: no production steps left for this order.</div>
+          </section>
+        ) : (
+          <ProductionProgress steps={progress.steps} current={progress.current} right={progressRight} />
+        )}
+        <div className="ax-ter ax-small" style={{ marginTop: 6 }}>These steps track work inside the shop and are never shown to the customer. What the customer sees, in emails and their portal, is only the status set with Change status.</div>
+      </div>
+
+      {nextStep(true)}
+
+      <div className={`${s.grid} ax-rise d3`}>
+        <div className={s.main}>
+          {garments.length ? garments.map((g) => <Garment key={g.index} g={g} />) : (
+            <Card><Empty icon={Shirt} title="No apparel lines on this order." /></Card>
+          )}
+          <Card pad className="ax-sec">
+            <h2 className="ax-cap" style={{ margin: 0 }}>Pricing and payment</h2>
+            <OrderPricingBreakdown order={order} />
+          </Card>
+          {roll.perSize.length > 0 && garments.length > 1 && (
+            <Card pad>
+              <span className="ax-cap" style={cap}>All garments by size</span>
+              <div className="ax-num" style={{ fontWeight: 600 }}>{roll.perSize.map((l) => `${l.size} ${l.qty}`).join(" · ")} — {roll.count} total</div>
+            </Card>
           )}
         </div>
 
-        <aside style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-          <section style={card}>
-            <div style={h3}>Customer</div>
-            <div style={{ fontWeight: 750 }}>{customer.name || "—"}</div>
-            {customer.email && <div style={{ fontSize: "0.85rem" }}><a href={`mailto:${customer.email}`} style={{ color: "#2563EB" }}>{customer.email}</a></div>}
-            {customer.phone && <div style={{ fontSize: "0.85rem" }}>{customer.phone}</div>}
-          </section>
-
-          <section style={card}>
-            <div style={h3}>Delivery</div>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontWeight: 700 }}>
-              {delivery.pickup ? <Store size={15} /> : <Truck size={15} />} {delivery.method || (delivery.pickup ? "Store pickup" : "Shipping")}
+        <aside className={s.side}>
+          <Card pad className="ax-sec">
+            <h2 className="ax-cap" style={{ margin: 0 }}>Customer</h2>
+            <div className="ax-row" style={{ flexWrap: "nowrap", gap: 12 }}>
+              <span className={s.avatar} aria-hidden="true">{initialsOf(customer.name)}</span>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 600 }}>{customer.name || "—"}</div>
+                {customer.email && <div className="ax-small" style={{ overflowWrap: "anywhere" }}><a href={`mailto:${customer.email}`} className="ax-acc">{customer.email}</a></div>}
+                {customer.phone && <div className="ax-small ax-sub">{customer.phone}</div>}
+              </div>
             </div>
-            <div style={{ fontSize: "0.84rem", color: "#334155", marginTop: 4 }}>
+            <div className="ax-row" style={{ gap: 8 }}>
+              <Button size="sm" icon={Mail} onClick={() => setDialog("email")}>Email…</Button>
+              {customer.phone && <Button size="sm" variant="ghost" icon={Phone} href={`tel:${String(customer.phone).replace(/[^\d+]/g, "")}`}>Call</Button>}
+            </div>
+          </Card>
+
+          <Card pad className="ax-sec">
+            <h2 className="ax-cap" style={{ margin: 0 }}>Delivery</h2>
+            <div className="ax-row" style={{ gap: 6, fontWeight: 600 }}>
+              {delivery.pickup ? <Store size={15} aria-hidden="true" /> : <Truck size={15} aria-hidden="true" />} {delivery.method || (delivery.pickup ? "Store pickup" : "Shipping")}
+            </div>
+            <div className="ax-small">
               {delivery.pickup ? delivery.address.line1 : [delivery.address.line1, delivery.address.line2, [delivery.address.city, delivery.address.state, delivery.address.zip].filter(Boolean).join(" "), delivery.address.country].filter(Boolean).map((l) => <div key={l}>{l}</div>)}
             </div>
             {(order.shippingClassType || order.shippingClassId) && (
-              <div style={{ fontSize: "0.76rem", color: "#64748B", marginTop: 6 }}>
+              <div className="ax-ter ax-small">
                 {order.shippingClassType === "apparel" ? "Apparel shipping class" : order.shippingClassType === "sinalite" ? "Print (SinaLite) rate" : order.shippingClassType === "local" ? "Local next-day delivery" : order.shippingClassType === "eshipper" ? "eShipper live rate" : "Shipping class"}
                 {order.shippingClassId ? ` · ${order.shippingClassId}` : ""}{order.shippingDeliveryDays ? ` · ${order.shippingDeliveryDays}` : ""}
               </div>
             )}
-            {order.shippingPaidOn && <div style={{ fontSize: "0.76rem", color: "#B45309", marginTop: 6 }}>Mixed cart: shipping was charged on {order.shippingPaidOn}. Ship with the same service.</div>}
+            {order.shippingPaidOn && (order.shippingApparel
+              ? <div className="ax-warn ax-small">Mixed cart: the print shipping was charged on {order.shippingPaidOn}. This apparel ships separately: {apparelShippingAdminNote(order.shippingApparel)}.</div>
+              : <div className="ax-warn ax-small">Mixed cart: shipping was charged on {order.shippingPaidOn}. Ship with the same service.</div>)}
             {parseFloat(order.shippingApparelSurcharge || 0) > 0 && (
-              <div style={{ fontSize: "0.76rem", color: "#475569", marginTop: 4 }}>
-                ${parseFloat(order.shippingApparelSurcharge).toFixed(2)} of that shipping covers this apparel (print + apparel cart, apparel under $150).
+              <div className="ax-sub ax-small">
+                {order.shippingApparel
+                  ? `$${parseFloat(order.shippingApparelSurcharge).toFixed(2)} of the cart's shipping paid for this apparel (print + apparel cart, priced by address).`
+                  : `$${parseFloat(order.shippingApparelSurcharge).toFixed(2)} of that shipping covers this apparel (print + apparel cart, apparel under $150).`}
               </div>
             )}
-            {order.trackingNumber && <div style={{ fontSize: "0.8rem", marginTop: 6 }}>Tracking: <strong>{order.trackingNumber}</strong>{order.carrier ? ` (${order.carrier})` : ""}</div>}
-          </section>
+            {order.trackingNumber && <div className="ax-small">Tracking: <strong className="ax-code">{order.trackingNumber}</strong>{order.carrier ? ` (${order.carrier})` : ""}</div>}
+          </Card>
 
-          {!delivery.pickup && <EshipperShipmentCard key={order.id} orderId={order.id} onChanged={() => setReloadKey((k) => k + 1)} />}
+          {/* Shipping: eShipper / Huuneh / manual tracking, with "Change shipping type" (components/admin/OrderShippingSection.js) */}
+          {!delivery.pickup && (
+            <OrderShippingSection key={order.id} order={order}
+              onChanged={() => setReloadKey((k) => k + 1)}
+              onOverlay={(o) => setEshipOverlay((prev) => (JSON.stringify(prev) === JSON.stringify(o) ? prev : o))}
+              onShipped={(d) => { if (d?.shippedTracking) setShippedNotify({ ...d.shippedTracking, booked: true, startAt: "ask", changed: (d.statusChanged || []).some((c) => c.orderId === order.id), local: Boolean(d.local) }); }}
+              onTrackingSaved={(value, d, then) => {
+                const changed = (d?.statusChanged || []).some((c) => c.orderId === order.id);
+                const fields = { carrier: value.carrier || null, trackingNumber: value.number || null, shippingTrackingNumber: value.number || null, trackingUrl: value.url || null, ...(changed ? { status: "shipped" } : {}) };
+                // On this computer the order isn't changed: lay the saved fields and the new history entry over it.
+                const history = Array.isArray(d?.order?.statusHistory) ? d.order.statusHistory : null;
+                if (d?.local) setEshipOverlay((prev) => ({ ...(prev || {}), ...fields, ...(history ? { statusHistoryAdded: history } : {}) }));
+                else setReloadKey((k) => k + 1);
+                if (value.number || value.url) setShippedNotify({ carrier: value.carrier, trackingNumber: value.number, trackingUrl: value.url, booked: false, startAt: then === "preview" ? "preview" : "ask", changed, local: Boolean(d?.local) });
+              }} />
+          )}
+          {shippedNotify && (
+            <NotifyCustomerDialog
+              startAt={shippedNotify.startAt || "ask"}
+              question={`${shippedNotify.booked ? "Label booked" : "Tracking saved"}${shippedNotify.changed ? " and the order is now Shipped" : ""}${shippedNotify.booked ? ", with its tracking saved" : ""}${shippedNotify.local ? " (on this computer only: the live order is not changed). Careful: Send still emails the real customer from here" : ""}. Do you want to email the customer that it has shipped, with tracking?`}
+              loadPreview={async () => (await postAdmin(`/api/admin/apparel-orders/${encodeURIComponent(order.id)}/notify`, { status: "shipped", carrier: shippedNotify.carrier, trackingNumber: shippedNotify.trackingNumber, trackingUrl: shippedNotify.trackingUrl, preview: true })).email}
+              send={() => postAdmin(`/api/admin/apparel-orders/${encodeURIComponent(order.id)}/notify`, { status: "shipped", carrier: shippedNotify.carrier, trackingNumber: shippedNotify.trackingNumber, trackingUrl: shippedNotify.trackingUrl })}
+              onClose={() => { setShippedNotify(null); setReloadKey((k) => k + 1); }}
+            />
+          )}
 
-          {!delivery.pickup && <TrackingCard key={`${order.id}-${order.trackingNumber || ""}`} order={order} onSaved={() => setReloadKey((k) => k + 1)} />}
-
-          <section style={card}>
-            <div style={h3}>Blank orders (S&amp;S)</div>
+          <Card pad className="ax-sec">
+            <div className="ax-spread">
+              <h2 className="ax-cap" style={{ margin: 0 }}>Blank orders (S&amp;S)</h2>
+              {!manualMark && ssHistory.length === 0 && <span className="ax-pill s-pending">Not sent</span>}
+            </div>
             {manualMark && (
-              <div style={{ fontSize: "0.82rem", padding: "0 0 0.4rem", marginBottom: ssHistory.length ? "0.3rem" : 0, borderBottom: ssHistory.length ? "1px solid #F1F5F9" : "none" }}>
-                <div><strong style={{ color: "#15803D" }}>Ordered outside the website</strong> <span style={{ color: "#64748B" }}>(marked by hand)</span></div>
-                <div style={{ color: "#64748B" }}>{fmt(manualMark.at)}{manualMark.by ? ` · ${manualMark.by}` : ""}</div>
-                {manualMark.note && <div style={{ color: "#475569" }}>Note: {manualMark.note}</div>}
+              <div className={s.listRow}>
+                <div><strong className="ax-ok">Ordered outside the website</strong> <span className="ax-sub">(marked by hand)</span></div>
+                <div className="ax-sub">{fmt(manualMark.at)}{manualMark.by ? ` · ${manualMark.by}` : ""}</div>
+                {manualMark.note && <div>Note: {manualMark.note}</div>}
               </div>
             )}
-            {ssHistory.length === 0 ? (!manualMark && <div style={{ fontSize: "0.84rem", color: "#64748B" }}>None sent yet.</div>) : ssHistory.map((o, i) => (
-              <div key={i} style={{ fontSize: "0.82rem", padding: "0.35rem 0", borderTop: i ? "1px solid #F1F5F9" : "none" }}>
-                <div><strong style={{ fontFamily: "monospace" }}>{o.poNumber || code}</strong> {o.testOrder ? <span style={{ color: "#B45309", fontWeight: 700 }}>TEST</span> : <span style={{ color: "#15803D", fontWeight: 700 }}>LIVE</span>}</div>
-                <div style={{ color: "#64748B" }}>
+            {ssHistory.length === 0 ? (!manualMark && <div className="ax-sub ax-small">None sent yet.</div>) : ssHistory.map((o, i) => (
+              <div key={i} className={s.listRow}>
+                <div><strong className="ax-code">{o.poNumber || code}</strong> {o.testOrder ? <span className="ax-warn" style={{ fontWeight: 700 }}>TEST</span> : <span className="ax-ok" style={{ fontWeight: 700 }}>LIVE</span>}</div>
+                <div className="ax-sub">
                   {(o.lines || []).reduce((n, l) => n + (l.qty || 0), 0)} garments → {o.shipToKind === "customer" ? "customer" : "shop"}
                   {o.orderNumbers?.length ? ` · S&S #${o.orderNumbers.join(", #")}` : ""} · {fmt(o.submittedAt)}
                 </div>
-                {o.combinedWith?.length > 1 && <div style={{ color: "#1D4ED8" }}>One S&amp;S order with {o.combinedWith.filter((c) => c !== code).join(", ")}</div>}
-                {o.repeatOf?.length > 0 && <div style={{ color: "#92400E" }}>Repeat of {o.repeatOf.join(", ")}</div>}
+                {o.combinedWith?.length > 1 && <div style={{ color: "var(--blue)" }}>One S&amp;S order with {o.combinedWith.filter((c) => c !== code).join(", ")}</div>}
+                {o.repeatOf?.length > 0 && <div className="ax-warn">Repeat of {o.repeatOf.join(", ")}</div>}
                 {Array.isArray(o.extraLines) && o.extraLines.length > 0 && (
-                  <div style={{ color: "#475569" }}>
+                  <div>
                     Added: {o.extraLines.map((l) => `${l.style || ""} ${l.color || ""} ${l.size || ""} ×${l.qty} (${l.source === "repeat" ? `from ${l.fromCode}` : "by hand"})`.trim()).join("; ")}
                   </div>
                 )}
-                {o.notes && <div style={{ color: "#475569" }}>Notes: {o.notes}</div>}
+                {o.notes && <div>Notes: {o.notes}</div>}
               </div>
             ))}
-          </section>
+          </Card>
 
-          <section style={card}>
-            <div style={h3}>S&amp;S invoices</div>
-            <OrderSsInvoices order={order} />
-          </section>
-
-          <section style={card}>
-            <div style={h3}>Status history</div>
-            {history.length === 0 ? <div style={{ fontSize: "0.84rem", color: "#64748B" }}>Current: {apparelStatus(order.status).label}. No changes recorded here yet.</div> : history.map((h, i) => (
-              <div key={i} style={{ fontSize: "0.8rem", padding: "0.3rem 0", borderTop: i ? "1px solid #F1F5F9" : "none", display: "flex", justifyContent: "space-between", gap: "0.5rem" }}>
-                <span><ApparelStatusPill value={h.status} size="sm" /> <span style={{ color: "#64748B" }}>{h.by}</span></span>
-                <span style={{ color: h.emailed ? "#15803D" : h.notify ? "#B91C1C" : "#94A3B8", whiteSpace: "nowrap" }} title={h.emailError || ""}>
+          <Card pad className="ax-sec">
+            <h2 className="ax-cap" style={{ margin: 0 }}>Status history</h2>
+            {history.length === 0 ? <div className="ax-sub ax-small">Current: {apparelStatus(order.status).label}. No changes recorded here yet.</div> : history.map((h, i) => (
+              <div key={i} className={s.listRow} style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                <span><ApparelStatusPill value={h.status} size="sm" /> <span className="ax-sub">{h.by}</span></span>
+                <span className={h.emailed ? "ax-ok" : h.notify ? "ax-bad" : "ax-ter"} style={{ whiteSpace: "nowrap" }} title={h.emailError || ""}>
                   {h.emailed ? "emailed" : h.notify ? "email failed" : "not emailed"} · {fmt(h.at)}
                 </span>
               </div>
             ))}
-          </section>
+          </Card>
 
           {order.isSplitOrder && Array.isArray(order.splitParts) && (
-            <section style={card}>
-              <div style={h3}>Same checkout</div>
+            <Card pad className="ax-sec">
+              <h2 className="ax-cap" style={{ margin: 0 }}>Same checkout</h2>
               {order.splitParts.map((p) => (
-                <div key={p.id} style={{ fontSize: "0.82rem" }}>{p.label}: <span style={{ fontFamily: "monospace" }}>{p.id}</span>{p.id === order.id ? " (this order)" : ""}</div>
+                <div key={p.id} className="ax-small">{p.label}: <span className="ax-code">{p.id}</span>{p.id === order.id ? " (this order)" : ""}</div>
               ))}
-            </section>
+            </Card>
           )}
         </aside>
       </div>
 
-      <style>{`@media (max-width: 900px) { .apparel-order-grid { grid-template-columns: 1fr !important; } }`}</style>
+      {nextStep(false)}
 
       {dialog === "status" && (
-        <ApparelStatusDialog order={order} onClose={() => setDialog(null)} onSaved={() => setReloadKey((k) => k + 1)} />
+        <ApparelStatusDialog order={order} onClose={closeDialog} onSaved={() => setReloadKey((k) => k + 1)} />
       )}
-      {dialog === "email" && <EmailCustomerDialog order={order} code={code} onClose={() => setDialog(null)} />}
+      {dialog === "email" && <EmailCustomerDialog order={order} code={code} onClose={closeDialog} />}
       {dialog === "blanks" && (
-        <BlanksOrderedDialog order={order} code={code} onClose={() => setDialog(null)}
+        <BlanksOrderedDialog order={order} code={code} onClose={closeDialog}
           onSaved={(d) => { if (d.local) setBlanksMsg("Saved on this computer only (the live order was not changed)."); setReloadKey((k) => k + 1); }} />
       )}
       {dialog === "ss" && (
-        <SsBlankOrderModal order={order} onClose={() => setDialog(null)} onSent={() => setReloadKey((k) => k + 1)} />
+        <SsBlankOrderModal order={order} onClose={closeDialog} onSent={() => setReloadKey((k) => k + 1)} />
       )}
     </div>
   );
+}
+
+/** The order with what this computer keeps locally for its eShipper label (status, tracking, status history). */
+function withEshipOverlay(order, overlay) {
+  if (!order || !overlay) return order;
+  const { statusHistoryAdded, ...patch } = overlay;
+  const history = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+  const added = (Array.isArray(statusHistoryAdded) ? statusHistoryAdded : []).filter((h) => !history.some((x) => x?.at === h.at && x?.status === h.status));
+  return { ...order, ...patch, ...(added.length ? { statusHistory: [...history, ...added] } : {}) };
 }

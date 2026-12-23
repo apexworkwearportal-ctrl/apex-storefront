@@ -24,12 +24,16 @@ export async function POST(req) {
 
     const result = await computeShippingRates(items, shippingAddress);
     if (result.error) return Response.json({ error: result.error, ...(result.code ? { code: result.code } : {}) }, { status: result.status || 400 });
+    // How the apparel in a SinaLite cart was priced (apparelShipping) is for the order record only:
+    // checkout works it out again, and the cart shows one combined price. apparelSurcharge and the
+    // signed apparelQuoteToken still go to the browser, so checkout can honour the same price.
+    const rates = result.rates.map(({ apparelShipping, ...r }) => r);
     // Quebec French site: each rate also gets deliveryDaysText, its delivery time in French (display
     // only; deliveryDays stays the English text checkout and the order use). English: unchanged.
     if (langFromCookieString(req.headers.get("cookie")) === "fr-CA") {
-      return Response.json(result.rates.map((r) => ({ ...r, deliveryDaysText: deliveryDaysDisplay(r.deliveryDays, "fr-CA") })));
+      return Response.json(rates.map((r) => ({ ...r, deliveryDaysText: deliveryDaysDisplay(r.deliveryDays, "fr-CA") })));
     }
-    return Response.json(result.rates);
+    return Response.json(rates);
   } catch (error) {
     console.error("Shipping lookup error:", error.message);
     // Never pass the supplier's error text to the customer.

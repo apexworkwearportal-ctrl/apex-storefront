@@ -1,0 +1,21 @@
+/* Tax report: wide tables keep the first column in view while the money columns scroll sideways. */
+.wide th:first-child,
+.wide td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surf);
+  box-shadow: inset -1px 0 0 var(--sep);
+}
+.wide th,
+.wide td { white-space: nowrap; }
+.total td { font-weight: 700; background: var(--surf2); }
+.total td:first-child { background: var(--surf2); }
+.muted { color: var(--l3); }
+
+@media (max-width: 860px) {
+  .wide th:first-child,
+  .wide td:first-child { position: static; box-shadow: none; background: transparent; }
+  .wide td { white-space: normal; }
+  .total td, .total td:first-child { background: transparent; }
+}

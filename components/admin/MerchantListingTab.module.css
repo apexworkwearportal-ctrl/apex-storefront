@@ -1,0 +1,16 @@
+/* Google Merchant tab on product editors. Tokens only. */
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.wide { grid-column: 1 / -1; }
+.hint { margin: 0; font-size: 12.5px; line-height: 18px; color: var(--l2); }
+.status { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; background: var(--surf2); box-shadow: inset 0 0 0 1px var(--sep); }
+.details > summary { cursor: pointer; font-size: 13px; font-weight: 600; min-height: 32px; display: flex; align-items: center; }
+.off { text-decoration: line-through; color: var(--l3); }
+.line { display: flex; gap: 6px; align-items: center; }
+.line > input { flex: 1; }
+.spec { display: grid; grid-template-columns: 1fr 1fr 2fr auto; gap: 6px; align-items: center; }
+.saveBar { position: sticky; bottom: 0; z-index: 2; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 0; background: color-mix(in srgb, var(--bg) 92%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+@media (max-width: 860px) {
+  .spec { grid-template-columns: minmax(0, 1fr) auto; }
+  .spec > input:nth-child(3) { grid-column: 1 / 2; }
+  .saveBar { bottom: calc(60px + env(safe-area-inset-bottom)); }
+}

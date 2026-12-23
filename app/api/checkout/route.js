@@ -8,7 +8,9 @@ import { validatePromo, getVerifiedUid } from "@/lib/promo-validation";
 import { isLocalMachine } from "@/lib/local-preview";
 import { priceCart } from "@/lib/checkout-pricing";
 import { promoDiscountMatches } from "@/lib/price-check";
+import { freeShippingWaived } from "@/lib/free-shipping-rules";
 import { computeShippingRates } from "@/lib/shipping-rates";
+import { APPAREL_SHIPPING_SOURCES } from "@/lib/shipping-rules";
 import { STORE_ADDRESS_LINE } from "@/lib/store-address";
 import { checkoutProfitRecord } from "@/lib/order-profit-server";
 import { saveOrderCosts } from "@/lib/order-costs-store";
@@ -53,6 +55,7 @@ async function recordPromoUsage(order) {
         userId: userId,
         customerEmail: customerEmail,
         discountAmount: parseFloat(order.promoCode.discountAmount || 0),
+        ...(order.promoCode.freeShipping ? { shippingWaived: parseFloat(order.promoCode.shippingWaived || 0) } : {}),
         usedAt: new Date()
       });
 
@@ -226,6 +229,9 @@ export async function POST(req) {
         categoryId: i.categoryId || i.category || null,
         category: i.category || null,
         isApparel: Boolean(i.isApparel),
+        // What priceCart priced it as: a free-shipping code covers apparel or print by this.
+        priceKind: i.priceKind || null,
+        lineTotal: Math.round((Number(i.serverTotal) || 0) * 100) / 100,
       }));
       const result = await validatePromo({
         db: adminDb,
@@ -256,7 +262,18 @@ export async function POST(req) {
     //    the discount + shipping, and grandTotal = discountedSubtotal + shipping + tax exactly.
     const subtotal = Math.round(items.reduce((acc, item) => acc + item.serverTotal, 0) * 100) / 100;
     const discountAmount = verifiedPromo ? verifiedPromo.discountAmount : 0;
-    const shipping = pickupOrder ? 0 : (parseFloat(effectiveShippingRate.price || 0) || 0);
+    const ratePrice = pickupOrder ? 0 : (parseFloat(effectiveShippingRate.price || 0) || 0);
+    // A Free Shipping code takes the shipping it covers off here, before the totals, so the tax on
+    // that shipping goes too (lib/free-shipping-rules.js; the rate itself was checked above as quoted).
+    // Pickup orders have no shipping to take off.
+    const shippingWaiver = verifiedPromo?.freeShipping && !pickupOrder
+      ? freeShippingWaived({ rate: effectiveShippingRate, items, appliesTo: verifiedPromo.freeShippingAppliesTo })
+      : null;
+    const shippingWaived = shippingWaiver ? shippingWaiver.waived : 0;
+    // A Free Shipping code that takes nothing off this order (store pickup, or none of the shipping
+    // is for the products it covers) isn't applied: it isn't saved on the order or used up.
+    if (verifiedPromo?.freeShipping && !(shippingWaived > 0)) verifiedPromo = null;
+    const shipping = Math.max(0, Math.round((ratePrice - shippingWaived) * 100) / 100);
     const calc = checkoutTotals({
       subtotalCents: Math.round(subtotal * 100),
       discountCents: Math.round((parseFloat(discountAmount) || 0) * 100),
@@ -368,8 +385,22 @@ export async function POST(req) {
       shippingMethod: String(effectiveShippingRate.serviceName || "").slice(0, 120) || null,
       shippingClassId: pickupOrder ? null : (typeof effectiveShippingRate.classId === "string" ? effectiveShippingRate.classId.slice(0, 60) : null),
       shippingClassType: pickupOrder ? "pickup" : (["apparel", "custom_print", "sinalite", "local", "eshipper"].includes(effectiveShippingRate.classType) ? effectiveShippingRate.classType : null),
-      // Part of the shipping price that covers the apparel in a print + apparel cart (admin only).
-      shippingApparelSurcharge: pickupOrder ? 0 : Math.max(0, Math.min(parseFloat(effectiveShippingRate.apparelSurcharge) || 0, 50)),
+      // Part of the shipping price that covers the apparel in a print + apparel cart (admin only):
+      // in a SinaLite cart the apparel's by-address shipping (any amount, never more than the rate).
+      // A Free Shipping code covering the apparel takes that part off (lib/free-shipping-rules.js).
+      shippingApparelSurcharge: pickupOrder ? 0 : Math.max(0, Math.min(shippingWaiver ? shippingWaiver.apparelSurcharge : (parseFloat(effectiveShippingRate.apparelSurcharge) || 0), ratePrice)),
+      // How the apparel in a SinaLite cart was priced (admin only; built from the server's own rate,
+      // never the browser's): "local_flat" (local courier), "eshipper" (live rate: its service) or
+      // "fallback_flat" (no live price). amount is before any Free Shipping code. Older orders: none.
+      shippingApparel: !pickupOrder && effectiveShippingRate.classType === "sinalite" && effectiveShippingRate.apparelShipping ? {
+        source: APPAREL_SHIPPING_SOURCES.includes(effectiveShippingRate.apparelShipping.source) ? effectiveShippingRate.apparelShipping.source : null,
+        amount: Math.max(0, Math.min(parseFloat(effectiveShippingRate.apparelSurcharge) || 0, ratePrice)),
+        serviceName: effectiveShippingRate.apparelShipping.serviceName ? String(effectiveShippingRate.apparelShipping.serviceName).slice(0, 120) : null,
+        serviceId: /^eshipper-[A-Za-z0-9_-]{1,40}$/.test(String(effectiveShippingRate.apparelShipping.classId || "")) ? String(effectiveShippingRate.apparelShipping.classId).slice("eshipper-".length) : null,
+        classId: typeof effectiveShippingRate.apparelShipping.classId === "string" ? effectiveShippingRate.apparelShipping.classId.slice(0, 60) : null,
+        deliveryDays: effectiveShippingRate.apparelShipping.deliveryDays ? String(effectiveShippingRate.apparelShipping.deliveryDays).slice(0, 40) : null,
+        boxes: parseInt(effectiveShippingRate.apparelShipping.boxes, 10) || null,
+      } : null,
       shippingDeliveryDays: pickupOrder ? null : (effectiveShippingRate.deliveryDays ? String(effectiveShippingRate.deliveryDays).slice(0, 40) : null),
       promoCode: verifiedPromo ? {
         id: verifiedPromo.id || null,
@@ -379,6 +410,15 @@ export async function POST(req) {
         discountAmount: discountAmount,
         scope: verifiedPromo.scope || "site",
         customerSpecific: Boolean(verifiedPromo.customerSpecific),
+        // Free Shipping codes: what they cover and the shipping they took off (totals.shipping is after it).
+        ...(verifiedPromo.freeShipping ? {
+          freeShipping: true,
+          freeShippingAppliesTo: verifiedPromo.freeShippingAppliesTo || "all",
+          shippingWaived,
+          shippingBeforeWaiver: ratePrice,
+          // The rate's apparel add-on before the code (shippingApparelSurcharge is after it).
+          apparelSurchargeBeforeWaiver: Math.max(0, Math.min(parseFloat(effectiveShippingRate.apparelSurcharge) || 0, ratePrice)),
+        } : {}),
       } : null,
       totals: calc.totals,
       // Every tax line charged (GST / PST / RST / QST / HST): rate, base, amount, federal and
@@ -452,6 +492,7 @@ export async function POST(req) {
         serviceName: effectiveShippingRate.serviceName,
         items,
         discount: verifiedPromo && calc.cents.discount > 0 ? calc.totals.discount : null,
+        freeShippingCode: shippingWaived > 0 ? verifiedPromo.code : "",
       }),
       lang: locale,
     });
@@ -495,6 +536,7 @@ export async function POST(req) {
     return Response.json({ url: session.url, orderId: pendingRef.id });
   } catch (error) {
     console.error("Stripe Checkout Session creation failed:", error);
-    return Response.json({ error: error.message, code: "checkout_failed" }, { status: 500 });
+    // The real error stays in the server log: it can name a supplier or the payment provider.
+    return Response.json({ error: "Failed to initialize checkout.", code: "checkout_failed" }, { status: 500 });
   }
 }

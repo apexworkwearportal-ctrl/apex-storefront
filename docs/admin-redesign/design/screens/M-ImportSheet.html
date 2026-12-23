@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apex admin phone: Advanced import</title>
+<link rel="stylesheet" href="apex.css">
+</head>
+<body>
+
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}
+.app,.app .card,.app nav,.app main{transition:background-color .35s ease,color .35s ease}.ptab{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;font:600 12.5px/16px var(--f);color:var(--l2);text-decoration:none;transition:background-color .2s ease,color .2s ease}.ptab:hover{background:var(--surf2);color:var(--l1)}.ptab.on{background:var(--ink);color:var(--surf)}.ptab .n{font-size:11px;line-height:16px;padding:0 6px;border-radius:99px;background:var(--surf2);color:var(--l2)}.ptab.on .n{background:color-mix(in srgb,var(--surf) 24%,transparent);color:var(--surf)}.ptrack-now{display:none}@media (prefers-reduced-motion: reduce){.ptab{transition:none}}.ph .tbl{min-width:0 !important;width:100%;display:block}.ph .tbl thead{display:none}.ph .tbl tbody{display:block}.ph .tbl tr{display:flex;flex-direction:column;gap:7px;padding:12px 14px;border-bottom:1px solid var(--sep)}.ph .tbl td{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0 !important;border:0 !important;text-align:left !important;width:auto !important;min-height:0}.ph .tbl td:first-child{display:block}.ph .tbl td[data-label]:not([data-label=""]):not(:first-child)::before{content:attr(data-label);font-size:11.5px;color:var(--l3);flex:none}.ph main.auto div[style*="grid-template-columns"]:not(.keep){grid-template-columns:1fr !important}.ph main.auto div[style*="grid-template-columns"]:not(.keep):has(> .lift){grid-template-columns:1fr 1fr !important}.ph .ptrack{gap:4px !important}.ph .ptrack > div{gap:0 !important}.ph .ptrack > div > span{display:none}.ph .ptrack-now{display:flex !important}.ph main label[style*="flex:"]{min-width:140px}.ph main .field{width:100% !important}.ph main h1.lt1{font-size:28px;line-height:34px}.ph main section[style*="sticky"]{position:static !important}.ph main header .btn{min-height:40px}.ph .mpills::-webkit-scrollbar{display:none}.ph .mtab{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0;font:600 10.5px/13px var(--f);color:var(--l3);text-decoration:none;position:relative}.ph .mtab.on{color:var(--acc-t)}.ph .mtab .mb{position:absolute;top:2px;left:calc(50% + 6px);min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--red);color:#fff;font-size:10px;line-height:16px;text-align:center}
+</style>
+
+<div class="app ph lt" style="min-height: 100vh; padding: 60px 0 0; background: color-mix(in srgb, var(--bg) 55%, #000 45%); display: flex; justify-content: center; align-items: flex-end"><div class="card rise" style="width: 100%; max-width: 390px; border-radius: 22px 22px 0 0; overflow: hidden; box-shadow: var(--sh2); display: flex; flex-direction: column"><div style="display: flex; justify-content: center; padding-top: 8px"><span style="width: 36px; height: 5px; border-radius: 3px; background: var(--ctl)"></span></div><div style="padding: 10px 18px 14px; display: flex; gap: 12px; align-items: flex-start; border-bottom: 1px solid var(--sep)"><span style="width: 36px; height: 36px; border-radius: 11px; flex: none; background: var(--acc-soft); color: var(--acc-t); display: grid; place-items: center"><span class="ic i-download" style="width: 18px; height: 18px" aria-hidden="true"></span></span><div style="flex: 1; display: flex; flex-direction: column; gap: 2px"><b style="font-size: 16px">Advanced import</b><span class="sub" style="font-size: 12.5px">Bring products in from a file in 3 steps.</span></div><a class="btn btn-g" href="PhoneOrder.html" aria-label="Close" style="min-height: 30px; padding: 6px 8px"><span class="ic i-x" style="width: 13px; height: 13px" aria-hidden="true"></span></a></div><div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 14px"><div style="display: flex; gap: 14px; flex-wrap: wrap"><span class="step done"><i>✓</i>Upload</span><span class="step now"><i>2</i>Match columns</span><span class="step "><i>3</i>Preview and run</span></div><div style="overflow-x: auto"><table class="tbl"><thead><tr><th scope="col" style="width: 50%">Column in your file</th><th scope="col" style="width: 50%">Goes to</th></tr></thead><tbody><tr><td data-label="Column in your file">product_name</td><td data-label="Goes to">Product name</td></tr><tr><td data-label="Column in your file">sku</td><td data-label="Goes to">SKU</td></tr><tr><td data-label="Column in your file">base_cost</td><td data-label="Goes to">Base cost (CAD)</td></tr><tr><td data-label="Column in your file">category</td><td data-label="Goes to">Category</td></tr><tr><td data-label="Column in your file">description</td><td data-label="Goes to">Short description</td></tr></tbody></table></div><div class="ter" style="font-size: 12px">CSV or JSON. Nothing changes in the store until you run the preview.</div></div><div style="padding: 14px 18px 34px; border-top: 1px solid var(--sep); display: flex; gap: 8px; justify-content: stretch; align-items: center; flex-wrap: wrap; background: var(--surf2)"><button class="btn btn-g">Back</button><button class="btn btn-p">Preview</button></div></div><span style="display: none"><button type="button" role="switch" aria-checked="false" aria-label="Dark mode" onclick="apexToggle()" style="display: inline-flex; align-items: center; gap: 8px; padding: 5px 6px 5px 10px; border: 0; border-radius: 99px; background: var(--surf); box-shadow: inset 0 0 0 1px var(--sep); color: var(--l1); font: 600 12.5px/16px var(--f); cursor: pointer"><span style="display: inline-flex; color: var(--l2)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></span>Dark mode<span style="position: relative; width: 40px; height: 22px; border-radius: 99px; background: var(--ctl); transition: background-color .3s"><span style="position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transform: translateX(0); transition: transform .35s cubic-bezier(.2,.9,.3,1.2)"></span></span><span style="display: inline-flex; color: var(--l2)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg></span></button></span></div>
+
+<script>
+(function(){
+  var KEY='apex-dark';
+  function apply(dark){
+    document.querySelectorAll('.app').forEach(function(a){a.classList.toggle('dk',dark);a.classList.toggle('lt',!dark);});
+    document.querySelectorAll('button[aria-label="Dark mode"]').forEach(function(b){
+      b.setAttribute('aria-checked', dark?'true':'false');
+      var spans=b.querySelectorAll('span'), track=null, knob=null;
+      if(b.style.background){track=b; knob=b.querySelector('span');}
+      else{spans.forEach(function(s){if(s.style.height==='22px'&&s.style.width==='40px'){track=s;knob=s.querySelector('span');}});}
+      if(track) track.style.background=dark?'var(--acc)':'var(--ctl)';
+      if(knob) knob.style.transform=dark?(b.style.background?'translateX(18px)':'translateX(18px)'):'translateX(0)';
+    });
+  }
+  window.apexToggle=function(){var d=localStorage.getItem(KEY)!=='1';localStorage.setItem(KEY,d?'1':'0');apply(d);};
+  window.apexFull=function(){var d=document;try{if(d.fullscreenElement)d.exitFullscreen();else d.documentElement.requestFullscreen();}catch(e){}};
+  apply(localStorage.getItem(KEY)==='1');
+})();
+</script>
+</body>
+</html>

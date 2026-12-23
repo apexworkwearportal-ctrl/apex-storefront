@@ -1,0 +1,12 @@
+/* Search Console page. Tokens only. */
+
+/* Wide tables keep their columns readable on desktop (they scroll sideways); phones stack rows. */
+@media (min-width: 861px) { .wideTbl { min-width: 980px; } }
+
+/* "Why pages aren't on Google" rows: status beside the help text on desktop; on phones the help text drops underneath. */
+.reasonRow { gap: 10px; align-items: baseline; flex-wrap: nowrap; }
+.reasonStatus { min-width: 190px; flex-wrap: nowrap; flex-shrink: 0; }
+@media (max-width: 860px) {
+  .reasonRow { flex-wrap: wrap; gap: 4px 10px; }
+  .reasonStatus { min-width: 0; flex-wrap: wrap; }
+}

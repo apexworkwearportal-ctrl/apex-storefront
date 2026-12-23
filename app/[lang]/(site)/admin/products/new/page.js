@@ -5,11 +5,25 @@ import { useAuth } from "@/lib/auth-context";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, doc, setDoc } from "firebase/firestore";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { ArrowLeft, Upload, Trash2, Plus, Save, Loader2, Printer, Calculator, CheckCircle2, Layers } from "lucide-react";
+import dynamic from "next/dynamic";
+import { ChevronLeft, Save } from "lucide-react";
 import { calculateCustomPrintPrice } from "@/lib/custom-print-pricing";
-import HowPriceWasCalculatedModal from "@/components/HowPriceWasCalculatedModal";
 import { adminFetch } from "@/lib/admin-fetch";
+import { PageHeader, Card, CardHead, Button, Label, Input, Select, Textarea, Note, SkeletonCard } from "@/components/admin/ui";
+import AdminProductTabs from "@/components/admin/AdminProductTabs";
+import { SizesSection, QuantitiesSection, OptionsSection, PricingCheck, ImagesCard } from "../_components/CustomPrintEditor";
+import s from "../products.module.css";
+
+const PriceStepsSheet = dynamic(() => import("@/components/admin/PriceStepsSheet"), { ssr: false });
+
+// Tabs across the top (design: CustomProduct.html). One form, one Save; every tab stays mounted.
+const TABS = [
+  { id: "details", label: "Details" },
+  { id: "sizes", label: "Print sizes" },
+  { id: "quantities", label: "Quantities" },
+  { id: "options", label: "Options" },
+  { id: "images", label: "Images" },
+];
 
 export default function AdminNewProductPage() {
   const { user } = useAuth();
@@ -21,6 +35,7 @@ export default function AdminNewProductPage() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+  const [tab, setTab] = useState("details");
 
   // Form states
   const [name, setName] = useState("");
@@ -74,6 +89,9 @@ export default function AdminNewProductPage() {
     grayscaleClickCharge: 0.02,
     markupMultiplier: 2.0
   });
+  // GAPS C6: when the server settings do not load, the simulator shows an error instead of
+  // pricing with the client-side defaults above (which differ from the server defaults).
+  const [settingsLoadFailed, setSettingsLoadFailed] = useState(false);
 
   // Simulator Test States
   const [simQty, setSimQty] = useState(500);
@@ -84,8 +102,8 @@ export default function AdminNewProductPage() {
   const [showSimCalcModal, setShowSimCalcModal] = useState(false);
 
   // Product Markup Overrides
-  const [useCustomMarkup, setUseCustomMarkup] = useState(false);
-  const [markupPercent, setMarkupPercent] = useState(35);
+  const [useCustomMarkup] = useState(false);
+  const [markupPercent] = useState(35);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -110,6 +128,8 @@ export default function AdminNewProductPage() {
             grayscaleClickCharge: parseFloat(settingsRes.grayscaleClickCharge) || 0.02,
             markupMultiplier: parseFloat(settingsRes.markupMultiplier) || 2.0
           });
+        } else {
+          setSettingsLoadFailed(true);
         }
       } catch (err) {
         console.error("Failed to load initial data:", err);
@@ -462,921 +482,124 @@ export default function AdminNewProductPage() {
     }
   };
 
+  const v = {
+    customPrintSizes, quantityOptions, sidesPagesType, sidesPagesOptions, coverPaperOptions, printModeOptions, optionGroups,
+    globalPrintSettings, liveSimulation, simQty, simSizeIdx, simSidesIdx, simModeIdx, simSeparateCover, settingsLoadFailed,
+  };
+  const h = {
+    addSizeRow, removeSizeRow, handleSizeChange, handleSwitchSidesPagesType, handleGeneratePageRange, addSidesOption, removeSidesOption, handleSidesChange,
+    addCoverPaperRow, removeCoverPaperRow, handleCoverPaperChange, addPrintModeOption, removePrintModeOption, handlePrintModeChange,
+    addQtyRow, removeQtyRow, handleQtyChange, addOptionGroup, removeOptionGroup, handleGroupNameChange, addChoice, removeChoice, handleChoiceChange,
+    setSimQty, setSimSizeIdx, setSimSidesIdx, setSimModeIdx, setSimSeparateCover, setShowSimCalcModal,
+  };
+  const showCheck = tab === "sizes" || tab === "quantities" || tab === "options";
+
   if (loading) {
     return (
-      <div style={{ textAlign: "center", padding: "4rem", color: "hsl(var(--muted-hsl))" }}>
-        Loading custom products creator...
-      </div>
+      <>
+        <PageHeader title="Add custom print product" subtitle="Loading custom products creator..." />
+        <SkeletonCard rows={6} />
+      </>
     );
   }
 
   return (
-    <div>
-      {/* Breadcrumb */}
-      <div style={{ marginBottom: "1.5rem" }}>
-        <Link href="/admin/products?type=custom" style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", color: "hsl(var(--muted-hsl))", fontSize: "0.9rem", fontWeight: 600 }}>
-          <ArrowLeft size={16} /> Back to Catalog
-        </Link>
-      </div>
+    <>
+      <header className="ax-col ax-rise" style={{ gap: 8 }}>
+        <Button variant="plain" icon={ChevronLeft} href="/admin/products?type=custom" className={s.back}>Back to Catalog</Button>
+        <PageHeader
+          title={name || "Add custom print product"}
+          subtitle="Custom in-house product · priced by Apex’s own formula. Create a custom print product with automatic click charges, size imposition, paper cost, and base pricing."
+          actions={<>
+            <Button variant="ghost" href="/admin/products?type=custom">Discard</Button>
+            <Button variant="primary" icon={Save} onClick={handleSave} loading={saving}>
+              {saving ? "Saving Product..." : "Save product"}
+            </Button>
+          </>}
+        />
+      </header>
 
-      {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "1rem", alignItems: "center", marginBottom: "2rem" }}>
-        <div>
-          <h1 style={{ fontSize: "2rem", marginBottom: "0.25rem", fontWeight: 900 }}>Add Custom Print Product</h1>
-          <p style={{ color: "hsl(var(--muted-hsl))", fontSize: "0.95rem" }}>
-            Create a custom print product with automatic click charges, size imposition, paper cost, and base pricing.
-          </p>
-        </div>
-        <button
-          onClick={handleSave}
-          className="btn btn-primary"
-          disabled={saving}
-          style={{ display: "flex", alignItems: "center", gap: "0.5rem", padding: "0.75rem 1.75rem", fontWeight: 800 }}
-        >
-          {saving ? <Loader2 size={18} className="animate-spin" style={{ animation: "spin 1s linear infinite" }} /> : <Save size={18} />}
-          {saving ? "Saving Product..." : "Save Product"}
-        </button>
-      </div>
+      {success && <Note tone="ok">Custom product created successfully! Redirecting...</Note>}
+      {error && <Note tone="bad">{error}</Note>}
 
-      {success && (
-        <div className="card" style={{ borderColor: "hsl(var(--success-hsl))", backgroundColor: "hsl(var(--success-hsl) / 0.05)", padding: "1rem 1.5rem", marginBottom: "1.5rem", color: "hsl(var(--success-hsl))", fontWeight: 600, display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          <CheckCircle2 size={18} /> Custom product created successfully! Redirecting...
-        </div>
-      )}
+      <AdminProductTabs value={tab} onChange={setTab} tabs={TABS} label="Custom product sections" />
 
-      {error && (
-        <div className="card" style={{ borderColor: "hsl(var(--destructive-hsl))", backgroundColor: "hsl(var(--destructive-hsl) / 0.05)", padding: "1rem 1.5rem", marginBottom: "1.5rem", color: "hsl(var(--destructive-hsl))", fontWeight: 600 }}>
-          {error}
-        </div>
-      )}
-
-      <form onSubmit={handleSave} className="admin-form-grid">
-        {/* Left Column: Core Details, Auto Variants, Matrix, & Simulator */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "1.75rem" }}>
-          
-          {/* General Information Card */}
-          <div className="card" style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-            <h2 style={{ fontSize: "1.2rem", fontWeight: 800 }}>General Information</h2>
-            
-            <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: "1rem" }}>
-              <div>
-                <label className="label">Product Title</label>
-                <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Custom Presentation Folders, Booklets, Flyers" required />
+      <form onSubmit={handleSave} onInvalidCapture={(e) => { const t = e.target.closest?.("[data-tab]")?.dataset.tab; if (t && t !== tab) setTab(t); }} className={s.layout}>
+        <div className={s.main}>
+          <div className={s.pane} data-tab="details" hidden={tab !== "details"}>
+            <Card className="ax-rise d2">
+              <CardHead title="General information" />
+              <div className="ax-card-body ax-col" style={{ gap: 12 }}>
+                <div className="ax-grid2">
+                  <Label label="Product title">
+                    <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Custom Presentation Folders, Booklets, Flyers" required />
+                  </Label>
+                  <Label label="SKU" help="Optional. Left empty, it becomes print-<id>.">
+                    <Input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="e.g. PRNT-FLDR-01" />
+                  </Label>
+                </div>
+                <Label label="Short description">
+                  <Textarea value={shortDescription} onChange={(e) => setShortDescription(e.target.value)} rows={2} placeholder="Brief summary shown in product cards..." required />
+                </Label>
+                <Label label="Long description / specifications">
+                  <Textarea value={longDescription} onChange={(e) => setLongDescription(e.target.value)} rows={4} placeholder="Full product details, paper stocks, print quality..." required />
+                </Label>
               </div>
-              <div>
-                <label className="label">SKU</label>
-                <input className="input" value={sku} onChange={(e) => setSku(e.target.value)} placeholder="e.g. PRNT-FLDR-01" />
-              </div>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-              <div>
-                <label className="label">Category</label>
-                <select className="input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} required>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="label">Fulfillment Eligibility</label>
-                <select
-                  className="input"
-                  value={fulfillmentOption}
-                  onChange={(e) => setFulfillmentOption(e.target.value)}
-                >
-                  <option value="inherit">🔄 Inherit from Category (Recommended)</option>
-                  <option value="both">📦 Both Courier Delivery & In-Store Pickup</option>
-                  <option value="shipping_only">🚚 Courier Delivery Only</option>
-                  <option value="pickup_only">🏬 In-Store Pickup Only</option>
-                </select>
-              </div>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-              <div>
-                <label className="label">Base Price ($ CAD)*</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  className="input"
-                  value={basePrice}
-                  onChange={(e) => setBasePrice(e.target.value)}
-                  placeholder="10.00"
-                  required
-                />
-                <span style={{ fontSize: "0.72rem", color: "hsl(var(--muted-hsl))", marginTop: "0.25rem", display: "block" }}>
-                  Fixed starting setup cost added to final calculation
-                </span>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", paddingTop: "1.2rem" }}>
-                <span style={{ fontSize: "0.78rem", color: "hsl(var(--muted-hsl))" }}>
-                  Fulfillment options are enforced automatically during customer checkout.
-                </span>
-              </div>
-            </div>
-
-            <div>
-              <label className="label">Short Description</label>
-              <textarea className="input" value={shortDescription} onChange={(e) => setShortDescription(e.target.value)} rows={2} placeholder="Brief summary shown in product cards..." required />
-            </div>
-
-            <div>
-              <label className="label">Long Description / Specifications</label>
-              <textarea className="input" value={longDescription} onChange={(e) => setLongDescription(e.target.value)} rows={4} placeholder="Full product details, paper stocks, print quality..." required />
-            </div>
+            </Card>
           </div>
 
-          {/* 1. Custom Print Sizes Matrix (Size - Imposition - Cost/M) */}
-          <div className="card" style={{ display: "flex", flexDirection: "column", gap: "1.25rem", border: "1.5px solid #CBD5E1" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                  <Printer size={18} style={{ color: "#2563EB" }} />
-                  <h2 style={{ fontSize: "1.15rem", fontWeight: 800, margin: 0 }}>
-                    1. Print Sizes Matrix (Auto-Added)
-                  </h2>
-                </div>
-                <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", margin: "0.2rem 0 0" }}>
-                  Customer only sees Size Name. Imposition & Cost/M are used by the backend pricing engine.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={addSizeRow}
-                className="btn btn-outline"
-                style={{ padding: "0.4rem 0.85rem", fontSize: "0.8rem", display: "flex", alignItems: "center", gap: "0.25rem" }}
-              >
-                <Plus size={14} /> Add Size
-              </button>
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "2fr 1.2fr 1.4fr auto", gap: "0.75rem", padding: "0 0.5rem", fontSize: "0.75rem", fontWeight: 800, color: "#64748B" }}>
-                <span>SIZE LABEL (CUSTOMER SEES)</span>
-                <span>IMPOSITION (CUTS/SHEET)</span>
-                <span>PAPER COST / M ($ CAD)</span>
-                <span></span>
-              </div>
-
-              {customPrintSizes.map((sz, idx) => (
-                <div
-                  key={sz.id || idx}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "2fr 1.2fr 1.4fr auto",
-                    gap: "0.75rem",
-                    alignItems: "center",
-                    backgroundColor: "#F8FAFC",
-                    padding: "0.75rem",
-                    borderRadius: "8px",
-                    border: "1px solid #E2E8F0"
-                  }}
-                >
-                  <input
-                    type="text"
-                    className="input"
-                    value={sz.name}
-                    onChange={(e) => handleSizeChange(idx, "name", e.target.value)}
-                    placeholder='e.g. 8.5" x 11"'
-                    style={{ fontWeight: 700, padding: "0.45rem 0.65rem", fontSize: "0.85rem" }}
-                    required
-                  />
-
-                  <div>
-                    <input
-                      type="number"
-                      min="1"
-                      className="input"
-                      value={sz.imposition}
-                      onChange={(e) => handleSizeChange(idx, "imposition", e.target.value)}
-                      placeholder="2"
-                      style={{ padding: "0.45rem 0.65rem", fontSize: "0.85rem" }}
-                      required
-                    />
-                  </div>
-
-                  <div style={{ position: "relative" }}>
-                    <span style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)", color: "#64748B", fontWeight: 700, fontSize: "0.85rem" }}>$</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      className="input"
-                      value={sz.costPerM}
-                      onChange={(e) => handleSizeChange(idx, "costPerM", e.target.value)}
-                      placeholder="40.00"
-                      style={{ paddingLeft: "1.65rem", paddingRight: "0.5rem", paddingTop: "0.45rem", paddingBottom: "0.45rem", fontSize: "0.85rem" }}
-                      required
-                    />
-                  </div>
-
-                  {customPrintSizes.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => removeSizeRow(idx)}
-                      style={{ background: "none", border: "none", color: "#EF4444", cursor: "pointer", padding: "0.25rem" }}
-                      title="Remove size"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
+          <div className={s.pane} data-tab="sizes" hidden={tab !== "sizes"}>
+            <SizesSection isNew v={v} h={h} />
           </div>
-
-          {/* 1b. Quantity Presets */}
-          <div className="card" style={{ display: "flex", flexDirection: "column", gap: "1.25rem", border: "1.5px solid #CBD5E1" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                  <Layers size={18} style={{ color: "#7C3AED" }} />
-                  <h2 style={{ fontSize: "1.15rem", fontWeight: 800, margin: 0 }}>
-                    1b. Quantity Presets
-                  </h2>
-                </div>
-                <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", margin: "0.2rem 0 0" }}>
-                  These are the quantity options customers can choose from. Edit the label and the numeric value freely — e.g. 1, 2, 3, 5, 10 for banners; or 50, 100, 500 for flyers.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={addQtyRow}
-                className="btn btn-outline"
-                style={{ padding: "0.4rem 0.85rem", fontSize: "0.8rem", display: "flex", alignItems: "center", gap: "0.25rem" }}
-              >
-                <Plus size={14} /> Add Quantity
-              </button>
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "2fr 1.2fr auto", gap: "0.75rem", padding: "0 0.5rem", fontSize: "0.75rem", fontWeight: 800, color: "#64748B" }}>
-                <span>LABEL (CUSTOMER SEES)</span>
-                <span>NUMERIC VALUE</span>
-                <span></span>
-              </div>
-              {quantityOptions.map((q, idx) => (
-                <div
-                  key={q.id || idx}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "2fr 1.2fr auto",
-                    gap: "0.75rem",
-                    alignItems: "center",
-                    backgroundColor: "#F8FAFC",
-                    padding: "0.6rem 0.75rem",
-                    borderRadius: "8px",
-                    border: "1px solid #E2E8F0"
-                  }}
-                >
-                  <input
-                    type="text"
-                    className="input"
-                    value={q.name}
-                    onChange={(e) => handleQtyChange(idx, "name", e.target.value)}
-                    placeholder="e.g. 50 Units, Small Pack, 1 Banner"
-                    style={{ fontWeight: 700, padding: "0.4rem 0.6rem", fontSize: "0.85rem" }}
-                  />
-                  <input
-                    type="number"
-                    min="1"
-                    className="input"
-                    value={q.value}
-                    onChange={(e) => handleQtyChange(idx, "value", e.target.value)}
-                    placeholder="e.g. 50"
-                    style={{ padding: "0.4rem 0.6rem", fontSize: "0.85rem" }}
-                  />
-                  {quantityOptions.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => removeQtyRow(idx)}
-                      style={{ background: "none", border: "none", color: "#EF4444", cursor: "pointer", padding: "0.25rem" }}
-                      title="Remove quantity option"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
+          <div className={s.pane} data-tab="quantities" hidden={tab !== "quantities"}>
+            <QuantitiesSection v={v} h={h} />
           </div>
-
-          {/* 2. Sides / Pages & Print Mode Variants */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1.25rem" }}>
-            
-            {/* Sides / Pages Card */}
-            <div className="card" style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "0.5rem" }}>
-                <div>
-                  <h3 style={{ fontSize: "1rem", fontWeight: 800, margin: 0 }}>
-                    2. {sidesPagesType === "pages" ? "Pages" : "Sides"}
-                  </h3>
-                  <span style={{ fontSize: "0.75rem", color: "#64748B" }}>
-                    {sidesPagesType === "pages" ? "Auto-multiplies in paper calculation & shown as dropdown to customer" : "Multiplied in Paper Cost"}
-                  </span>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-                  {/* Toggle between Sides and Pages */}
-                  <div style={{
-                    display: "inline-flex",
-                    backgroundColor: "#F1F5F9",
-                    borderRadius: "6px",
-                    padding: "2px",
-                    border: "1px solid #CBD5E1"
-                  }}>
-                    <button
-                      type="button"
-                      onClick={() => handleSwitchSidesPagesType("sides")}
-                      style={{
-                        padding: "0.25rem 0.6rem",
-                        fontSize: "0.75rem",
-                        fontWeight: 700,
-                        border: "none",
-                        borderRadius: "4px",
-                        cursor: "pointer",
-                        backgroundColor: sidesPagesType === "sides" ? "#2563EB" : "transparent",
-                        color: sidesPagesType === "sides" ? "#FFFFFF" : "#64748B"
-                      }}
-                    >
-                      Sides
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSwitchSidesPagesType("pages")}
-                      style={{
-                        padding: "0.25rem 0.6rem",
-                        fontSize: "0.75rem",
-                        fontWeight: 700,
-                        border: "none",
-                        borderRadius: "4px",
-                        cursor: "pointer",
-                        backgroundColor: sidesPagesType === "pages" ? "#2563EB" : "transparent",
-                        color: sidesPagesType === "pages" ? "#FFFFFF" : "#64748B"
-                      }}
-                    >
-                      Pages
-                    </button>
-                  </div>
-
-                  <button type="button" onClick={addSidesOption} className="btn btn-outline" style={{ padding: "0.25rem 0.55rem", fontSize: "0.75rem" }}>
-                    <Plus size={12} /> Add
-                  </button>
-                </div>
-              </div>
-
-              {/* Pages Quick Auto-Fill Toolbar */}
-              {sidesPagesType === "pages" && (
-                <div style={{
-                  padding: "0.6rem 0.75rem",
-                  backgroundColor: "#EFF6FF",
-                  borderRadius: "6px",
-                  border: "1px solid #BFDBFE",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.4rem"
-                }}>
-                  <span style={{ fontSize: "0.72rem", fontWeight: 800, color: "#1E40AF", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                    ⚡ Auto-Fill Page Ranges:
-                  </span>
-                  <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-                    <button
-                      type="button"
-                      onClick={() => handleGeneratePageRange(8, 36, 4)}
-                      style={{
-                        padding: "0.25rem 0.55rem",
-                        fontSize: "0.72rem",
-                        fontWeight: 700,
-                        backgroundColor: "#FFFFFF",
-                        color: "#1D4ED8",
-                        border: "1px solid #93C5FD",
-                        borderRadius: "4px",
-                        cursor: "pointer"
-                      }}
-                    >
-                      8 to 36 pages (step 4)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleGeneratePageRange(40, 400, 2)}
-                      style={{
-                        padding: "0.25rem 0.55rem",
-                        fontSize: "0.72rem",
-                        fontWeight: 700,
-                        backgroundColor: "#FFFFFF",
-                        color: "#1D4ED8",
-                        border: "1px solid #93C5FD",
-                        borderRadius: "4px",
-                        cursor: "pointer"
-                      }}
-                    >
-                      40 to 400 pages (multiples of 2)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleGeneratePageRange(8, 64, 4)}
-                      style={{
-                        padding: "0.25rem 0.55rem",
-                        fontSize: "0.72rem",
-                        fontWeight: 600,
-                        backgroundColor: "#FFFFFF",
-                        color: "#475569",
-                        border: "1px solid #CBD5E1",
-                        borderRadius: "4px",
-                        cursor: "pointer"
-                      }}
-                    >
-                      8 to 64 (step 4)
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", maxHeight: "320px", overflowY: "auto" }}>
-                {sidesPagesOptions.map((side, idx) => (
-                  <div key={side.id || idx} style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                    <input
-                      type="text"
-                      className="input"
-                      value={side.name}
-                      onChange={(e) => handleSidesChange(idx, "name", e.target.value)}
-                      placeholder={sidesPagesType === "pages" ? "e.g. 16 Pages" : "e.g. 1 Sided, 2 Sided"}
-                      style={{ flex: 1.8, fontSize: "0.85rem", padding: "0.45rem 0.65rem" }}
-                      required
-                    />
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexShrink: 0 }}>
-                      <span style={{ fontSize: "0.75rem", color: "#64748B", fontWeight: 700 }}>Val:</span>
-                      <input
-                        type="number"
-                        className="input"
-                        value={side.value}
-                        onChange={(e) => handleSidesChange(idx, "value", e.target.value)}
-                        style={{ fontSize: "0.85rem", width: "64px", padding: "0.45rem 0.5rem", textAlign: "center" }}
-                        required
-                      />
-                    </div>
-                    {sidesPagesOptions.length > 1 && (
-                      <button type="button" onClick={() => removeSidesOption(idx)} style={{ background: "none", border: "none", color: "#EF4444", cursor: "pointer" }}>
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              {sidesPagesType === "pages" && (
-                <div style={{ marginTop: "1rem", borderTop: "1px dashed #E2E8F0", paddingTop: "1rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem" }}>
-                    <div>
-                      <h4 style={{ fontSize: "0.95rem", fontWeight: 800, margin: 0, color: "#1E293B" }}>
-                        Cover Paper Stock Matrix (Optional / Separate Covers)
-                      </h4>
-                      <p style={{ fontSize: "0.75rem", color: "#64748B", margin: "0.2rem 0 0" }}>
-                        Add available cover stocks. Customer will only see the paper type name.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={addCoverPaperRow}
-                      className="btn btn-outline"
-                      style={{ padding: "0.35rem 0.75rem", fontSize: "0.78rem", display: "flex", alignItems: "center", gap: "0.25rem" }}
-                    >
-                      <Plus size={13} /> Add Cover Stock
-                    </button>
-                  </div>
-
-                  {coverPaperOptions.length === 0 ? (
-                    <div style={{ padding: "0.75rem", backgroundColor: "#F8FAFC", borderRadius: "6px", border: "1px dashed #CBD5E1", fontSize: "0.8rem", color: "#64748B", textAlign: "center" }}>
-                      No separate cover stocks configured. Click <strong>+ Add Cover Stock</strong> to offer heavier cover cardstocks.
-                    </div>
-                  ) : (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
-                      <div style={{ display: "grid", gridTemplateColumns: "2fr 1.2fr 1.4fr auto", gap: "0.75rem", padding: "0 0.5rem", fontSize: "0.72rem", fontWeight: 800, color: "#64748B" }}>
-                        <span>PAPER TYPE (CUSTOMER SEES)</span>
-                        <span>IMPOSITION</span>
-                        <span>PAPER COST / M ($ CAD)</span>
-                        <span></span>
-                      </div>
-                      {coverPaperOptions.map((cov, idx) => (
-                        <div
-                          key={cov.id || idx}
-                          style={{
-                            display: "grid",
-                            gridTemplateColumns: "2fr 1.2fr 1.4fr auto",
-                            gap: "0.75rem",
-                            alignItems: "center",
-                            backgroundColor: "#F8FAFC",
-                            padding: "0.65rem 0.75rem",
-                            borderRadius: "8px",
-                            border: "1px solid #E2E8F0"
-                          }}
-                        >
-                          <input
-                            type="text"
-                            className="input"
-                            value={cov.name}
-                            onChange={(e) => handleCoverPaperChange(idx, "name", e.target.value)}
-                            placeholder="e.g. 100lb Gloss Cover"
-                            style={{ fontWeight: 700, padding: "0.4rem 0.6rem", fontSize: "0.82rem" }}
-                          />
-                          <input
-                            type="number"
-                            min="1"
-                            className="input"
-                            value={cov.imposition}
-                            onChange={(e) => handleCoverPaperChange(idx, "imposition", e.target.value)}
-                            placeholder="1"
-                            style={{ padding: "0.4rem 0.6rem", fontSize: "0.82rem" }}
-                          />
-                          <div style={{ position: "relative" }}>
-                            <span style={{ position: "absolute", left: "10px", top: "50%", transform: "translateY(-50%)", color: "#64748B", fontWeight: 700, fontSize: "0.82rem" }}>$</span>
-                            <input
-                              type="number"
-                              step="0.01"
-                              className="input"
-                              value={cov.costPerM}
-                              onChange={(e) => handleCoverPaperChange(idx, "costPerM", e.target.value)}
-                              placeholder="125.25"
-                              style={{ paddingLeft: "1.65rem", paddingRight: "0.5rem", paddingTop: "0.4rem", paddingBottom: "0.4rem", fontSize: "0.82rem" }}
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => removeCoverPaperRow(idx)}
-                            style={{ background: "none", border: "none", color: "#EF4444", cursor: "pointer", padding: "0.25rem" }}
-                            title="Remove cover stock"
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Print Mode Card */}
-            <div className="card" style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div>
-                  <h3 style={{ fontSize: "1rem", fontWeight: 800, margin: 0 }}>
-                    3. Print Mode (Auto-Added)
-                  </h3>
-                  <span style={{ fontSize: "0.75rem", color: "#64748B" }}>Determines Click Charge</span>
-                </div>
-                <button type="button" onClick={addPrintModeOption} className="btn btn-outline" style={{ padding: "0.3rem 0.6rem", fontSize: "0.75rem" }}>
-                  <Plus size={12} /> Add
-                </button>
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                {printModeOptions.map((mode, idx) => (
-                  <div key={mode.id || idx} style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                    <input
-                      type="text"
-                      className="input"
-                      value={mode.name}
-                      onChange={(e) => handlePrintModeChange(idx, "name", e.target.value)}
-                      placeholder="e.g. Colour, B&W"
-                      style={{ flex: 1.8, fontSize: "0.85rem", padding: "0.45rem 0.65rem" }}
-                      required
-                    />
-                    <select
-                      className="input"
-                      value={mode.type}
-                      onChange={(e) => handlePrintModeChange(idx, "type", e.target.value)}
-                      style={{ flex: 1.2, fontSize: "0.8rem", padding: "0.45rem 0.5rem" }}
-                    >
-                      <option value="color">Colour Rate</option>
-                      <option value="bw">B&W Rate</option>
-                    </select>
-                    {printModeOptions.length > 1 && (
-                      <button type="button" onClick={() => removePrintModeOption(idx)} style={{ background: "none", border: "none", color: "#EF4444", cursor: "pointer" }}>
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
+          <div className={s.pane} data-tab="options" hidden={tab !== "options"}>
+            <OptionsSection isNew v={v} h={h} />
           </div>
-
-          {/* Interactive Live Calculation Sandbox / Validator Box */}
-          <div style={{
-            backgroundColor: "#F0FDF4",
-            border: "2px solid #86EFAC",
-            borderRadius: "12px",
-            padding: "1.5rem",
-            display: "flex",
-            flexDirection: "column",
-            gap: "1.25rem"
-          }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "#166534" }}>
-                <Calculator size={20} />
-                <h3 style={{ fontSize: "1.1rem", fontWeight: 900, margin: 0 }}>
-                  Live Backend Pricing Validator
-                </h3>
-              </div>
-              <span style={{ fontSize: "0.75rem", backgroundColor: "#DCFCE7", color: "#166534", padding: "0.25rem 0.6rem", borderRadius: "20px", fontWeight: 700 }}>
-                Cost = (Sides × Cost/M ÷ 1000) + (Clicks × Click Charge)
-              </span>
-            </div>
-
-            {/* Simulator Controls */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "0.75rem" }}>
-              <div>
-                <label style={{ fontSize: "0.7rem", fontWeight: 700, color: "#166534" }}>Test Quantity</label>
-                <input type="number" className="input" value={simQty} onChange={e => setSimQty(e.target.value)} style={{ fontSize: "0.85rem", height: "36px" }} />
-              </div>
-
-              <div>
-                <label style={{ fontSize: "0.7rem", fontWeight: 700, color: "#166534" }}>Test Size</label>
-                <select className="input" value={simSizeIdx} onChange={e => setSimSizeIdx(parseInt(e.target.value))} style={{ fontSize: "0.85rem", height: "36px" }}>
-                  {customPrintSizes.map((s, i) => (
-                    <option key={i} value={i}>{s.name} (Imp: {s.imposition}, ${s.costPerM}/M)</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label style={{ fontSize: "0.7rem", fontWeight: 700, color: "#166534" }}>Test Sides/Pages</label>
-                <select className="input" value={simSidesIdx} onChange={e => setSimSidesIdx(parseInt(e.target.value))} style={{ fontSize: "0.85rem", height: "36px" }}>
-                  {sidesPagesOptions.map((s, i) => (
-                    <option key={i} value={i}>{s.name} (Val: {s.value})</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label style={{ fontSize: "0.7rem", fontWeight: 700, color: "#166534" }}>Test Mode</label>
-                <select className="input" value={simModeIdx} onChange={e => setSimModeIdx(parseInt(e.target.value))} style={{ fontSize: "0.85rem", height: "36px" }}>
-                  {printModeOptions.map((m, i) => (
-                    <option key={i} value={i}>{m.name} ({m.type === "color" ? `$${globalPrintSettings.colorClickCharge}` : `$${globalPrintSettings.grayscaleClickCharge}`})</option>
-                  ))}
-                </select>
-              </div>
-
-              {sidesPagesType === "pages" && (
-                <div>
-                  <label style={{ fontSize: "0.7rem", fontWeight: 700, color: "#166534" }}>Test Cover</label>
-                  <select className="input" value={simSeparateCover ? "separate" : "self"} onChange={e => setSimSeparateCover(e.target.value === "separate")} style={{ fontSize: "0.85rem", height: "36px" }}>
-                    <option value="self">Self-Cover</option>
-                    <option value="separate">Separate Cover</option>
-                  </select>
-                </div>
-              )}
-            </div>
-
-            {/* Real-Time Live Math Breakdown Cards */}
-            <div style={{
-              backgroundColor: "#FFFFFF",
-              borderRadius: "10px",
-              border: "1px solid #BBF7D0",
-              padding: "1.25rem",
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-              gap: "1rem"
-            }}>
-              {liveSimulation.isPages ? (
-                <>
-                  <div>
-                    <span style={{ fontSize: "0.7rem", color: "#64748B", fontWeight: 700, display: "block" }}>1. Booklet Sheets</span>
-                    <span style={{ fontSize: "1.1rem", fontWeight: 900, color: "#0F172A" }}>{liveSimulation.sheetsPerBooklet} sh/booklet</span>
-                    <span style={{ fontSize: "0.68rem", color: "#64748B", display: "block" }}>{liveSimulation.insideSheetsTotal} total sheets</span>
-                  </div>
-
-                  <div>
-                    <span style={{ fontSize: "0.7rem", color: "#64748B", fontWeight: 700, display: "block" }}>2. Inside Clicks</span>
-                    <span style={{ fontSize: "1.1rem", fontWeight: 900, color: "#0F172A" }}>{liveSimulation.insideClicks} Clicks</span>
-                    <span style={{ fontSize: "0.68rem", color: "#64748B", display: "block" }}>${liveSimulation.clickCost.toFixed(2)} click cost</span>
-                  </div>
-
-                  <div>
-                    <span style={{ fontSize: "0.7rem", color: "#64748B", fontWeight: 700, display: "block" }}>3. Paper Cost</span>
-                    <span style={{ fontSize: "1.1rem", fontWeight: 900, color: "#0F172A" }}>${liveSimulation.paperCost.toFixed(2)}</span>
-                    <span style={{ fontSize: "0.68rem", color: "#64748B", display: "block" }}>{liveSimulation.hasSeparateCover ? "Inside + Cover Paper" : "Self-Cover Paper"}</span>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div>
-                    <span style={{ fontSize: "0.7rem", color: "#64748B", fontWeight: 700, display: "block" }}>1. Press Clicks</span>
-                    <span style={{ fontSize: "1.1rem", fontWeight: 900, color: "#0F172A" }}>{liveSimulation.clicks} Clicks</span>
-                    <span style={{ fontSize: "0.68rem", color: "#64748B", display: "block" }}>{liveSimulation.sheetsNeeded} sh × {liveSimulation.sides} sides</span>
-                  </div>
-
-                  <div>
-                    <span style={{ fontSize: "0.7rem", color: "#64748B", fontWeight: 700, display: "block" }}>2. Click Cost</span>
-                    <span style={{ fontSize: "1.1rem", fontWeight: 900, color: "#0F172A" }}>${liveSimulation.clickCost.toFixed(2)}</span>
-                    <span style={{ fontSize: "0.68rem", color: "#64748B", display: "block" }}>{liveSimulation.clicks} × ${liveSimulation.clickCharge.toFixed(2)}</span>
-                  </div>
-
-                  <div>
-                    <span style={{ fontSize: "0.7rem", color: "#64748B", fontWeight: 700, display: "block" }}>3. Paper Cost</span>
-                    <span style={{ fontSize: "1.1rem", fontWeight: 900, color: "#0F172A" }}>${liveSimulation.paperCost.toFixed(2)}</span>
-                    <span style={{ fontSize: "0.68rem", color: "#64748B", display: "block" }}>{liveSimulation.sheetsNeeded} sh × ${(liveSimulation.paperCostPerM/1000).toFixed(2)}</span>
-                  </div>
-                </>
-              )}
-
-              <div>
-                <span style={{ fontSize: "0.7rem", color: "#64748B", fontWeight: 700, display: "block" }}>4. Total Job Cost</span>
-                <span style={{ fontSize: "1.1rem", fontWeight: 900, color: "#EA580C" }}>${liveSimulation.totalCost.toFixed(2)}</span>
-                <span style={{ fontSize: "0.68rem", color: "#64748B", display: "block" }}>Paper + Click Cost</span>
-              </div>
-
-              <div style={{ backgroundColor: "#F8FAFC", padding: "0.75rem", borderRadius: "8px", border: "1.5px solid #2563EB" }}>
-                <span style={{ fontSize: "0.7rem", color: "#2563EB", fontWeight: 800, display: "block" }}>5. Customer Selling Price</span>
-                <span style={{ fontSize: "1.3rem", fontWeight: 900, color: "#2563EB" }}>${liveSimulation.finalPrice.toFixed(2)} CAD</span>
-                <span style={{ fontSize: "0.72rem", color: "#166534", fontWeight: 700, display: "block" }}>
-                  ${liveSimulation.unitPrice.toFixed(2)}/unit • {liveSimulation.markupMultiplier}x Multiplier + ${parseFloat(basePrice || 0).toFixed(2)} Base
-                </span>
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gridColumn: "1 / -1", marginTop: "0.25rem" }}>
-                <button
-                  type="button"
-                  onClick={() => setShowSimCalcModal(true)}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "0.35rem",
-                    fontSize: "0.78rem",
-                    fontWeight: 700,
-                    color: "#2563EB",
-                    backgroundColor: "#EFF6FF",
-                    border: "1px solid #BFDBFE",
-                    borderRadius: "6px",
-                    padding: "0.35rem 0.75rem",
-                    cursor: "pointer"
-                  }}
-                >
-                  <Calculator size={14} />
-                  View Step-by-Step Breakdown Modal
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Optional Additional Custom Option Groups (e.g. Folding, Coating) */}
-          <div className="card">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.25rem" }}>
-              <div>
-                <h2 style={{ fontSize: "1.1rem", fontWeight: 800, margin: 0 }}>Additional Custom Options (Optional)</h2>
-                <p style={{ fontSize: "0.8rem", color: "hsl(var(--muted-hsl))", margin: "0.2rem 0 0" }}>
-                  Add extra custom selectors (e.g. Folding, Lamination, Round Corners).
-                </p>
-              </div>
-              <button type="button" onClick={addOptionGroup} className="btn btn-outline" style={{ padding: "0.4rem 0.85rem", fontSize: "0.8rem", display: "flex", alignItems: "center", gap: "0.25rem" }}>
-                <Plus size={14} /> Add Option Group
-              </button>
-            </div>
-
-            {optionGroups.length === 0 ? (
-              <div style={{ textAlign: "center", padding: "1.5rem", border: "1px dashed hsl(var(--border-hsl))", borderRadius: "var(--radius-md)", color: "hsl(var(--muted-hsl))", fontSize: "0.85rem" }}>
-                No extra options. Only the standard Custom Print engine variants (Sizes, Sides, Print Mode) will be used.
-              </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
-                {optionGroups.map((group, gIdx) => (
-                  <div key={gIdx} className="card" style={{ padding: "1rem", backgroundColor: "#F8FAFC", position: "relative" }}>
-                    <button
-                      type="button"
-                      onClick={() => removeOptionGroup(gIdx)}
-                      style={{ position: "absolute", top: "0.75rem", right: "0.75rem", background: "none", border: "none", color: "#EF4444", cursor: "pointer" }}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-
-                    <div style={{ maxWidth: "75%", marginBottom: "0.75rem" }}>
-                      <label className="label">Option Group Name</label>
-                      <input className="input" value={group.name} onChange={(e) => handleGroupNameChange(gIdx, e.target.value)} placeholder="e.g. Finishing, Folding, Round Corners" required />
-                    </div>
-
-                    <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                      {group.choices.map((choice, cIdx) => (
-                        <div key={cIdx} style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                          <input
-                            className="input"
-                            value={choice.name}
-                            onChange={(e) => handleChoiceChange(gIdx, cIdx, "name", e.target.value)}
-                            placeholder="Choice name (e.g. Gloss Lamination, Half Fold)"
-                            style={{ flex: 2 }}
-                            required
-                          />
-                          <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flex: 1 }}>
-                            <span style={{ fontSize: "0.8rem", fontWeight: 700 }}>+$</span>
-                            <input
-                              type="number"
-                              step="0.01"
-                              className="input"
-                              value={choice.priceUpcharge}
-                              onChange={(e) => handleChoiceChange(gIdx, cIdx, "priceUpcharge", e.target.value)}
-                              placeholder="0.00"
-                            />
-                          </div>
-                          {group.choices.length > 1 && (
-                            <button type="button" onClick={() => removeChoice(gIdx, cIdx)} style={{ background: "none", border: "none", color: "#EF4444", cursor: "pointer" }}>
-                              <Trash2 size={14} />
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                      <button type="button" onClick={() => addChoice(gIdx)} className="btn btn-outline" style={{ padding: "0.3rem 0.65rem", fontSize: "0.75rem", width: "fit-content", marginTop: "0.25rem", display: "flex", alignItems: "center", gap: "0.25rem" }}>
-                        <Plus size={12} /> Add Choice Row
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+          <div className={s.pane} data-tab="images" hidden={tab !== "images"}>
+            <ImagesCard images={images} uploading={uploading} onUpload={handleUploadImage} onDelete={handleDeleteImage} />
           </div>
         </div>
 
-        {/* Right Column: Images & Uploads */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-          {/* Media Images Card */}
-          <div className="card">
-            <h2 style={{ fontSize: "1.2rem", marginBottom: "0.5rem", fontWeight: 800 }}>Storefront Images</h2>
-            <p style={{ fontSize: "0.85rem", color: "hsl(var(--muted-hsl))", marginBottom: "1.25rem" }}>
-              Upload product renders or mockups shown to customers.
-            </p>
-
-            {images.length > 0 && (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(100px, 1fr))", gap: "1rem", marginBottom: "1.5rem" }}>
-                {images.map((imgUrl, index) => (
-                  <div key={index} className="card" style={{ padding: "0.25rem", position: "relative", display: "flex", flexDirection: "column", alignItems: "center" }}>
-                    <img
-                      src={imgUrl}
-                      alt={`Product render ${index + 1}`}
-                      style={{ width: "100%", height: "80px", objectFit: "contain", borderRadius: "var(--radius-sm)" }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteImage(index)}
-                      style={{
-                        position: "absolute",
-                        top: "0.25rem",
-                        right: "0.25rem",
-                        padding: "0.3rem",
-                        backgroundColor: "rgba(220, 38, 38, 0.9)",
-                        color: "white",
-                        borderRadius: "50%",
-                        border: "none",
-                        cursor: "pointer"
-                      }}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                    <span style={{ fontSize: "0.65rem", color: "hsl(var(--muted-hsl))", marginTop: "0.25rem", textAlign: "center" }}>
-                      {index === 0 ? "Hero Image" : `Image ${index + 1}`}
-                    </span>
-                  </div>
-                ))}
+        <div className={s.side} hidden={!(tab === "details" || showCheck)}>
+          <div className={s.pane} data-tab="details" hidden={tab !== "details"}>
+            <Card className="ax-rise d2">
+              <CardHead title="Shop settings" />
+              <div className="ax-card-body ax-col" style={{ gap: 12 }}>
+                <Label label="Category">
+                  <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} required>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </Select>
+                </Label>
+                <Label label="Fulfillment eligibility" help="Fulfillment options are enforced automatically during customer checkout.">
+                  <Select value={fulfillmentOption} onChange={(e) => setFulfillmentOption(e.target.value)}>
+                    <option value="inherit">Inherit from Category (Recommended)</option>
+                    <option value="both">Both Courier Delivery & In-Store Pickup</option>
+                    <option value="shipping_only">Courier Delivery Only</option>
+                    <option value="pickup_only">In-Store Pickup Only</option>
+                  </Select>
+                </Label>
+                <Label label="Base price ($ CAD)*" help="Fixed starting setup cost added to final calculation">
+                  <Input type="number" step="0.01" value={basePrice} onChange={(e) => setBasePrice(e.target.value)} placeholder="10.00" required />
+                </Label>
               </div>
-            )}
-
-            <div style={{
-              border: "2px dashed hsl(var(--border-hsl))",
-              borderRadius: "var(--radius-md)",
-              padding: "2rem",
-              textAlign: "center",
-              position: "relative",
-              cursor: uploading ? "not-allowed" : "pointer"
-            }}>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleUploadImage}
-                disabled={uploading}
-                style={{
-                  position: "absolute",
-                  left: 0,
-                  top: 0,
-                  width: "100%",
-                  height: "100%",
-                  opacity: 0,
-                  cursor: "pointer"
-                }}
-              />
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem" }}>
-                <Upload size={32} style={{ color: "hsl(var(--muted-hsl))", marginBottom: "0.25rem" }} />
-                <p style={{ fontWeight: 600 }}>{uploading ? "Uploading render..." : "Click to upload image"}</p>
-                <p style={{ fontSize: "0.75rem", color: "hsl(var(--muted-hsl))" }}>Supports PNG, JPEG, WEBP files up to 5MB</p>
-              </div>
-            </div>
+            </Card>
+            <Note tone="info">The markup override and sale price are set on the product’s edit page after it is created.</Note>
+          </div>
+          <div className={s.pane} hidden={!showCheck}>
+            <PricingCheck v={v} h={h} basePrice={basePrice} />
           </div>
         </div>
       </form>
 
-      {/* How This Price Was Calculated Modal */}
-      <HowPriceWasCalculatedModal
+      <PriceStepsSheet
         isOpen={showSimCalcModal}
         onClose={() => setShowSimCalcModal(false)}
         breakdown={liveSimulation}
       />
-    </div>
+    </>
   );
 }

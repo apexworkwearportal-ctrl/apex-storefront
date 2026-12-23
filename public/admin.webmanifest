@@ -1,0 +1,17 @@
+{
+  "id": "/admin",
+  "name": "Apex Admin",
+  "short_name": "Apex Admin",
+  "description": "Apex Workwear admin: orders, products and alerts.",
+  "start_url": "/admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "theme_color": "#14122A",
+  "background_color": "#F2F2F7",
+  "icons": [
+    { "src": "/admin-icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/admin-icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/admin-icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

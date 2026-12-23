@@ -1,0 +1,60 @@
+/* Google Merchant pages (status, design images, feed items, feed settings) and
+   components/admin/{MerchantLiveStatus,MerchantMockups,GoogleMerchantCard}.js. Tokens only. */
+
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.search { position: relative; flex: 0 1 240px; min-width: 180px; }
+.search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--l3); pointer-events: none; }
+.search input { padding-left: 32px; }
+.thumb { display: block; width: 40px; height: 40px; object-fit: cover; border-radius: 8px; background: var(--surf2); flex: none; }
+.thumbTall { width: 36px; height: 45px; }
+.titleBtn { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; font: inherit; font-weight: 600; color: var(--l1); display: flex; gap: 4px; align-items: flex-start; }
+.mono { font-family: var(--mono); font-size: 11.5px; color: var(--l3); overflow-wrap: anywhere; }
+.more { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--surf2); font-size: 12.5px; }
+.issue { border-left: 3px solid var(--c, var(--l3)); padding-left: 10px; }
+.issue > strong { color: var(--c, var(--l1)); }
+.sevDisapproved { --c: var(--red); }
+.sevDemoted { --c: var(--orange); }
+.sevNone { --c: var(--l3); }
+.linkBanner { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.tableScroll { max-height: 560px; overflow-y: auto; }
+.urlBox { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 9px; background: var(--surf2); box-shadow: inset 0 0 0 1px var(--sep); font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.skipped summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.skipped ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--l2); }
+
+/* Design images */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+.tile { text-align: left; background: var(--surf); border: 0; border-radius: 14px; box-shadow: var(--sh); padding: 0; cursor: pointer; display: flex; flex-direction: column; overflow: hidden; color: var(--l1); font: inherit; }
+.tileOff { opacity: .55; }
+.tileBody { padding: 9px 11px 11px; display: flex; flex-direction: column; gap: 3px; }
+.tileName { font-size: 12.5px; font-weight: 600; line-height: 16px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tileMeta { font-size: 11.5px; color: var(--l3); }
+.preview { position: relative; aspect-ratio: 4 / 5; background: #fff; overflow: hidden; }
+.preview > img:first-child { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.previewBig { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--sep); }
+.defaults summary { cursor: pointer; font-weight: 600; font-size: 13px; padding: 0 16px 10px; color: var(--l2); }
+.numField { width: 90px; }
+.editorGrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; max-height: 250px; overflow-y: auto; }
+.swatch { padding: 2px; border-radius: 9px; background: var(--surf); border: 0; box-shadow: inset 0 0 0 1px var(--sep); cursor: pointer; position: relative; }
+.swatch .preview { border-radius: 6px; }
+.swatchOn { box-shadow: inset 0 0 0 2px var(--acc); }
+.dot { position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 99px; background: var(--acc); box-shadow: 0 0 0 1.5px #fff; }
+.dotOff { background: var(--gray); }
+.slider { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--l2); }
+.slider input { accent-color: var(--acc); width: 100%; }
+.pager { display: flex; gap: 10px; align-items: center; justify-content: center; font-size: 13px; }
+.walk { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+@media (max-width: 860px) {
+  .search { flex: 1 1 100%; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .editorGrid { grid-template-columns: minmax(0, 1fr); }
+  .tableScroll { max-height: none; overflow: visible; }
+  .swatches { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .swatch { min-height: 44px; }
+  .numField { width: 100%; }
+  .urlBox { flex-basis: 100%; }
+}
+
+/* Wide tables keep their columns readable on desktop (they scroll sideways); phones stack rows. */
+@media (min-width: 861px) { .wideTbl { min-width: 960px; } }
