@@ -28,3 +28,11 @@ test("the Team 365 TT51LW small body length is corrected and its other values st
   const table = (length) => ({ type: "table", url: "", columns: ["Body Length", "Sleeve"], tableData: rows(length) });
   assert.deepEqual(correctSizeChart(table("45"), 13902), table("25"));
 });
+
+test("the Team 365 TT31 large body length and CORE365 CE10 4XL sleeve are corrected and other values stay", () => {
+  const table = (rows) => ({ type: "table", url: "", columns: ["Body Length", "Sleeve Length"], tableData: rows });
+  const tt31 = (length) => table([{ size: "M", "Body Length": "28", "Sleeve Length": "35" }, { size: "L", "Body Length": length, "Sleeve Length": "36" }]);
+  assert.deepEqual(correctSizeChart(tt31("2"), 13858), tt31("29"));
+  const ce10 = (sleeve) => table([{ size: "3XL", "Body Length": "32 1/2", "Sleeve Length": "22 7/8" }, { size: "4XL", "Body Length": "33 1/2", "Sleeve Length": sleeve }]);
+  assert.deepEqual(correctSizeChart(ce10("22 3/47"), 13189), ce10("23 3/4"));
+});
