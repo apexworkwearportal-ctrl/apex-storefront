@@ -22,3 +22,9 @@ test("other products, corrected S&S data and missing charts pass through", () =>
   assert.equal(correctSizeChart(null, 11682), null);
   assert.equal(correctSizeChart(undefined, 1), null);
 });
+
+test("the Team 365 TT51LW small body length is corrected and its other values stay", () => {
+  const rows = (length) => [{ size: "XS", "Body Length": "24", Sleeve: "29" }, { size: "S", "Body Length": length, Sleeve: "30" }];
+  const table = (length) => ({ type: "table", url: "", columns: ["Body Length", "Sleeve"], tableData: rows(length) });
+  assert.deepEqual(correctSizeChart(table("45"), 13902), table("25"));
+});
